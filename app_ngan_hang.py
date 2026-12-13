@@ -12,11 +12,12 @@ import hashlib
 import hmac
 import os
 import time as _time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import streamlit as st
 
 import dong_tien as dtn
+import giao_dien_nh as gd
 import lien_ket as lk
 import so_lieu_ngan_hang as sl
 from may_chu_gia_lap import MayChu
@@ -34,102 +35,9 @@ st.set_page_config(page_title="Ngân hàng Demo – bản mô phỏng", page_ico
 ss = st.session_state
 _MANH = getattr(st, "fragment", None)
 
-# ------------------------------------------------------------------ giao diện
-NAVY, HO_PHACH, NEN = "#16213D", "#E5A23A", "#EDF1F6"
-CSS = f"""
-<style>
-@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap');
-#MainMenu, header[data-testid="stHeader"], footer, [data-testid="stToolbar"], [data-testid="stStatusWidget"],
-[data-testid="stSidebar"], [data-testid="collapsedControl"] {{ display: none !important; }}
-[data-stale="true"], .stale-element {{ opacity: 1 !important; transition: none !important; }}
-[data-testid="stMainBlockContainer"], .block-container {{ padding: 1.2rem 1rem 1.5rem !important; max-width: 760px; }}
-.st-key-nh_khung, .st-key-nh_khung *:not([data-testid="stIconMaterial"]):not([class*="material"]) {{
-  font-family: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", sans-serif; }}
-.st-key-nh_khung [data-testid="stMarkdownContainer"] {{ margin-bottom: 0 !important; }}
-
-/* khung điện thoại */
-.st-key-nh_khung {{ max-width: 400px; margin: 0 auto; gap: 0 !important; background: {NEN};
-  border: 11px solid #121726; border-radius: 46px; overflow: hidden; box-shadow: 0 22px 48px rgba(16, 24, 40, .22); }}
-.st-key-nh_khung .element-container {{ margin: 0; }}
-.nh-trang-thai {{ background: {NAVY}; color: #fff; display: flex; justify-content: space-between; align-items: center;
-  font-size: 12px; font-weight: 600; padding: 8px 22px 6px; }}
-.nh-tai {{ width: 86px; height: 20px; background: #121726; border-radius: 12px; }}
-.nh-dau {{ background: {NAVY}; color: #fff; padding: 6px 16px 12px; display: flex; align-items: center; gap: 10px; }}
-.nh-logo {{ width: 34px; height: 34px; border-radius: 10px; background: {HO_PHACH}; color: {NAVY}; display: grid;
-  place-items: center; font-weight: 800; font-size: 14px; letter-spacing: -.02em; }}
-.nh-ten-nh {{ font-weight: 700; font-size: 15.5px; flex: 1; }}
-.nh-mo-phong {{ font-size: 10.5px; font-weight: 600; border: 1px solid rgba(255,255,255,.35); border-radius: 999px; padding: 2px 8px; }}
-
-/* vùng nội dung cuộn trong máy */
-.st-key-nh_than {{ height: clamp(380px, calc(100vh - 230px), 590px) !important; overflow-y: auto !important;
-  overscroll-behavior: contain; padding: 14px 14px 18px !important; gap: 10px !important; flex: 0 0 auto !important; }}
-.nh-chao {{ font-size: 13px; color: #687389; margin: 2px 2px 0; }}
-.nh-chao b {{ display: block; font-size: 17px; color: #1B2333; }}
-.nh-the {{ background: #fff; border-radius: 16px; padding: 14px 15px; box-shadow: 0 1px 2px rgba(16,24,40,.06); }}
-.nh-the-tk {{ background: {NAVY}; color: #fff; border-radius: 18px; padding: 15px 16px 13px; }}
-.nh-the-tk small {{ color: rgba(255,255,255,.72); font-size: 12px; }}
-.nh-so-du {{ font-size: 26px; font-weight: 800; letter-spacing: .01em; margin: 2px 0 8px; font-variant-numeric: tabular-nums; }}
-.nh-vao-nay {{ font-size: 12.5px; color: rgba(255,255,255,.85); border-top: 1px solid rgba(255,255,255,.15); padding-top: 8px; }}
-.nh-vao-nay b {{ color: #8EE3B5; }}
-.nh-muc {{ font-size: 14.5px; font-weight: 700; color: #1B2333; margin: 4px 2px 0; }}
-.nh-gd {{ display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid #EEF1F5; }}
-.nh-gd:last-child {{ border-bottom: 0; }}
-.nh-gd-ten {{ font-size: 13.2px; color: #1B2333; line-height: 1.35; }}
-.nh-gd-ten small {{ display: block; color: #8A93A6; font-size: 11.5px; }}
-.nh-gd-tien {{ font-size: 13.5px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }}
-.nh-vao {{ color: #17875A; }} .nh-ra {{ color: #1B2333; }}
-.nh-ngay {{ font-size: 12px; font-weight: 700; color: #687389; margin: 8px 2px 2px; }}
-.nh-ghi-chu {{ font-size: 12px; color: #687389; line-height: 1.5; }}
-.nh-dong {{ display: flex; justify-content: space-between; font-size: 13.5px; padding: 6px 0; border-bottom: 1px solid #EEF1F5; }}
-.nh-dong:last-child {{ border-bottom: 0; }} .nh-dong span:first-child {{ color: #687389; }} .nh-dong b {{ text-align: right; }}
-
-/* Trợ lý trên Zalo – điểm nhấn của app */
-.nh-tro-ly {{ background: #FFF6E6; border: 1px solid #F3D9A6; border-radius: 16px; padding: 13px 15px; }}
-.nh-tro-ly b.tieu-de {{ font-size: 15px; color: {NAVY}; }}
-.nh-ma {{ font-size: 38px; font-weight: 800; letter-spacing: .12em; text-align: center; color: {NAVY};
-  font-variant-numeric: tabular-nums; margin: 6px 0 4px; }}
-.nh-thanh {{ height: 6px; border-radius: 3px; background: #E6E9F0; overflow: hidden; margin: 6px 0; }}
-.nh-thanh > div {{ height: 100%; background: {HO_PHACH}; }}
-.nh-dem {{ text-align: center; font-size: 13px; color: #687389; }}
-.nh-ok {{ background: #E8F6EF; color: #17663F; border-radius: 12px; padding: 10px 12px; font-size: 13px; margin-top: 8px; }}
-.nh-co, .nh-khong {{ font-size: 13px; line-height: 1.6; }}
-.nh-co span {{ color: #17875A; font-weight: 700; }} .nh-khong span {{ color: #C0392B; font-weight: 700; }}
-
-/* nút */
-.st-key-nh_khung .stButton button {{ border-radius: 12px; font-weight: 600; }}
-.st-key-nh_khung .stButton button[kind="primary"], .st-key-nh_khung [data-testid="stBaseButton-primary"],
-.st-key-nh_khung [data-testid="stBaseButton-primaryFormSubmit"] {{ background: {NAVY}; border-color: {NAVY}; color: #fff; }}
-.st-key-nh_luoi {{ flex-wrap: wrap !important; gap: 8px !important; }}
-.st-key-nh_luoi > div {{ flex: 1 1 30% !important; min-width: 30% !important; }}
-.st-key-nh_luoi .stButton button {{ width: 100%; height: 62px; background: #fff; border: 1px solid #E3E7EE; font-size: 12.5px;
-  line-height: 1.25; padding: 4px; color: #1B2333; }}
-.st-key-nh_luoi .st-key-o_tro_ly button {{ background: #FFF6E6; border-color: #F3D9A6; color: {NAVY}; }}
-.st-key-nh_nav {{ background: #fff; border-top: 1px solid #E3E7EE; padding: 6px 6px 10px; gap: 4px !important; flex-wrap: nowrap !important; }}
-.st-key-nh_nav > div {{ flex: 1 1 0 !important; min-width: 0 !important; }}
-.st-key-nh_nav .stButton button {{ width: 100%; border: 0; background: transparent; font-size: 11px; color: #8A93A6;
-  padding: 4px 0; min-height: 48px; line-height: 1.15; }}
-.st-key-nh_nav .stButton button p {{ white-space: nowrap; font-size: 11px; margin: 0; }}
-.st-key-nh_khung [data-testid="stTextInput"] input {{ font-size: 15px; }}
-.nh-chu-thich {{ max-width: 400px; margin: 10px auto 0; text-align: center; color: #6b7487; font-size: 12px; line-height: 1.45; }}
-
-/* mở bằng điện thoại thật: bỏ viền máy, tràn màn hình */
-@media (max-width: 640px) {{
-  [data-testid="stMainBlockContainer"], .block-container {{ padding: 0 !important; }}
-  .st-key-nh_khung {{ max-width: none; border: 0; border-radius: 0; box-shadow: none; }}
-  .nh-trang-thai {{ display: none; }}
-  .nh-dau {{ padding-top: 12px; }}
-  .st-key-nh_than {{ height: calc(100dvh - 140px) !important; }}
-  .nh-chu-thich {{ display: none; }}
-  .st-key-nh_khung [data-testid="stTextInput"] input {{ font-size: 16px; }}
-}}
-</style>
-"""
-
-
-def _nut_nav_dang_chon(man):
-    """Tô màu nút điều hướng đang chọn."""
-    return (f"<style>.st-key-nav_{man} button {{ color: {NAVY} !important; font-weight: 800 !important; "
-            f"box-shadow: inset 0 3px 0 {HO_PHACH} !important; }}</style>")
+# ------------------------------------------------------------------ giao diện (icon + CSS: giao_dien_nh.py)
+NAVY, HO_PHACH = gd.NAVY, gd.HO_PHACH
+CSS = gd.CSS
 
 
 # ------------------------------------------------------------------ dữ liệu
@@ -149,7 +57,7 @@ def _so_lieu(ma, phut_iso, moc_iso):
 def _thu_chi_thang(ma, phut_iso, moc_iso):
     now = datetime.fromisoformat(phut_iso)
     moc = datetime.fromisoformat(moc_iso) if moc_iso else None
-    return dtn.cong_khai(dtn.dong_tien(ma, sl.tien_vao(now, moc), now, "thang_nay"))
+    return dtn.dong_tien(ma, sl.tien_vao(now, moc), now, "thang_nay")  # giữ _thu/_chi_phi để vẽ thanh tỷ lệ
 
 
 def thu_chi_thang(ma):
@@ -180,27 +88,48 @@ def dung_mat_khau(mk):
     return hmac.compare_digest(bam, BAM_MAT_KHAU)
 
 
-def ve_gd(ds, theo_ngay=False):
+def _nhan_ngay(d, hom_nay):
+    if d == hom_nay:
+        return "Hôm nay"
+    if (hom_nay - d).days == 1:
+        return "Hôm qua"
+    return f"{THU_VN[d.weekday()]}, {d.day}/{d.month}" + ("" if d.year == hom_nay.year else f"/{d.year}")
+
+
+THU_VN = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ nhật"]
+
+
+def _dong_gd(x, theo_ngay):
+    t = x["thoi_gian"]
+    ten_ic, mau, nen = gd.icon_giao_dich(x)
+    lop = "nh-vao" if x["so_tien"] > 0 else "nh-ra"
+    phu = f"{t:%H:%M}" + ("" if theo_ngay else f" · {t:%d/%m}") + (f" · {x['ngan_hang']}" if x.get("ngan_hang") else "")
+    return (f"<div class='nh-gd'><div class='gd-icon' style='background:{nen}'>{gd.icon(ten_ic, mau, 19)}</div>"
+            f"<div class='nh-gd-ten'>{x['mo_ta']}<small>{phu}</small></div>"
+            f"<div class='nh-gd-tien {lop}'>{sl.tien(x['so_tien'], dau=True)}</div></div>")
+
+
+def ve_gd(ds, theo_ngay=False, hom_nay=None):
     if not ds:
-        st.markdown("<div class='nh-ghi-chu'>Chưa có giao dịch.</div>", unsafe_allow_html=True)
+        st.markdown("<div class='nh-the nh-ghi-chu' style='text-align:center'>Chưa có giao dịch trong kỳ này.</div>",
+                    unsafe_allow_html=True)
+        return
+    hom_nay = hom_nay or ds[0]["thoi_gian"].date()
+    if not theo_ngay:
+        st.markdown("<div class='nh-the' style='padding:2px 14px'>" + "".join(_dong_gd(x, False) for x in ds) + "</div>",
+                    unsafe_allow_html=True)
         return
     html, ngay_cu = [], None
     for x in ds:
-        t = x["thoi_gian"]
-        if theo_ngay and t.date() != ngay_cu:
+        d = x["thoi_gian"].date()
+        if d != ngay_cu:
             if html:
                 html.append("</div>")
-            ngay_cu = t.date()
-            html.append(f"<div class='nh-ngay'>{t:%d/%m/%Y}</div><div class='nh-the' style='padding:4px 14px'>")
-        lop = "nh-vao" if x["so_tien"] > 0 else "nh-ra"
-        phu = f"{t:%H:%M}" + ("" if theo_ngay else f" · {t:%d/%m}") + (f" · {x['ngan_hang']}" if x.get("ngan_hang") else "")
-        html.append(f"<div class='nh-gd'><div class='nh-gd-ten'>{x['mo_ta']}<small>{phu}</small></div>"
-                    f"<div class='nh-gd-tien {lop}'>{sl.tien(x['so_tien'], dau=True)}</div></div>")
-    if theo_ngay:
-        html.append("</div>")
-        st.markdown("".join(html), unsafe_allow_html=True)
-    else:
-        st.markdown("<div class='nh-the' style='padding:4px 14px'>" + "".join(html) + "</div>", unsafe_allow_html=True)
+            ngay_cu = d
+            html.append(f"<div class='nh-ngay'>{_nhan_ngay(d, hom_nay)}</div><div class='nh-the' style='padding:2px 14px'>")
+        html.append(_dong_gd(x, True))
+    html.append("</div>")
+    st.markdown("".join(html), unsafe_allow_html=True)
 
 
 def di(man):
@@ -209,12 +138,11 @@ def di(man):
 
 # ------------------------------------------------------------------ màn hình
 def man_dang_nhap():
-    st.markdown("<div class='nh-chao'>Chào mừng đến<b>Ngân hàng Demo</b></div>", unsafe_allow_html=True)
-    st.markdown("<div class='nh-ghi-chu'>Bản mô phỏng phục vụ cuộc thi AIC 2026 (đội Xì Mi), không phải app của ngân hàng "
-                "thật. <b>Đừng nhập mật khẩu thật của bạn.</b></div>", unsafe_allow_html=True)
+    st.markdown("<div class='dn-hero'><div class='logo'>ND</div><h3>Ngân hàng Demo</h3>"
+                "<p>Ngân hàng của hộ kinh doanh nhỏ</p></div>", unsafe_allow_html=True)
     with st.form("dang_nhap", border=False):
-        sdt_go = st.text_input("Số điện thoại", placeholder="0900 000 001")
-        mk = st.text_input("Mật khẩu", type="password")
+        sdt_go = st.text_input("Số điện thoại", placeholder="0900 000 001", key="dn_sdt")
+        mk = st.text_input("Mật khẩu", type="password", placeholder="Nhập mật khẩu")
         bam = st.form_submit_button("Đăng nhập", type="primary", use_container_width=True)
     if bam:
         sdt, _ = lk.chuan_sdt(sdt_go)
@@ -230,43 +158,73 @@ def man_dang_nhap():
             con = may_chu().ghi_dang_nhap(sdt, False)
             st.error("Số điện thoại hoặc mật khẩu chưa đúng." + (f" Còn {con} lần thử." if con else
                                                                   " Tài khoản tạm khóa 10 phút."))
-    st.markdown("<div class='nh-the nh-ghi-chu'><b>Tài khoản demo</b><br>"
-                "0900 000 001 – chị Lan, quán bún<br>0900 000 002 – anh Tâm, tạp hóa<br>0900 000 003 – cô Hoa, sạp vải<br>"
-                f"Mật khẩu chung: <code>{MAT_KHAU_DEMO_HIEN}</code></div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='nh-muc' style='margin-top:2px'>Tài khoản demo <small>mật khẩu chung "
+                f"<code>{MAT_KHAU_DEMO_HIEN}</code></small></div>", unsafe_allow_html=True)
+    with st.container(horizontal=True, key="dn_nhanh"):
+        for so, ten in (("0900 000 001", "Chị Lan · quán bún"), ("0900 000 002", "Anh Tâm · tạp hóa"),
+                        ("0900 000 003", "Cô Hoa · sạp vải")):
+            st.button(ten, key=f"dn_{so[-1]}", on_click=lambda so=so: ss.update(dn_sdt=so))
+    st.markdown(f"<div class='dn-canh-bao'>{gd.icon('khien', '#8A5A00', 16)}<span>Bản mô phỏng phục vụ cuộc thi AIC 2026 "
+                "(đội Xì Mi), không phải app của ngân hàng thật. <b>Đừng nhập mật khẩu thật của bạn.</b></span></div>",
+                unsafe_allow_html=True)
+
+
+def _loi_chao(gio):
+    return "Chào buổi sáng" if gio < 11 else "Chào buổi trưa" if gio < 13 else "Chào buổi chiều" if gio < 18 else "Chào buổi tối"
 
 
 def man_trang_chu(ma):
     s, now = so_lieu_hien_tai(ma)
     tk = s["tai_khoan"]
-    st.markdown(f"<div class='nh-chao'>Xin chào,<b>{tk['ho_ten']}</b></div>", unsafe_allow_html=True)
-    so_du = sl.tien(s["so_du"]) if ss.get("nh_hien_so_du") else "•••••••• đ"
-    st.markdown(f"<div class='nh-the-tk'><small>Tài khoản kinh doanh · {sl.stk_dep(tk['stk'])}</small>"
-                f"<div><small>Số dư khả dụng</small></div><div class='nh-so-du'>{so_du}</div>"
-                f"<div class='nh-vao-nay'>Tiền vào hôm nay: <b>+{sl.tien(s['vao_hom_nay'])}</b> · {s['so_khoan_hom_nay']} khoản"
-                f" · cập nhật {now:%H:%M}</div></div>", unsafe_allow_html=True)
-    st.button("🙈 Ẩn số dư" if ss.get("nh_hien_so_du") else "👁 Hiện số dư", key="nut_so_du",
+    ten = tk["ho_ten"].title()
+    hien = bool(ss.get("nh_hien_so_du"))
+    st.markdown(f"<div class='tc-dau'><div class='tc-anh'>{ten.split()[-1][0]}</div>"
+                f"<div class='tc-chao'>{_loi_chao(now.hour)},<b>{ten}</b></div>"
+                f"<div class='tc-chuong' title='Thông báo'>{gd.icon('chuong', gd.CHU, 21)}<i></i></div></div>", unsafe_allow_html=True)
+    # đường tiền vào 7 ngày gần nhất (kể cả hôm nay)
+    theo_ngay = {}
+    for x in s["giao_dich"]:
+        if x["so_tien"] > 0:
+            theo_ngay[x["thoi_gian"].date()] = theo_ngay.get(x["thoi_gian"].date(), 0) + x["so_tien"]
+    bay_ngay = [theo_ngay.get(now.date() - timedelta(days=6 - i), 0) for i in range(7)]
+    st.button("Ẩn số dư" if hien else "Hiện số dư", key="nut_so_du", help="Ẩn/hiện số dư",
               on_click=lambda: ss.update(nh_hien_so_du=not ss.get("nh_hien_so_du")))
+    so_du = sl.tien(s["so_du"]) if hien else "•••••••• đ"
+    st.markdown(gd.so_du_dang_hien(hien) + f"<div class='nh-the-tk'><span class='tk-chu'>{tk['ho_ten']}</span>"
+                f"<div class='tk-loai'>Tài khoản kinh doanh</div>"
+                f"<div class='tk-stk'>{sl.stk_dep(tk['stk'])} {gd.icon('sao_chep', '#FFFFFF', 14)}</div>"
+                f"<div class='tk-nhan'>Số dư khả dụng</div><div class='nh-so-du'>{so_du}</div>"
+                f"<div class='tk-duoi'><div class='vao-nay'>Tiền vào hôm nay<b>+{sl.tien(s['vao_hom_nay'])}</b>"
+                f"{s['so_khoan_hom_nay']} khoản · cập nhật {now:%H:%M}</div>{gd.sparkline(bay_ngay)}</div></div>",
+                unsafe_allow_html=True)
     with st.container(horizontal=True, key="nh_luoi"):
-        for khoa, nhan, man in (("o_chuyen", "💸 Chuyển tiền", "chuyen_tien"), ("o_nhan", "📥 Nhận tiền", "nhan_tien"),
-                                ("o_lich_su", "🧾 Lịch sử", "lich_su"), ("o_vay", "🏠 Khoản vay", "khoan_vay"),
-                                ("o_tiet_kiem", "🐷 Tiết kiệm", "tiet_kiem"), ("o_tro_ly", "💬 Trợ lý Zalo", "tro_ly")):
+        for khoa, nhan, man in (("o_chuyen", "Chuyển tiền", "chuyen_tien"), ("o_nhan", "Nhận tiền", "nhan_tien"),
+                                ("o_lich_su", "Lịch sử", "lich_su"), ("o_vay", "Khoản vay", "khoan_vay"),
+                                ("o_tiet_kiem", "Tiết kiệm", "tiet_kiem"), ("o_tro_ly", "Trợ lý Zalo", "tro_ly")):
             st.button(nhan, key=khoa, on_click=di, args=(man,))
     so_tb = len(may_chu().thiet_bi(ma))
-    st.markdown("<div class='nh-tro-ly'><b class='tieu-de'>💬 Trợ lý trên Zalo</b><br><span class='nh-ghi-chu'>"
-                + (f"Đang liên kết với <b>{so_tb} máy Zalo</b>. Hỏi tiền vào, tổng kết bán hàng, lịch trả nợ ngay trong Zalo."
-                   if so_tb else "Hỏi “sáng giờ bán được nhiêu”, “khoản 150 ngàn vô chưa” ngay trong Zalo. "
-                                 "Bấm <b>Trợ lý Zalo</b> để lấy mã liên kết.") + "</span></div>", unsafe_allow_html=True)
+    st.markdown("<div class='nh-tro-ly tl-banner'><div class='bieu-tuong'>" + gd.icon("tro_ly", "#8A5A00", 26) + "</div>"
+                "<div class='noi-dung'><b class='tieu-de'>Trợ lý trên Zalo</b>"
+                + ("Hỏi tiền vào, lời lỗ, sổ nợ khách, lịch trả nợ ngay trong Zalo." if so_tb else
+                   "Hỏi “sáng giờ bán được nhiêu”, “khoản 150 ngàn vô chưa” ngay trong Zalo. Bấm <b>Trợ lý Zalo</b> để lấy mã liên kết.")
+                + (f"<br><span class='tl-trang-thai bat'><i></i>Đang liên kết với {so_tb} máy Zalo</span>" if so_tb else
+                   "<br><span class='tl-trang-thai'><i></i>Chưa liên kết</span>") + "</div></div>", unsafe_allow_html=True)
     tc = thu_chi_thang(ma)
     if not tc.get("chua_toi") and not tc.get("ngoai_khoang"):
-        st.markdown(f"<div class='nh-the'><div class='nh-muc' style='margin:0 0 4px'>Thu chi {tc['ky']} (qua tài khoản)</div>"
+        thu, chi = tc.get("_thu") or 0, tc.get("_chi_phi") or 0
+        pt_chi = 0 if not thu else min(100, round(chi / thu * 100))
+        st.markdown(f"<div class='nh-the'><div class='nh-muc' style='margin:0'>Thu chi {tc['ky']} <small>qua tài khoản</small></div>"
+                    f"<div class='tc-thanh'><div class='chi' style='width:{pt_chi}%'></div><div class='con' style='width:{100 - pt_chi}%'></div></div>"
+                    "<div class='tc-chu-giai'><span><i style='background:#F0A35A'></i>Chi phí</span>"
+                    f"<span><i style='background:{gd.XANH_LA}'></i>Còn lại</span></div>"
                     f"<div class='nh-dong'><span>Tiền bán hàng vào</span><b class='nh-vao'>{tc['tien_ban_hang_vao_hien_thi']}</b></div>"
                     f"<div class='nh-dong'><span>Chi phí kinh doanh</span><b>{tc['chi_phi_kinh_doanh_hien_thi']}</b></div>"
                     f"<div class='nh-dong'><span>Còn lại</span><b>{tc['chenh_lech_thu_tru_chi_phi_hien_thi']}</b></div>"
                     "<div class='nh-ghi-chu' style='margin-top:6px'>Không phải lợi nhuận: chưa gồm tiền mặt, hàng tồn. "
                     "Rút tiền mặt, trả gốc vay không tính là chi phí.</div></div>", unsafe_allow_html=True)
     st.markdown("<div class='nh-muc'>Giao dịch gần đây</div>", unsafe_allow_html=True)
-    ve_gd(s["giao_dich"][:6])
-    st.button("Xem tất cả giao dịch", key="nut_xem_het", on_click=di, args=("lich_su",))
+    ve_gd(s["giao_dich"][:6], hom_nay=now.date())
+    st.button("Xem tất cả giao dịch", key="nut_xem_het", on_click=di, args=("lich_su",), use_container_width=True)
 
 
 def man_lich_su(ma):
@@ -283,8 +241,11 @@ def man_lich_su(ma):
         ds = [x for x in ds if (d_moi - x["thoi_gian"].date()).days <= so_ngay]
     vao = sum(x["so_tien"] for x in ds if x["so_tien"] > 0)
     ra = -sum(x["so_tien"] for x in ds if x["so_tien"] < 0)
-    st.markdown(f"<div class='nh-the'><div class='nh-dong'><span>Tiền vào</span><b class='nh-vao'>+{sl.tien(vao)}</b></div>"
-                f"<div class='nh-dong'><span>Tiền ra</span><b>−{sl.tien(ra)}</b></div>"
+    tong = (vao + ra) or 1
+    st.markdown(f"<div class='nh-the'><div class='tc-thanh' style='margin-top:2px'><div class='con' style='width:{vao / tong * 100:.0f}%'>"
+                f"</div><div class='chi' style='width:{ra / tong * 100:.0f}%'></div></div>"
+                f"<div class='nh-dong'><span>{gd.icon('vao', gd.XANH_LA, 15)} Tiền vào</span><b class='nh-vao'>+{sl.tien(vao)}</b></div>"
+                f"<div class='nh-dong'><span>{gd.icon('ra', '#B4530C', 15)} Tiền ra</span><b>−{sl.tien(ra)}</b></div>"
                 f"<div class='nh-dong'><span>Số giao dịch</span><b>{len(ds)}</b></div></div>", unsafe_allow_html=True)
     if ds:
         import csv
@@ -296,10 +257,10 @@ def man_lich_su(ma):
             t = x["thoi_gian"]
             w.writerow([f"{t:%d/%m/%Y}", f"{t:%H:%M}", x["mo_ta"], x["so_tien"] if x["so_tien"] > 0 else "",
                         -x["so_tien"] if x["so_tien"] < 0 else ""])
-        st.download_button("⬇️ Tải sao kê (mở bằng Excel)", buf.getvalue().encode("utf-8-sig"), key="nut_sao_ke",
+        st.download_button("Tải sao kê (mở bằng Excel)", buf.getvalue().encode("utf-8-sig"), key="nut_sao_ke",
                            file_name=f"sao_ke_ngan_hang_demo_{ma}_{ky.replace(' ', '_')}.csv", mime="text/csv",
                            use_container_width=True)
-    ve_gd(ds[:80], theo_ngay=True)
+    ve_gd(ds[:80], theo_ngay=True, hom_nay=s["giao_dich"][0]["thoi_gian"].date() if s["giao_dich"] else None)
     if len(ds) > 80:
         st.markdown(f"<div class='nh-ghi-chu'>Đang hiện 80/{len(ds)} giao dịch mới nhất.</div>", unsafe_allow_html=True)
 
@@ -368,7 +329,7 @@ def _o_ma(ma, han):
     tt = may_chu().trang_thai_ma(ma) or {}
     if tt.get("dung_luc"):
         st.markdown(f"<div class='nh-the'><div class='nh-ma' style='opacity:.35'>{lk.hien_ma(ma)}</div>"
-                    f"<div class='nh-ok'>✅ Đã liên kết: một máy Zalo (•••{tt.get('may') or ''}) vừa dùng mã này. "
+                    f"<div class='nh-ok'>{gd.icon('khien', '#0F5E44', 16)} Đã liên kết: một máy Zalo (•••{tt.get('may') or ''}) vừa dùng mã này. "
                     "Mã không dùng được nữa.</div></div>", unsafe_allow_html=True)
         if not ss.get("nh_da_bao_" + ma):
             ss["nh_da_bao_" + ma] = True
@@ -378,9 +339,9 @@ def _o_ma(ma, han):
         st.markdown(f"<div class='nh-the'><div class='nh-ma' style='opacity:.35'>{lk.hien_ma(ma)}</div>"
                     "<div class='nh-dem'>Mã đã hết hạn. Bấm “Lấy mã mới”.</div></div>", unsafe_allow_html=True)
         return
-    st.markdown(f"<div class='nh-the'><div class='nh-dem'>Mã liên kết trợ lý</div><div class='nh-ma'>{lk.hien_ma(ma)}</div>"
-                f"<div class='nh-thanh'><div style='width:{100 * con / lk.CHU_KY_GIAY:.1f}%'></div></div>"
-                f"<div class='nh-dem'>Hết hạn sau <b>{con // 60}:{con % 60:02d}</b> · chỉ dùng <b>một lần</b></div></div>",
+    st.markdown(f"<div class='nh-the ma-khung'>{gd.vong_dem(con, lk.CHU_KY_GIAY)}<div class='ben'>"
+                f"<div class='nh-dem'>Mã liên kết trợ lý</div><div class='nh-ma'>{lk.hien_ma(ma)}</div>"
+                f"<div class='nh-dem'>Hết hạn sau <b>{con // 60}:{con % 60:02d}</b> · chỉ dùng <b>một lần</b></div></div></div>",
                 unsafe_allow_html=True)
 
 
@@ -430,7 +391,7 @@ def man_tro_ly(ma):
                     "lần sau không cần nhập lại.</div>", unsafe_allow_html=True)
         st.button("Lấy mã mới", key="nut_ma_moi", use_container_width=True, on_click=lambda: ss.update(nh_buoc_ma="mk"))
     no = so_no(ma)
-    st.markdown(f"<div class='nh-muc'>📒 Sổ nợ khách ({len(no)} người)</div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='nh-muc'>Sổ nợ khách ({len(no)} người) <small>ghi qua Trợ lý Zalo</small></div>", unsafe_allow_html=True)
     if no:
         st.markdown("<div class='nh-the' style='padding:4px 14px'>" + "".join(
             f"<div class='nh-gd'><div class='nh-gd-ten'>{x['ten']}<small>ghi từ {x['ngay_ghi']}"
@@ -476,7 +437,7 @@ def man_tai_khoan(ma):
 
 MAN = {"trang_chu": man_trang_chu, "lich_su": man_lich_su, "khoan_vay": man_khoan_vay, "tiet_kiem": man_tiet_kiem,
        "chuyen_tien": man_chuyen_tien, "nhan_tien": man_nhan_tien, "tro_ly": man_tro_ly, "tai_khoan": man_tai_khoan}
-NAV = (("trang_chu", "🏠  \nTrang chủ"), ("lich_su", "🧾  \nLịch sử"), ("tro_ly", "💬  \nTrợ lý"), ("tai_khoan", "👤  \nTài khoản"))
+NAV = (("trang_chu", "Trang chủ"), ("lich_su", "Lịch sử"), ("tro_ly", "Trợ lý"), ("tai_khoan", "Tài khoản"))
 
 # ------------------------------------------------------------------ dựng trang
 st.markdown(CSS, unsafe_allow_html=True)
@@ -484,7 +445,7 @@ ma_dn = ss.get("nh_dn")
 man = ss.get("nh_man", "trang_chu")
 with st.container(key="nh_khung"):
     st.markdown(f"<div class='nh-trang-thai'><span>{datetime.now(sl.TZ):%H:%M}</span><span class='nh-tai'></span>"
-                "<span>4G ▮▮▮</span></div><div class='nh-dau'><div class='nh-logo'>ND</div>"
+                f"{gd.THANH_TRANG_THAI}</div><div class='nh-dau'><div class='nh-logo'>ND</div>"
                 "<div class='nh-ten-nh'>Ngân hàng Demo</div><span class='nh-mo-phong'>Bản mô phỏng</span></div>",
                 unsafe_allow_html=True)
     with st.container(key="nh_than", border=False):
@@ -493,7 +454,7 @@ with st.container(key="nh_khung"):
         else:
             MAN.get(man, man_trang_chu)(ma_dn)
     if ma_dn:
-        st.markdown(_nut_nav_dang_chon(man if man in dict(NAV) else "trang_chu"), unsafe_allow_html=True)
+        st.markdown(gd.nav_dang_chon(man if man in dict(NAV) else "trang_chu"), unsafe_allow_html=True)
         with st.container(horizontal=True, key="nh_nav"):
             for k, nhan in NAV:
                 st.button(nhan, key=f"nav_{k}", on_click=di, args=(k,))

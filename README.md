@@ -75,8 +75,11 @@ kênh là **Zalo OA đã xác thực (gói Tăng trưởng) + tin mẫu ZBS** nh
 - Màn hình: trang chủ (số dư ẩn mặc định, tiền vào hôm nay, thu − chi phí tháng này, chức năng nhanh, giao dịch gần đây),
   lịch sử (lọc vào/ra, kỳ, **tải sao kê** mở bằng Excel), khoản vay, tiết kiệm (lãi suất giả lập + tính lãi), nhận tiền, tài khoản.
   Mục Trợ lý trên Zalo có thêm **Sổ nợ khách** (chủ hộ ghi qua Zalo). Không có chuyển tiền thật.
+- Giao diện (`giao_dien_nh.py`): bộ icon nét tự vẽ (không dùng logo/icon của ngân hàng thật), thẻ tài khoản có đường tiền vào
+  7 ngày, giao dịch có icon theo loại chi và nhóm theo ngày, bộ lọc dạng nút, vòng đếm ngược cho mã liên kết,
+  màn đăng nhập bấm chọn nhanh tài khoản demo. Màu: xanh đêm + hổ phách (Trợ lý Zalo), chữ Be Vietnam Pro.
 - **Trợ lý trên Zalo:** nhập lại mật khẩu → app cấp **mã liên kết 6 ký tự chữ + số** (vd `K7M-4QP`), hết hạn **5 phút tính từ
-  lúc bấm**, dùng **một lần**; khi bot nhận mã, app tự báo ✅. Danh sách máy Zalo đang liên kết, bấm **Hủy** từng máy hoặc
+  lúc bấm**, dùng **một lần**; khi bot nhận mã, app tự báo “Đã liên kết”. Danh sách máy Zalo đang liên kết, bấm **Hủy** từng máy hoặc
   tất cả → bot ngừng trả lời máy đó ngay và báo “đã bị hủy từ app”.
 - Số dư, tiền ra (nhập hàng, điện nước, rút tiền, trả nợ vay đúng lịch) là giả lập nhưng tất định; tiền vào lấy đúng nguồn
   bot dùng và cùng **mốc dàn dựng** của bot → hỏi bot “hôm nay bán được bao nhiêu” ra đúng số “Tiền vào hôm nay” trong app.
