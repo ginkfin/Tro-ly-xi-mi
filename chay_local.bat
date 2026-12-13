@@ -6,6 +6,11 @@ cd /d "%~dp0"
 set "VENV=%USERPROFILE%\.tro_ly_tieu_thuong_venv"
 set "PY=%VENV%\Scripts\python.exe"
 set PYTHONUTF8=1
+rem OpenBLAS (numpy/scikit-learn) mac dinh tao luong cho moi nhan CPU va xin bo nho dem cho tung luong;
+rem may it RAM trong se bao "Memory allocation still failed". Bot khong can tinh nang -> 1 luong.
+set OPENBLAS_NUM_THREADS=1
+set OMP_NUM_THREADS=1
+set MKL_NUM_THREADS=1
 
 if not exist "%PY%" (
   echo [Lan dau] Tao moi truong Python tai %VENV% ...

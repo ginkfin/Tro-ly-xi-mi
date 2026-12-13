@@ -41,7 +41,7 @@ def _o_ma(ma, khoa):
     con = lk.giay_con_lai(e)
     st.markdown(
         f"<div class='nh-the'><small>Mã liên kết Trợ lý trên Zalo</small>"
-        f"<div class='nh-ma'>{so[:3]} {so[3:]}</div>"
+        f"<div class='nh-ma'>{lk.hien_ma(so)}</div>"
         f"<div class='nh-thanh'><div style='width:{100 * con / lk.CHU_KY_GIAY:.1f}%'></div></div>"
         f"<div class='nh-dem'>Đổi mã sau <b>{con // 60}:{con % 60:02d}</b> · mỗi mã chỉ dùng <b>một lần</b></div></div>",
         unsafe_allow_html=True)
@@ -79,8 +79,8 @@ def ve_app_ngan_hang(doc_bi_mat, ma_mac_dinh="lan"):
         st.markdown("**Trên điện thoại (Zalo):**\n"
                     "1. Mở cuộc trò chuyện với bot Trợ lý Ngân hàng Demo.\n"
                     f"2. Nhắn **số điện thoại**: `{h['sdt']}`\n"
-                    "3. Nhắn **mã liên kết 6 số** đang hiện bên trái. Gửi chung một tin cũng được, vd "
-                    f"`{h['sdt']} 123456`.\n"
+                    "3. Nhắn **mã liên kết** (6 ký tự gồm chữ và số) đang hiện bên trái. Gửi chung một tin cũng được, vd "
+                    f"`{h['sdt']} K7M-4QP`.\n"
                     "4. Bot báo **đã liên kết** và nhận ra đúng hộ. Từ đó hỏi gì cũng được, **không phải nhập lại** "
                     "cho tới khi nhắn “hủy liên kết”.")
         st.markdown("**Vì sao an toàn hơn:**\n"

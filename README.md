@@ -62,27 +62,46 @@ kênh là **Zalo OA đã xác thực (gói Tăng trưởng) + tin mẫu ZBS** nh
    GEMINI_API_KEY = "khóa-gemini"   # không có thì bot dùng bộ dự phòng (quy tắc)
    MA_LIEN_KET_BI_MAT = "chuỗi-bất-kỳ-dài"   # tùy chọn: khóa tạo mã liên kết; web và máy chạy bot phải GIỐNG NHAU
    ```
-3. Bấm đúp `chay_zalo_bot.bat`: bot chạy trong cửa sổ này, đồng thời mở Streamlit ở tab **📱 Zalo – phía sau màn hình**
-   (từng bước xử lý của mỗi tin Zalo, tự cập nhật, để chiếu cho BGK). `chay_zalo_bot.bat chi-bot` chỉ chạy bot;
-   `chay_zalo_bot.bat du-phong` không gọi Gemini.
+3. **Demo đầy đủ:** bấm đúp `chay_demo_zalo.bat` → mở **App Ngân hàng Demo** (http://localhost:8502, cửa sổ riêng) và chạy
+   bot trong cửa sổ này. `chay_demo_zalo.bat du-phong` không gọi AI.
+   Cách cũ vẫn dùng được: `chay_zalo_bot.bat` (bot + web Streamlit tab **📱 Zalo – phía sau màn hình**),
+   `chay_zalo_bot.bat chi-bot` chỉ chạy bot, `chay_app_ngan_hang.bat` chỉ mở app ngân hàng.
 4. Trên điện thoại: mở bot (mã QR của bot trong Zalo Bot Manager), nhắn bất kỳ → **liên kết tài khoản** bằng số điện thoại
-   + mã liên kết 6 số (xem mục dưới).
+   + mã liên kết lấy trong App Ngân hàng Demo (xem mục dưới).
+
+**App Ngân hàng Demo** – `app_ngan_hang.py` (app riêng, cổng 8502; web demo `app.py` giữ nguyên)
+- Đăng nhập **số điện thoại + mật khẩu** (mô phỏng): `0900 000 001` chị Lan, `0900 000 002` anh Tâm, `0900 000 003` cô Hoa,
+  mật khẩu chung `Demo@2026` (chỉ lưu dạng băm). Sai 5 lần khóa 10 phút.
+- Màn hình: trang chủ (số dư ẩn mặc định, tiền vào hôm nay, chức năng nhanh, giao dịch gần đây), lịch sử (lọc vào/ra, kỳ),
+  khoản vay, tiết kiệm (lãi suất giả lập + tính lãi), nhận tiền, tài khoản. Không có chuyển tiền thật.
+- **Trợ lý trên Zalo:** nhập lại mật khẩu → app cấp **mã liên kết 6 ký tự chữ + số** (vd `K7M-4QP`), hết hạn **5 phút tính từ
+  lúc bấm**, dùng **một lần**; khi bot nhận mã, app tự báo ✅. Danh sách máy Zalo đang liên kết, bấm **Hủy** từng máy hoặc
+  tất cả → bot ngừng trả lời máy đó ngay và báo “đã bị hủy từ app”.
+- Số dư, tiền ra (nhập hàng, điện nước, rút tiền, trả nợ vay đúng lịch) là giả lập nhưng tất định; tiền vào lấy đúng nguồn
+  bot dùng và cùng **mốc dàn dựng** của bot → hỏi bot “hôm nay bán được bao nhiêu” ra đúng số “Tiền vào hôm nay” trong app.
+- App và bot nói chuyện qua **máy chủ ngân hàng giả lập** `may_chu_gia_lap.py`: tệp `du_lieu_zalo/may_chu_ngan_hang.json`
+  trên cùng laptop (có khóa tệp, ghi nguyên tử). Ngoài đời đây là máy chủ ngân hàng; app và bot phải chạy trên cùng một máy.
 
 **Liên kết Zalo ↔ tài khoản (số điện thoại + mã liên kết trợ lý)** – `lien_ket.py`
-- Lần đầu nhắn, bot hỏi **số điện thoại** đã đăng ký, rồi **mã liên kết 6 số** (gửi chung một tin cũng được:
-  `0900000001 482913`). Đúng thì bot nhớ “Zalo này là hộ nào” – kể cả khi bật lại bot – cho tới khi khách nhắn **hủy liên kết**.
-- **Mã theo giờ** (giống thật): tab **🏦 App Ngân hàng Demo** trên web → chọn hộ → “Bật Trợ lý trên Zalo” → hiện mã đổi mỗi
-  5 phút, dùng một lần. Web và bot **không kết nối với nhau**: cả hai cùng tính mã từ khóa bí mật chung + giờ hiện tại (HMAC,
-  cùng nguyên lý ứng dụng tạo mã xác thực). Bot nhận cả mã của khung 5 phút trước; mã cũ hơn báo “hết hạn”.
-  Không đặt `MA_LIEN_KET_BI_MAT` thì dùng khóa mặc định công khai trong mã nguồn (chỉ hợp cho demo).
+- Lần đầu nhắn, bot hỏi **số điện thoại** đã đăng ký, rồi **mã liên kết** 6 ký tự chữ + số (gửi chung một tin cũng được,
+  không phân biệt hoa thường, có gạch hay không: `0900000001 k7m-4qp`). Đúng thì bot nhớ “Zalo này là hộ nào” – kể cả khi bật
+  lại bot – cho tới khi khách nhắn **hủy liên kết** hoặc hủy trong app.
+- Bot nhận 3 loại mã, kiểm theo thứ tự:
+  1. **Mã app cấp** (App Ngân hàng Demo, cách chính): 5 phút từ lúc bấm, một lần, mỗi giám khảo bấm một mã riêng.
+  2. **Mã phiếu** (dự phòng, in phát cho BGK): cố định, dùng nhiều lần.
+  3. **Mã theo giờ** (tab **🏦 App Ngân hàng Demo** trên web `app.py`, khi app và bot chạy hai máy khác nhau): cả hai cùng tính
+     từ khóa bí mật chung + giờ hiện tại (HMAC, nguyên lý Smart-OTP), khung 5 phút cố định, bot nhận cả khung trước;
+     không đặt `MA_LIEN_KET_BI_MAT` thì dùng khóa mặc định công khai trong mã nguồn (chỉ hợp cho demo).
 - **Mã phiếu** (dự phòng khi mất mạng/không mở được web): cố định, in phát cho BGK, dùng được nhiều lần.
   Chạy `python kenh_zalo.py --khong-ma-phieu` để chỉ nhận mã theo giờ.
 
   | Hộ | Số điện thoại | Mã phiếu |
   |---|---|---|
-  | Chị Lan – quán bún | 0900 000 001 | 482913 |
-  | Anh Tâm – tạp hóa | 0900 000 002 | 736025 |
-  | Cô Hoa – sạp vải | 0900 000 003 | 159480 |
+  | Chị Lan – quán bún | 0900 000 001 | K7M-4QP |
+  | Anh Tâm – tạp hóa | 0900 000 002 | T9R-2XB |
+  | Cô Hoa – sạp vải | 0900 000 003 | H5W-8NC |
+
+  Phiếu in sẵn: `Phieu_lien_ket_demo_BGK.pdf`.
 - An toàn: sai 5 lần → khóa 10 phút (đếm theo cả tài khoản Zalo lẫn số điện thoại); sai số hay sai mã đều trả lời giống
   nhau (không dò được số nào đã đăng ký); gọi là “mã liên kết trợ lý”, không gọi là OTP; chưa liên kết thì không lộ số liệu.
 
@@ -120,7 +139,8 @@ Bản mã trước khi thêm kênh Zalo được lưu ở `..\ROLLBACK_streamlit
 ## Kiểm thử tự động
 ```
 python kiem_thu_tu_dong.py        # kịch bản demo, bộ lọc an toàn, 108 câu × 3 hộ, tự động hóa, dữ liệu
-python kiem_thu_tu_dong.py --ui   # thêm kiểm thử giao diện (mở app ẩn, bấm câu gợi ý, đổi giao diện)
+python kiem_thu_tu_dong.py --ui   # thêm kiểm thử giao diện: web app.py và App Ngân hàng Demo (đăng nhập, lấy mã,
+                                  # bot nhận mã, hủy từ app) – dùng thư mục tạm, không đụng liên kết thật
 ```
 Bộ kiểm thử chạy hoàn toàn bằng bộ dự phòng (không gọi Gemini), nên chạy được khi mất mạng và cho kết quả lặp lại được.
 Mục 3 in thời gian xử lý trung vị; dòng cuối là câu tóm tắt tỷ lệ hiểu đúng ý định để ghi vào đề án.
