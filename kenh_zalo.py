@@ -43,7 +43,7 @@ from phan_cum import MoHinhCum  # noqa: E402
 from tri_thuc import KhoDieuKhoan, bo_dau  # noqa: E402
 from tro_ly import CAU_GOI_Y, TroLy, trang_thai_moi, viet_hoa  # noqa: E402
 import lien_ket as lk  # noqa: E402
-from may_chu_gia_lap import MayChu  # noqa: E402
+from may_chu_gia_lap import MayChu, ma_may  # noqa: E402
 
 API_GOC = "https://bot-api.zaloplatforms.com/bot{token}/{ham}"
 THU_MUC_DL = os.path.join(THU_MUC, "du_lieu_zalo")  # bản đồ máy → hộ mẫu, nhật ký (đã có trong .gitignore)
@@ -496,6 +496,7 @@ class KenhZalo:
             print(f"Không đọc được máy chủ giả lập: {e}", flush=True)
             return False
         if ho_mc == p["ho"]:
+            self._cham(chat_id)
             return False
         if ho_mc:  # liên kết đổi sang hộ khác (vd người trình diễn dùng /ho ở bot khác) → theo máy chủ
             p.update(self._phien_moi(ho_mc))
@@ -506,6 +507,31 @@ class KenhZalo:
                           "trả lời thông tin tài khoản nữa.\n\nNếu chính bạn vừa hủy thì không cần làm gì thêm. Muốn dùng lại thì "
                           "liên kết lại nha.\n\n" + HOI_SDT)
         return True
+
+    def _cham(self, chat_id):
+        """Báo máy chủ máy Zalo này vừa hoạt động (app hiện "hoạt động lần cuối"). Lỗi thì bỏ qua, không chặn khách."""
+        try:
+            self.may_chu.cham(chat_id)
+        except Exception as e:  # noqa: BLE001
+            print(f"Không ghi được hoạt động lên máy chủ giả lập: {e}", flush=True)
+
+    def _bao_lien_ket_sai(self, chat_id, sdt, kq, bi_khoa):
+        """Ghi vào nhật ký bảo mật của chủ số điện thoại: có máy Zalo nhập mã sai / bị khóa (app hiện ở “Hoạt động gần đây”).
+        Khách trên Zalo vẫn chỉ nhận câu “số hoặc mã chưa đúng” – không lộ số nào đã đăng ký."""
+        ho = lk.tim_ho(sdt)
+        if not ho:
+            return
+        may = ma_may(chat_id)
+        if bi_khoa:
+            loai, mo_ta = "khoa_lien_ket", f"Zalo •••{may} nhập sai nhiều lần → tạm khóa liên kết 10 phút"
+        else:
+            loai = "lien_ket_sai"
+            mo_ta = f"Zalo •••{may} " + {"het_han": "nhắn mã liên kết đã hết hạn",
+                                          "da_dung": "nhắn mã liên kết đã dùng rồi"}.get(kq, "nhập mã liên kết chưa đúng")
+        try:
+            self.may_chu.ghi_su_kien(ho, loai, mo_ta, chat_id)
+        except Exception as e:  # noqa: BLE001
+            print(f"Không ghi được nhật ký bảo mật: {e}", flush=True)
 
     def _moi_lien_ket(self, chat_id, p, nhac_lai=""):
         """Chưa liên kết: chào (lần đầu) rồi hỏi số điện thoại, hoặc nhắc lại bước đang dở."""
@@ -587,6 +613,7 @@ class KenhZalo:
             return
         con = self._ghi_sai(p, sdt)
         den = self._dang_khoa(p, sdt)
+        self._bao_lien_ket_sai(chat_id, sdt, kq, bool(den))
         if den:
             self._bao_khoa(chat_id, den)
             return
@@ -621,7 +648,7 @@ class KenhZalo:
             return
         if l == "nguoi_moi":  # tập dượt: đưa máy này về như lần đầu quét QR (chưa liên kết)
             p.update(self._phien_moi(None))
-            self.may_chu.huy(chat_id)
+            self.may_chu.huy(chat_id, "Lệnh người trình diễn đưa máy về chưa liên kết")
             self._moi_lien_ket(chat_id, p)
             return
         if l == "doi_ho" and (cau or "").strip().startswith("/"):  # “/ho tam”: người trình diễn đổi nhanh, không cần mã

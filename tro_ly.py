@@ -267,11 +267,7 @@ class TroLy:
     # ---------------- sổ nợ khách (khách nợ chủ hộ)
     def doc_so_no(self, ma, tt, now):
         if self.so_no is not None:
-            ds = self.so_no.doc_so_no(ma)
-            if ds is None:
-                ds = dtn.so_no_mau(ma, now)
-                self.so_no.luu_so_no(ma, ds)
-            return ds
+            return self.so_no.doc_so_no(ma, mau=lambda: dtn.so_no_mau(ma, now))
         if tt.get("so_no") is None:
             tt["so_no"] = dtn.so_no_mau(ma, now)
         return tt["so_no"]
@@ -281,6 +277,15 @@ class TroLy:
             self.so_no.luu_so_no(ma, ds)
         else:
             tt["so_no"] = ds
+
+    def sua_so_no(self, ma, tt, now, ham):
+        """Ghi/gạch nợ: đọc–sửa–lưu trọn một lần khóa ở máy chủ (hai máy Zalo cùng hộ ghi cùng lúc không mất khoản)."""
+        if self.so_no is not None and hasattr(self.so_no, "sua_so_no"):
+            return self.so_no.sua_so_no(ma, ham, mau=lambda: dtn.so_no_mau(ma, now))
+        ds = self.doc_so_no(ma, tt, now)
+        kq = ham(ds)
+        self.luu_so_no(ma, tt, ds)
+        return kq
 
     # ------------------------------------------------------------------
     def loi_chao(self, ma, ngan=False):
@@ -835,14 +840,11 @@ class TroLy:
         if not c:
             return "Việc ghi sổ nợ này đã được xử lý rồi ạ."
         tt["no_cho"] = None
-        ds_no = self.doc_so_no(ma, tt, now)
         if c["hanh_dong"] == "ghi":
-            x, _ = dtn.ghi_no(ds_no, c["ten"], c["so_tien"], now, c.get("ghi_chu"))
-            self.luu_so_no(ma, tt, ds_no)
+            x, _ = self.sua_so_no(ma, tt, now, lambda ds: dtn.ghi_no(ds, c["ten"], c["so_tien"], now, c.get("ghi_chu")))
             return (f"✅ Đã ghi: **{x['ten']}** còn nợ **{nv.tien(x['con_lai'])}**. Khi có khoản tiền vào đúng bằng số này, "
                     f"em sẽ hỏi {g} có phải {x['ten']} trả không.")
-        x, gach = dtn.tra_no(ds_no, c["ten"], c["so_tien"], now)
-        self.luu_so_no(ma, tt, ds_no)
+        x, gach = self.sua_so_no(ma, tt, now, lambda ds: dtn.tra_no(ds, c["ten"], c["so_tien"], now))
         if not x:
             return f"Em không còn thấy {c['ten']} trong sổ nợ ạ."
         return (f"✅ Đã gạch {nv.tien(gach)} cho **{x['ten']}**. " +

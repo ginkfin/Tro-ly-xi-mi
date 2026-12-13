@@ -7,8 +7,16 @@ du_lieu_zalo/may_chu_ngan_hang.json (nằm trong .gitignore, không lên GitHub)
 - dang_nhap_sai: đếm sai mật khẩu đăng nhập app theo số điện thoại (sai 5 lần khóa 10 phút);
 - demo: mốc dàn dựng kịch bản của bot (để app hiện ĐÚNG giao dịch mà bot đang trả lời).
 
-Hai tiến trình (bot, app) cùng ghi nên mỗi lần đọc–sửa–ghi đều giữ khóa tệp (.lock, tạo độc quyền) và ghi nguyên tử
-(ghi tệp tạm rồi thay thế). Không truyền thu_muc → giữ trong bộ nhớ (dùng cho kiểm thử).
+- so_no: sổ nợ khách của từng hộ (chủ hộ ghi/gạch qua Zalo, app xem);
+- nhat_ky: nhật ký bảo mật của từng hộ (đăng nhập, cấp mã, liên kết, nhập sai mã, hủy) – app hiện ở "Hoạt động gần đây".
+
+An toàn dữ liệu (nâng cấp 14/12):
+- Hai tiến trình (bot, app) cùng ghi → mỗi lần đọc–sửa–ghi giữ khóa tệp (.lock, tạo độc quyền), ghi nguyên tử (tệp tạm rồi thay).
+  Việc sửa sổ nợ làm TRỌN trong một lần khóa (sua_so_no) → hai máy Zalo cùng hộ ghi nợ cùng lúc không mất khoản nào.
+- Mỗi lần ghi xong giữ thêm bản dự phòng (.bak). Tệp chính hỏng (sửa tay, tắt máy ngang) → cất tệp hỏng sang
+  may_chu_ngan_hang.hong-<giờ>.json, đọc từ bản dự phòng; KHÔNG BAO GIỜ coi tệp hỏng/đọc lỗi là "rỗng" rồi ghi đè mất dữ liệu.
+- Windows: phần mềm diệt virus / đồng bộ đám mây có thể giữ tệp vài chục mili giây → thử lại thay vì báo lỗi.
+Không truyền thu_muc → giữ trong bộ nhớ (dùng cho kiểm thử).
 """
 import hashlib
 import json
@@ -16,12 +24,26 @@ import os
 import threading
 import time
 from contextlib import contextmanager
+from datetime import datetime
 
-from lien_ket import CHU_KY_GIAY, SO_LAN_SAI_TOI_DA, THOI_GIAN_KHOA, ma_ngau_nhien
+from lien_ket import CHU_KY_GIAY, SO_LAN_SAI_TOI_DA, THOI_GIAN_KHOA, ma_ngau_nhien, tim_ho
 
 TEN_TEP = "may_chu_ngan_hang.json"
 HAN_MA_GIAY = CHU_KY_GIAY  # mã app cấp dùng được 5 phút tính từ lúc cấp
 GIU_MA_HET_HAN_GIAY = 3600  # giữ mã hết hạn thêm 1 giờ để báo "hết hạn" thay vì "sai", rồi xóa
+SO_SU_KIEN_GIU = 60  # nhật ký bảo mật: giữ 60 sự kiện gần nhất mỗi hộ
+CHAM_CACH_GIAY = 60  # "hoạt động lần cuối" của máy Zalo: ghi tối đa 1 lần/phút/máy (không ghi tệp mỗi tin nhắn)
+CHO_THU_LAI = (0.02, 0.04, 0.06, 0.1, 0.15, 0.2, 0.25, 0.3)  # ≈1,1 giây – luôn ngắn hơn ngưỡng khóa kẹt 5 giây
+
+
+def _thu_lai(viec):
+    """Windows: diệt virus/OneDrive đang mở tệp → PermissionError trong chốc lát. Thử lại rồi mới chịu thua."""
+    for cho in CHO_THU_LAI:
+        try:
+            return viec()
+        except PermissionError:
+            time.sleep(cho)
+    return viec()
 
 
 def ma_may(chat_id):
@@ -52,7 +74,7 @@ class MayChu:
                     fd = os.open(tep_khoa, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                     os.close(fd)
                     break
-                except FileExistsError:
+                except (FileExistsError, PermissionError):  # Windows: tệp khóa cũ đang chờ xóa → coi như đang bận
                     try:  # khóa kẹt (tiến trình chết giữa chừng) quá 5 giây thì gỡ
                         if time.time() - os.path.getmtime(tep_khoa) > 5:
                             os.remove(tep_khoa)
@@ -70,23 +92,65 @@ class MayChu:
                 except OSError:
                     pass
 
+    def _doc_tep(self, duong):
+        def doc():
+            with open(duong, encoding="utf-8") as f:
+                return json.load(f)
+        d = _thu_lai(doc)
+        if not isinstance(d, dict):
+            raise ValueError("nội dung không phải bảng dữ liệu")
+        return d
+
     def _doc(self):
         if not self.duong_dan:
             return json.loads(json.dumps(self._bo_nho))
         try:
-            with open(self.duong_dan, encoding="utf-8") as f:
-                return json.load(f)
-        except (OSError, ValueError):
+            return self._doc_tep(self.duong_dan)
+        except FileNotFoundError:  # chưa có (lần đầu) hoặc người dùng cố ý xóa để làm lại từ đầu
             return {}
+        except (ValueError, UnicodeDecodeError) as e:  # tệp hỏng → cất đi, lấy bản dự phòng; tuyệt đối không ghi đè
+            return self._khoi_phuc(e)
+        # PermissionError sau khi đã thử lại → để lỗi nổi lên (bot/app báo bận) chứ không trả rỗng rồi ghi đè mất dữ liệu
+
+    def _khoi_phuc(self, loi):
+        cat = self.duong_dan.replace(".json", f".hong-{datetime.now():%Y%m%d-%H%M%S}.json")
+        try:
+            os.replace(self.duong_dan, cat)
+        except OSError:
+            cat = None
+        try:
+            d = self._doc_tep(self.duong_dan + ".bak")
+            print(f"[máy chủ giả lập] tệp dữ liệu hỏng ({loi}) → đã khôi phục từ bản dự phòng"
+                  + (f"; tệp hỏng cất ở {os.path.basename(cat)}" if cat else ""), flush=True)
+            return d
+        except (OSError, ValueError, UnicodeDecodeError):
+            print(f"[máy chủ giả lập] tệp dữ liệu hỏng ({loi}), không có bản dự phòng dùng được → bắt đầu trống"
+                  + (f"; tệp hỏng cất ở {os.path.basename(cat)}" if cat else ""), flush=True)
+            return {}
+
+    def _ghi_tep(self, duong, noi_dung):
+        tam = f"{duong}.{os.getpid()}.tmp"
+        with open(tam, "w", encoding="utf-8") as f:
+            f.write(noi_dung)
+        try:
+            _thu_lai(lambda: os.replace(tam, duong))
+        except OSError:
+            try:
+                os.remove(tam)
+            except OSError:
+                pass
+            raise
 
     def _ghi(self, du_lieu):
         if not self.duong_dan:
             self._bo_nho = json.loads(json.dumps(du_lieu))
             return
-        tam = self.duong_dan + ".tmp"
-        with open(tam, "w", encoding="utf-8") as f:
-            json.dump(du_lieu, f, ensure_ascii=False, indent=1)
-        os.replace(tam, self.duong_dan)
+        noi_dung = json.dumps(du_lieu, ensure_ascii=False, indent=1)
+        self._ghi_tep(self.duong_dan, noi_dung)
+        try:  # bản dự phòng = bản tốt vừa ghi; hỏng bản này không ảnh hưởng tệp chính
+            self._ghi_tep(self.duong_dan + ".bak", noi_dung)
+        except OSError:
+            pass
 
     @contextmanager
     def _sua(self):
@@ -98,6 +162,24 @@ class MayChu:
     def doc(self):
         with self._giu_khoa():
             return self._doc()
+
+    # ---------- nhật ký bảo mật (ghi trong CÙNG lần khóa với việc chính → không thêm vòng đọc–ghi)
+    @staticmethod
+    def _su_kien(d, ma_ho, loai, mo_ta, chat_id=None, bay_gio=None):
+        if not ma_ho:
+            return
+        ds = d.setdefault("nhat_ky", {}).setdefault(ma_ho, [])
+        ds.append(dict(luc=time.time() if bay_gio is None else bay_gio, loai=loai, mo_ta=mo_ta,
+                       may=ma_may(chat_id) if chat_id else None))
+        del ds[:-SO_SU_KIEN_GIU]
+
+    def ghi_su_kien(self, ma_ho, loai, mo_ta, chat_id=None, bay_gio=None):
+        with self._sua() as d:
+            self._su_kien(d, ma_ho, loai, mo_ta, chat_id, bay_gio)
+
+    def nhat_ky(self, ma_ho, so=8):
+        """Sự kiện bảo mật gần nhất của hộ (mới nhất trước)."""
+        return list(reversed((self.doc().get("nhat_ky") or {}).get(ma_ho, [])[-so:]))
 
     # ---------- mã liên kết do app cấp
     def cap_ma(self, ma_ho, bay_gio=None):
@@ -111,6 +193,8 @@ class MayChu:
             while ma in ds:
                 ma = ma_ngau_nhien()
             ds[ma] = dict(ho=ma_ho, cap_luc=e, het_han=e + HAN_MA_GIAY, dung_luc=None, may=None)
+            self._su_kien(d, ma_ho, "cap_ma", f"Cấp mã liên kết Zalo (dùng được đến {datetime.fromtimestamp(e + HAN_MA_GIAY):%H:%M})",
+                          bay_gio=e)
         return ma, e + HAN_MA_GIAY
 
     def dung_ma(self, ma, ma_ho, bay_gio=None, chat_id=None):
@@ -133,13 +217,17 @@ class MayChu:
 
     # ---------- liên kết máy Zalo ↔ hộ
     def lien_ket(self, chat_id, ma_ho, cach="", bay_gio=None):
+        e = time.time() if bay_gio is None else bay_gio
         with self._sua() as d:
-            d.setdefault("lien_ket", {})[str(chat_id)] = dict(ho=ma_ho, luc=time.time() if bay_gio is None else bay_gio,
-                                                             cach=cach, may=ma_may(chat_id))
+            d.setdefault("lien_ket", {})[str(chat_id)] = dict(ho=ma_ho, luc=e, cach=cach, may=ma_may(chat_id), hoat_dong=e)
+            self._su_kien(d, ma_ho, "lien_ket", f"Liên kết Zalo •••{ma_may(chat_id)}" + (f" ({cach})" if cach else ""),
+                          chat_id, e)
 
-    def huy(self, chat_id):
+    def huy(self, chat_id, ly_do="Zalo tự hủy liên kết"):
         with self._sua() as d:
-            d.setdefault("lien_ket", {}).pop(str(chat_id), None)
+            v = d.setdefault("lien_ket", {}).pop(str(chat_id), None)
+            if v:
+                self._su_kien(d, v["ho"], "huy_zalo", f"{ly_do} (Zalo •••{ma_may(chat_id)})", chat_id)
 
     def huy_theo_may(self, ma_ho, nhan_may):
         """App hủy một thiết bị (theo nhãn ngắn) hoặc tất cả (nhan_may=None) của hộ ma_ho. Trả số thiết bị đã hủy."""
@@ -147,8 +235,20 @@ class MayChu:
             lk = d.setdefault("lien_ket", {})
             bo = [c for c, v in lk.items() if v["ho"] == ma_ho and (nhan_may is None or v.get("may") == nhan_may)]
             for c in bo:
+                self._su_kien(d, ma_ho, "huy_app", f"Hủy liên kết Zalo •••{lk[c].get('may')} từ app", c)
                 del lk[c]
             return len(bo)
+
+    def cham(self, chat_id, bay_gio=None):
+        """Bot gọi mỗi khi máy Zalo đã liên kết nhắn tin → cập nhật "hoạt động lần cuối" (tối đa 1 lần/phút để đỡ ghi tệp)."""
+        e = time.time() if bay_gio is None else bay_gio
+        v = self.doc().get("lien_ket", {}).get(str(chat_id))
+        if not v or e - (v.get("hoat_dong") or 0) < CHAM_CACH_GIAY:
+            return
+        with self._sua() as d:
+            v = d.get("lien_ket", {}).get(str(chat_id))
+            if v:
+                v["hoat_dong"] = e
 
     def ho_cua(self, chat_id):
         v = self.doc().get("lien_ket", {}).get(str(chat_id))
@@ -169,19 +269,31 @@ class MayChu:
         v = self.doc().get("dang_nhap_sai", {}).get(sdt) or {}
         return max(0, int((v.get("khoa_den") or 0) - e))
 
-    def ghi_dang_nhap(self, sdt, dung, bay_gio=None):
-        """Ghi kết quả đăng nhập. Trả số lần thử còn lại (0 = vừa bị khóa)."""
+    def ghi_dang_nhap(self, sdt, dung, bay_gio=None, viec="dang_nhap"):
+        """Ghi kết quả nhập mật khẩu (viec="dang_nhap" | "lay_ma"). Trả số lần thử còn lại (0 = vừa bị khóa)."""
         e = time.time() if bay_gio is None else bay_gio
+        ho = tim_ho(sdt)
         with self._sua() as d:
             ds = d.setdefault("dang_nhap_sai", {})
+            for k in [k for k, v in ds.items() if (v.get("khoa_den") or 0) < e
+                      and (not v.get("so_lan") or e - (v.get("luc") or 0) > 86400)]:
+                del ds[k]  # dọn số đã hết khóa / sai lẻ tẻ quá 1 ngày (kể cả số gõ bậy không thuộc hộ nào)
             if dung:
                 ds.pop(sdt, None)
+                if viec == "dang_nhap":
+                    self._su_kien(d, ho, "dang_nhap", "Đăng nhập app", bay_gio=e)
                 return SO_LAN_SAI_TOI_DA
             v = ds.setdefault(sdt, dict(so_lan=0, khoa_den=None))
             v["so_lan"] += 1
+            v["luc"] = e
             con = SO_LAN_SAI_TOI_DA - v["so_lan"]
             if con <= 0:
                 v.update(so_lan=0, khoa_den=e + THOI_GIAN_KHOA.total_seconds())
+                self._su_kien(d, ho, "khoa_dang_nhap", f"Sai mật khẩu {SO_LAN_SAI_TOI_DA} lần → khóa đăng nhập "
+                              f"{int(THOI_GIAN_KHOA.total_seconds() // 60)} phút", bay_gio=e)
+            else:
+                self._su_kien(d, ho, "dang_nhap_sai", ("Sai mật khẩu khi đăng nhập" if viec == "dang_nhap" else
+                                                        "Sai mật khẩu khi lấy mã liên kết") + f" (còn {con} lần thử)", bay_gio=e)
             return max(con, 0)
 
     # ---------- mốc dàn dựng kịch bản demo của bot
@@ -196,10 +308,27 @@ class MayChu:
         return self.doc().get("demo") or {}
 
     # ---------- sổ nợ khách của từng hộ (chủ hộ ghi/gạch qua Trợ lý Zalo; app chỉ xem)
-    def doc_so_no(self, ma_ho):
-        """None = hộ chưa từng có sổ (để nạp sổ mẫu một lần); [] = sổ trống."""
-        return (self.doc().get("so_no") or {}).get(ma_ho)
+    def doc_so_no(self, ma_ho, mau=None):
+        """None = hộ chưa từng có sổ; [] = sổ trống. Có mau (hàm tạo sổ mẫu) → hộ chưa có sổ thì nạp sổ mẫu đúng một lần
+        (kiểm lại trong khóa: bot và app cùng nạp một lúc cũng không đè nhau)."""
+        ds = (self.doc().get("so_no") or {}).get(ma_ho)
+        if ds is not None or mau is None:
+            return ds
+        with self._sua() as d:
+            so = d.setdefault("so_no", {})
+            if so.get(ma_ho) is None:
+                so[ma_ho] = mau()
+            return json.loads(json.dumps(so[ma_ho]))
 
     def luu_so_no(self, ma_ho, ds):
         with self._sua() as d:
             d.setdefault("so_no", {})[ma_ho] = ds
+
+    def sua_so_no(self, ma_ho, ham, mau=None):
+        """Đọc sổ → ham(sổ) sửa tại chỗ → lưu, TRỌN trong một lần khóa. Trả kết quả của ham.
+        (Trước 14/12 bot đọc sổ, sửa, rồi lưu cả sổ ở hai lần khóa khác nhau → hai máy cùng hộ ghi cùng lúc thì mất khoản.)"""
+        with self._sua() as d:
+            so = d.setdefault("so_no", {})
+            if so.get(ma_ho) is None:
+                so[ma_ho] = mau() if mau else []
+            return ham(so[ma_ho])

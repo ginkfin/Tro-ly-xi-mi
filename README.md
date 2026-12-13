@@ -85,6 +85,13 @@ kênh là **Zalo OA đã xác thực (gói Tăng trưởng) + tin mẫu ZBS** nh
   bot dùng và cùng **mốc dàn dựng** của bot → hỏi bot “hôm nay bán được bao nhiêu” ra đúng số “Tiền vào hôm nay” trong app.
 - App và bot nói chuyện qua **máy chủ ngân hàng giả lập** `may_chu_gia_lap.py`: tệp `du_lieu_zalo/may_chu_ngan_hang.json`
   trên cùng laptop (có khóa tệp, ghi nguyên tử). Ngoài đời đây là máy chủ ngân hàng; app và bot phải chạy trên cùng một máy.
+  - **An toàn dữ liệu (14/12):** ghi/gạch sổ nợ làm trọn trong một lần khóa (hai máy Zalo cùng hộ ghi cùng lúc không mất
+    khoản); mỗi lần ghi giữ bản dự phòng `.bak`, tệp chính hỏng thì tự khôi phục và cất tệp hỏng thành `*.hong-<giờ>.json`
+    (không bao giờ coi tệp hỏng là trống rồi ghi đè); Windows giữ tệp (diệt virus, OneDrive) thì tự thử lại.
+    Muốn làm lại từ đầu: tắt bot + app rồi xóa cả thư mục `du_lieu_zalo/` (xóa riêng tệp `.json` thì vẫn còn `.bak`, nhưng máy chủ
+    coi như bắt đầu trống).
+  - **Nhật ký bảo mật:** máy chủ ghi đăng nhập đúng/sai, khóa, cấp mã, máy Zalo nhập sai mã/bị khóa, liên kết, hủy (60 sự kiện
+    gần nhất mỗi hộ). App hiện ở **Tài khoản → Hoạt động gần đây**; danh sách máy Zalo có “hoạt động lần cuối”.
 
 **Liên kết Zalo ↔ tài khoản (số điện thoại + mã liên kết trợ lý)** – `lien_ket.py`
 - Lần đầu nhắn, bot hỏi **số điện thoại** đã đăng ký, rồi **mã liên kết** 6 ký tự chữ + số (gửi chung một tin cũng được,

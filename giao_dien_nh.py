@@ -251,6 +251,7 @@ CSS = """
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nh-gd-ten small { display: block; color: #8A93A6; font-size: 11.5px; font-weight: 400; }
 .nh-gd-tien { font-size: 13.5px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.nh-sk { white-space: normal; }
 .nh-ngay { font-size: 12px; font-weight: 700; color: CHU_PHU; margin: 10px 4px 4px; text-transform: none; }
 
 /* ---------- mã liên kết */

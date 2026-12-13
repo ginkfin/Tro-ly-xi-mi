@@ -814,6 +814,151 @@ def nhu_cau_ho_kinh_doanh():
     kiem("hết nợ" in r and not dtn.tim_no(mc.doc_so_no("hoa"), "chị Thu"), "Nhắn “1” → gạch hết nợ người đó", r[:80])
 
 
+def _tien_trinh_ghi_no(thu_muc, ten, so_khoan):
+    """Một "máy Zalo" (tiến trình riêng) ghi nợ liên tục vào máy chủ giả lập dạng tệp – dùng cho kiểm thử 7f."""
+    import dong_tien as dtn
+    from may_chu_gia_lap import MayChu
+    mc = MayChu(thu_muc)
+    for i in range(so_khoan):
+        def ham(ds, i=i):
+            time.sleep(0.002)  # thời gian bot soạn trả lời giữa lúc đọc sổ và lúc lưu
+            return dtn.ghi_no(ds, f"{ten}{i}", 1000, datetime.now())
+        mc.sua_so_no("lan", ham)
+
+
+def may_chu_an_toan():
+    """7f. Máy chủ giả lập: không mất dữ liệu (ghi đồng thời, tệp hỏng, Windows giữ tệp) + nhật ký bảo mật."""
+    import json
+    import multiprocessing as mp
+    import shutil
+    import tempfile
+    import may_chu_gia_lap as mcg
+    from kenh_zalo import KenhZalo
+    from may_chu_gia_lap import MayChu, ma_may
+    print("\n7f. MÁY CHỦ GIẢ LẬP – AN TOÀN DỮ LIỆU & NHẬT KÝ BẢO MẬT")
+    tam = tempfile.mkdtemp(prefix="mc_an_toan_")
+    try:
+        # 1) ba "máy Zalo" cùng hộ ghi nợ cùng lúc (trước 14/12: 2 máy ghi 100 khoản → sổ còn 80)
+        MayChu(tam).luu_so_no("lan", [])
+        ps = [mp.Process(target=_tien_trinh_ghi_no, args=(tam, t, 30)) for t in "ABC"]
+        for p in ps:
+            p.start()
+        for p in ps:
+            p.join(120)
+        con = len(MayChu(tam).doc_so_no("lan") or [])
+        kiem(con == 90, "3 máy Zalo cùng hộ ghi nợ cùng lúc (3 tiến trình × 30 khoản) → sổ đủ 90 khoản, không mất khoản nào",
+             f"còn {con}/90")
+        # 2) tệp chính hỏng → khôi phục từ bản dự phòng, cất tệp hỏng, không mất liên kết/sổ nợ
+        thu = os.path.join(tam, "hong")
+        mc = MayChu(thu)
+        mc.lien_ket("c1", "lan", "mã từ app")
+        mc.luu_so_no("lan", [dict(ten="chị Sáu", con_lai=135000)])
+        chinh = os.path.join(thu, mcg.TEN_TEP)
+        with open(chinh, encoding="utf-8") as f:
+            nd = f.read()
+        with open(chinh, "w", encoding="utf-8") as f:
+            f.write(nd[:-7])  # vd sửa tay lỡ xóa mất mấy ký tự, hoặc tắt máy ngang
+        mc.ghi_dang_nhap("0900000009", False)  # một lần ghi bất kỳ (trước 14/12: lần ghi này xóa sạch dữ liệu)
+        hong = [x for x in os.listdir(thu) if ".hong-" in x]
+        kiem(mc.ho_cua("c1") == "lan" and (mc.doc_so_no("lan") or [{}])[0].get("ten") == "chị Sáu" and hong,
+             "Tệp dữ liệu hỏng → tự khôi phục từ bản dự phòng, giữ liên kết + sổ nợ, cất tệp hỏng để xem lại", hong)
+        thu2 = os.path.join(tam, "hong2")
+        mc2 = MayChu(thu2)
+        mc2.lien_ket("c1", "lan")
+        os.remove(os.path.join(thu2, mcg.TEN_TEP + ".bak"))
+        with open(os.path.join(thu2, mcg.TEN_TEP), "w", encoding="utf-8") as f:
+            f.write("{hỏng")
+        mc2.lien_ket("c2", "tam")
+        kiem(any(".hong-" in x for x in os.listdir(thu2)) and mc2.ho_cua("c2") == "tam",
+             "Hỏng mà không có bản dự phòng → chạy tiếp từ trống nhưng VẪN cất tệp hỏng (không ghi đè mất)")
+        # 3) Windows: diệt virus / OneDrive giữ tệp trong chốc lát → thử lại thay vì lỗi
+        goc_replace, goc_open, dem = os.replace, os.open, {"r": 0, "o": 0}
+
+        def replace_bi_giu(a, b):
+            if dem["r"] < 3:
+                dem["r"] += 1
+                raise PermissionError(13, "tệp đang bị giữ (giả lập Windows)")
+            return goc_replace(a, b)
+
+        def open_cho_xoa(p, *a, **k):
+            if str(p).endswith(".lock") and dem["o"] < 2:
+                dem["o"] += 1
+                raise PermissionError(13, "tệp khóa cũ đang chờ xóa (giả lập Windows)")
+            return goc_open(p, *a, **k)
+        os.replace, os.open = replace_bi_giu, open_cho_xoa
+        try:
+            mc.lien_ket("c3", "hoa")
+        finally:
+            os.replace, os.open = goc_replace, goc_open
+        kiem(mc.ho_cua("c3") == "hoa" and dem == {"r": 3, "o": 2},
+             "Windows giữ tệp (ghi bị từ chối 3 lần, tệp khóa chờ xóa 2 lần) → tự thử lại, ghi thành công", dem)
+        goc_tep = mcg.MayChu._doc_tep
+
+        def doc_bi_giu(self, duong):
+            raise PermissionError(13, "tệp đang bị giữ (giả lập)")
+        mcg.MayChu._doc_tep = doc_bi_giu
+        try:
+            mc.ghi_dang_nhap("0900000009", False)
+            bao_loi = False
+        except OSError:
+            bao_loi = True
+        finally:
+            mcg.MayChu._doc_tep = goc_tep
+        kiem(bao_loi and mc.ho_cua("c1") == "lan" and mc.ho_cua("c3") == "hoa",
+             "Đọc tệp bị giữ mãi → báo bận, KHÔNG coi là tệp trống rồi ghi đè (trước 14/12: mất sạch liên kết)")
+        with open(os.path.join(thu, mcg.TEN_TEP), encoding="utf-8") as f:
+            kiem(isinstance(json.load(f), dict), "Tệp chính luôn là JSON hợp lệ sau mọi lần thử lỗi")
+    finally:
+        shutil.rmtree(tam, ignore_errors=True)
+    # 4) nhật ký bảo mật: app + bot cùng ghi; mỗi hộ chỉ thấy của mình
+    mc = MayChu()
+    giay = [1797500000.0]
+    mc.ghi_dang_nhap("0900000001", False, bay_gio=giay[0])
+    mc.ghi_dang_nhap("0900000001", True, bay_gio=giay[0] + 5)
+    ma, _ = mc.cap_ma("lan", bay_gio=giay[0] + 10)
+    api = ApiZaloGia()
+    k = KenhZalo(api, ai=None, ghi_tep=False, may_chu=mc)
+    so = [0]
+
+    def n(text, chat):
+        so[0] += 1
+        dau = len(api.da_gui)
+        k.xu_ly_su_kien({"event_name": "message.text.received", "message": {
+            "message_id": f"f{so[0]}", "text": text, "from": {"id": chat, "is_bot": False}, "chat": {"id": chat, "chat_type": "PRIVATE"}}})
+        return "\n\n".join(t for c, t in api.da_gui[dau:] if c == chat)
+    n("0900 000 001 ZZ9-9ZZ", "LA")  # máy lạ nhập sai mã với số của chị Lan
+    r = n(f"0900 000 001 {ma}", "LB")
+    loai = [e["loai"] for e in mc.nhat_ky("lan", 20)]
+    kiem("Đã liên kết" in r and loai[:2] == ["lien_ket", "lien_ket_sai"] and "cap_ma" in loai and "dang_nhap" in loai
+         and "dang_nhap_sai" in loai and not mc.nhat_ky("tam"),
+         "Nhật ký bảo mật: sai mật khẩu, đăng nhập, cấp mã, máy lạ nhập sai mã, liên kết – đúng hộ, mới nhất trước", loai)
+    kiem(f"•••{ma_may('LA')}" in mc.nhat_ky("lan", 20)[1]["mo_ta"] and "ZZ9" not in str(mc.nhat_ky("lan", 20)),
+         "Nhật ký ghi nhãn ngắn của máy Zalo, không lưu mã sai khách gõ", mc.nhat_ky("lan", 20)[1]["mo_ta"])
+    for _ in range(5):
+        n("0900 000 002 ZZ9-9ZZ", "LC")
+    kiem(mc.nhat_ky("tam")[0]["loai"] == "khoa_lien_ket", "Máy lạ nhập sai 5 lần với số của anh Tâm → nhật ký ghi “tạm khóa liên kết”",
+         [e["loai"] for e in mc.nhat_ky("tam")][:2])
+    with mc._sua() as d:  # giả như máy này nhắn lần cuối từ 2 phút trước
+        d["lien_ket"]["LB"]["hoat_dong"] -= 120
+    t_cu = mc.thiet_bi("lan")[0]["hoat_dong"]
+    n("hôm nay bán được nhiêu", "LB")
+    t0 = mc.thiet_bi("lan")[0]["hoat_dong"]
+    kiem(t0 >= t_cu + 119, "Máy Zalo đã liên kết nhắn tin → máy chủ cập nhật “hoạt động lần cuối” (app hiện)")
+    mc.cham("LB", bay_gio=t0 + 30)
+    kiem(mc.thiet_bi("lan")[0]["hoat_dong"] == t0, "…nhưng chỉ ghi tối đa 1 lần/phút/máy (không ghi tệp mỗi tin nhắn)")
+    mc.cham("LB", bay_gio=t0 + 90)
+    kiem(mc.thiet_bi("lan")[0]["hoat_dong"] == t0 + 90, "…qua 1 phút thì ghi tiếp")
+    mc.huy_theo_may("lan", ma_may("LB"))
+    n("/ho lan", "LD")
+    n("hủy liên kết", "LD")
+    n("1", "LD")
+    loai = [e["loai"] for e in mc.nhat_ky("lan", 3)]
+    kiem(loai[0] == "huy_zalo" and "huy_app" in loai, "Hủy liên kết từ app và từ Zalo đều vào nhật ký", loai)
+    for i in range(80):
+        mc.ghi_su_kien("hoa", "khac", f"sự kiện {i}")
+    kiem(len(mc.doc()["nhat_ky"]["hoa"]) == 60, "Nhật ký giữ 60 sự kiện gần nhất mỗi hộ (tệp không phình mãi)")
+
+
 def app_ngan_hang_giao_dien():
     """6b. App Ngân hàng Demo (app riêng) chạy bằng AppTest, dùng máy chủ giả lập ở thư mục tạm."""
     import tempfile
@@ -902,6 +1047,14 @@ def app_ngan_hang_giao_dien():
              "Gõ mã đó vào bot Zalo → bot liên kết; app tự báo ✅ và hiện máy Zalo trong danh sách", r[:80])
         r = n("Z2", f"0900000001 {ma_lk}")
         kiem("đã được dùng" in r, "Máy Zalo khác dùng lại mã đó → bị từ chối", r[:80])
+        kiem("hoạt động vừa xong" in md(at), "Danh sách máy Zalo trong app hiện “hoạt động lần cuối”")
+        at.session_state["nh_man"] = "tai_khoan"
+        at.run()
+        kiem(not at.exception and "Hoạt động gần đây" in md(at) and f"Liên kết Zalo •••{ma_may('Z1')}" in md(at)
+             and f"Zalo •••{ma_may('Z2')} nhắn mã liên kết đã dùng rồi" in md(at) and "Cấp mã liên kết" in md(at),
+             "Màn Tài khoản hiện “Hoạt động gần đây”: cấp mã, liên kết, máy khác dùng lại mã", at.exception and at.exception[0].message)
+        at.session_state["nh_man"] = "tro_ly"
+        at.run()
         at.button(key=f"huy_{ma_may('Z1')}").click().run()
         r = n("Z1", "khoản 150 ngàn vô chưa")
         kiem(not at.exception and "đang liên kết (0)" in md(at) and "hủy từ app" in r and "đồng" not in r,
@@ -1175,6 +1328,7 @@ def main():
     chuc_nang_tieu_thuong()
     du_lieu_cum_am_lich()
     kenh_zalo_gia_lap()
+    may_chu_an_toan()
     tac_tu_ai()
     claude_gia_lap()
     if args.ui:

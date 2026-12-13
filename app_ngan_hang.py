@@ -69,10 +69,7 @@ def thu_chi_thang(ma):
 
 def so_no(ma):
     """Sổ nợ khách của hộ (chủ hộ ghi/gạch qua Trợ lý Zalo; app chỉ xem). Chưa có thì nạp sổ mẫu như bot."""
-    ds = may_chu().doc_so_no(ma)
-    if ds is None:
-        ds = dtn.so_no_mau(ma, datetime.now())
-        may_chu().luu_so_no(ma, ds)
+    ds = may_chu().doc_so_no(ma, mau=lambda: dtn.so_no_mau(ma, datetime.now()))
     return [x for x in ds if x["con_lai"] > 0]
 
 
@@ -372,11 +369,11 @@ def man_tro_ly(ma):
             st.rerun()
         if ok:
             if dung_mat_khau(mk):
-                may_chu().ghi_dang_nhap(sdt, True)
+                may_chu().ghi_dang_nhap(sdt, True, viec="lay_ma")
                 ma_moi, han = may_chu().cap_ma(ma)
                 ss.nh_ma, ss.nh_buoc_ma = (ma_moi, han), "hien"
                 st.rerun()
-            con = may_chu().ghi_dang_nhap(sdt, False)
+            con = may_chu().ghi_dang_nhap(sdt, False, viec="lay_ma")
             if con:
                 st.error(f"Mật khẩu chưa đúng. Còn {con} lần thử.")
             else:
@@ -405,8 +402,9 @@ def man_tro_ly(ma):
         st.markdown("<div class='nh-ghi-chu'>Chưa có máy nào. Lấy mã ở trên để liên kết.</div>", unsafe_allow_html=True)
     for v in ds:
         c1, c2 = st.columns([3, 1], vertical_alignment="center")
-        c1.markdown(f"<div class='nh-gd-ten'>Zalo •••{v['may']}<small>liên kết {datetime.fromtimestamp(v['luc']):%H:%M %d/%m} · "
-                    f"{v.get('cach') or ''}</small></div>", unsafe_allow_html=True)
+        c1.markdown(f"<div class='nh-gd-ten'>Zalo •••{v['may']}<small>hoạt động {luc_truoc(v.get('hoat_dong') or v['luc'])} · "
+                    f"liên kết {datetime.fromtimestamp(v['luc']):%H:%M %d/%m}"
+                    + (f" · {v['cach']}" if v.get('cach') else "") + "</small></div>", unsafe_allow_html=True)
         if c2.button("Hủy", key=f"huy_{v['may']}"):
             may_chu().huy_theo_may(ma, v["may"])
             st.rerun()
@@ -427,12 +425,43 @@ def man_tai_khoan(ma):
                 f"<div class='nh-dong'><span>Số điện thoại</span><b>{sdt[:4]} {sdt[4:7]} {sdt[7:]}</b></div>"
                 f"<div class='nh-dong'><span>Số tài khoản</span><b>{sl.stk_dep(tk['stk'])}</b></div>"
                 f"<div class='nh-dong'><span>Hộ kinh doanh</span><b>{h['nghe']}</b></div></div>", unsafe_allow_html=True)
+    st.markdown("<div class='nh-muc'>Hoạt động gần đây <small>đăng nhập, liên kết Zalo</small></div>", unsafe_allow_html=True)
+    nk = may_chu().nhat_ky(ma, 8)
+    if nk:
+        st.markdown("<div class='nh-the' style='padding:2px 14px'>" + "".join(
+            f"<div class='nh-gd'><div class='gd-icon' style='background:{ICON_SU_KIEN.get(e['loai'], ICON_SU_KIEN['khac'])[2]}'>"
+            f"{gd.icon(*ICON_SU_KIEN.get(e['loai'], ICON_SU_KIEN['khac'])[:2], 18)}</div>"
+            f"<div class='nh-gd-ten nh-sk'>{e['mo_ta']}<small>{luc_truoc(e['luc'])}</small></div></div>" for e in nk)
+            + "</div>", unsafe_allow_html=True)
+    else:
+        st.markdown("<div class='nh-ghi-chu'>Chưa có hoạt động nào.</div>", unsafe_allow_html=True)
+    st.markdown("<div class='nh-ghi-chu'>Thấy hoạt động lạ (máy Zalo lạ, nhập sai mã mà không phải bạn): vào <b>Trợ lý</b> "
+                "hủy liên kết máy đó, hoặc gọi tổng đài 1800 0000 (số giả lập).</div>", unsafe_allow_html=True)
     if st.button("Đăng xuất", key="nut_dang_xuat", use_container_width=True):
         for k in ("nh_dn", "nh_man", "nh_ma", "nh_buoc_ma", "nh_hien_so_du"):
             ss.pop(k, None)
         st.rerun()
     st.markdown("<div class='nh-ghi-chu'>Ngân hàng Demo là ngân hàng giả định; mọi số liệu là giả lập. App thật dùng sinh trắc "
                 "học hoặc Smart OTP; bản demo dùng mật khẩu vì chạy trên máy tính.</div>", unsafe_allow_html=True)
+
+
+ICON_SU_KIEN = {  # loại sự kiện → (icon, màu nét, màu nền)
+    "dang_nhap": ("nguoi", gd.NAVY, "#E7EBF4"), "cap_ma": ("tro_ly", "#8A5A00", "#FCEBC8"),
+    "lien_ket": ("khien", gd.XANH_LA, "#E3F4EC"), "dang_nhap_sai": ("khien", "#B4530C", "#FDF0E4"),
+    "lien_ket_sai": ("khien", "#B4530C", "#FDF0E4"), "khoa_dang_nhap": ("khien", gd.DO, "#FBE7E3"),
+    "khoa_lien_ket": ("khien", gd.DO, "#FBE7E3"), "huy_app": ("dang_xuat", "#4B5563", "#EEF0F3"),
+    "huy_zalo": ("dang_xuat", "#4B5563", "#EEF0F3"), "khac": ("khien", "#4B5563", "#EEF0F3")}
+
+
+def luc_truoc(epoch):
+    """Giờ của sự kiện kiểu app ngân hàng: vừa xong / 5 phút trước / 14:05 / 14:05 12/12."""
+    t, bay_gio = datetime.fromtimestamp(epoch), datetime.now()
+    giay = (bay_gio - t).total_seconds()
+    if giay < 60:
+        return "vừa xong"
+    if giay < 3600:
+        return f"{int(giay // 60)} phút trước"
+    return f"{t:%H:%M}" + ("" if t.date() == bay_gio.date() else f" {t:%d/%m}")
 
 
 MAN = {"trang_chu": man_trang_chu, "lich_su": man_lich_su, "khoan_vay": man_khoan_vay, "tiet_kiem": man_tiet_kiem,
@@ -449,10 +478,14 @@ with st.container(key="nh_khung"):
                 "<div class='nh-ten-nh'>Ngân hàng Demo</div><span class='nh-mo-phong'>Bản mô phỏng</span></div>",
                 unsafe_allow_html=True)
     with st.container(key="nh_than", border=False):
-        if not ma_dn:
-            man_dang_nhap()
-        else:
-            MAN.get(man, man_trang_chu)(ma_dn)
+        try:
+            if not ma_dn:
+                man_dang_nhap()
+            else:
+                MAN.get(man, man_trang_chu)(ma_dn)
+        except OSError:  # máy chủ giả lập bận quá lâu (tệp bị giữ) → báo nhẹ nhàng, không hiện lỗi đỏ giữa buổi demo
+            st.warning("Máy chủ ngân hàng đang bận, thử lại sau vài giây nha.")
+            st.button("Thử lại", key="nut_thu_lai")
     if ma_dn:
         st.markdown(gd.nav_dang_chon(man if man in dict(NAV) else "trang_chu"), unsafe_allow_html=True)
         with st.container(horizontal=True, key="nh_nav"):
