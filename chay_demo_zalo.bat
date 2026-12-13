@@ -1,4 +1,5 @@
 @echo off
+rem Tat: bam Ctrl+C MOT lan, hien "Terminate batch job (Y/N)?" thi go Y roi Enter.
 rem DEMO DAY DU: bot tro ly tren Zalo + App Ngan hang Demo, chay tren cung laptop, dung chung du_lieu_zalo\
 rem (app cap ma lien ket -> go vao Zalo -> bot nhan; huy lien ket trong app -> bot ngung tra loi may do).
 rem   chay_demo_zalo.bat            : bot + app ngan hang
@@ -16,7 +17,11 @@ set MKL_NUM_THREADS=1
 
 if not exist "%PY%" (
   echo [Lan dau] Tao moi truong Python tai %VENV% ...
-  py -3.12 -m venv "%VENV%" 2>nul || python -m venv "%VENV%" || goto :loi
+  py -3.12 -m venv "%VENV%" 2>nul || python -m venv "%VENV%" || (
+    echo Loi: chua cai Python 3.12. Cai tu python.org hoac: winget install Python.Python.3.12
+    pause
+    exit /b 1
+  )
 )
 "%PY%" -m pip install -q --disable-pip-version-check -r requirements.txt || echo [Canh bao] Khong cai/kiem tra duoc thu vien. Neu da cai truoc do thi van chay binh thuong.
 
@@ -32,8 +37,4 @@ start "" http://localhost:8502
 echo Bot Zalo chay o cua so nay. Tat bot: Ctrl+C. Tat app: dong cua so "App Ngan hang Demo".
 "%PY%" kenh_zalo.py %THAM_SO%
 pause
-goto :eof
-
-:loi
-echo Loi: chua cai Python 3.12. Cai tu python.org hoac: winget install Python.Python.3.12
-pause
+exit /b 0

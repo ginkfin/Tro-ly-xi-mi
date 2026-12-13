@@ -139,7 +139,7 @@ def tet_gan_nhat(d: date):
 
 
 def mua_tet(gd_ho: pd.DataFrame, now: datetime, so_ngay_giap_tet=20):
-    """Giáp Tết năm ngoái (20 ngày trước mùng 1) so với 30 ngày bình thường trước đó."""
+    """Giáp Tết vừa rồi (20 ngày trước mùng 1 của Tết gần nhất đã qua) so với 30 ngày bình thường trước đó; Tết sắp tới."""
     truoc, sau = tet_gan_nhat(now.date())
     a = truoc - timedelta(days=so_ngay_giap_tet)
     a0 = a - timedelta(days=30)
@@ -147,7 +147,7 @@ def mua_tet(gd_ho: pd.DataFrame, now: datetime, so_ngay_giap_tet=20):
     tu = nv.du_lieu_tu(gd_ho)
     if not tu or tu > a0:
         return dict(out, co_du_lieu=False, du_lieu_tu=nv.ngay_ngan(tu) if tu else None,
-                    ghi_chu="Tài khoản chưa có dữ liệu mùa Tết năm ngoái nên em chưa so được.")
+                    ghi_chu="Tài khoản chưa có dữ liệu mùa Tết vừa rồi nên em chưa so được.")
     ban = gd_ho[gd_ho["loai"] == "ban_hang"]
     ngay = ban.groupby(ban["thoi_gian"].dt.date)["so_tien"].agg(["sum", "count"])
 

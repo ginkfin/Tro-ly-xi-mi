@@ -92,8 +92,8 @@ KHAI_BAO = [
                                                                                               "chuyen_ca_nhan"]}}}),
     dict(name="khach_quen", description="Khách chuyển khoản nhiều nhất trong kỳ, số khách quay lại, phần tiền từ khách quay lại.",
          parameters={"type": "object", "properties": {"ky": {"type": "string", "enum": KY_HOP_LE}}}),
-    dict(name="mua_tet", description="Giáp Tết năm ngoái (20 ngày trước mùng 1) tiền vào bao nhiêu so với ngày thường; Tết năm nay ngày "
-         "nào, còn mấy ngày. Dùng để chuẩn bị hàng, vốn cho Tết.", parameters=RONG),
+    dict(name="mua_tet", description="Giáp Tết vừa rồi (20 ngày trước mùng 1 của Tết gần nhất đã qua) tiền vào bao nhiêu so với ngày "
+         "thường; Tết sắp tới ngày nào, còn mấy ngày. Dùng để chuẩn bị hàng, vốn cho Tết.", parameters=RONG),
     dict(name="xem_so_no", description="Sổ nợ khách: ai còn nợ chủ hộ bao nhiêu; gợi ý khoản tiền vào trùng số nợ (có thể là người đó trả).",
          parameters=RONG),
     dict(name="ghi_no", description="Ghi tạm một khoản khách nợ chủ hộ (mua chịu). Khách phải bấm xác nhận mới lưu.",
@@ -307,7 +307,7 @@ class CongCu:
         txt, nut, kq = self.tl._de_xuat_so_no("ghi_no", dict(ten=ten, so_tien=_so(so_tien), ghi_chu=ghi_chu), self.ma, self.now,
                                                self.tt, HO_MAU[self.ma]["goi"], HO_MAU[self.ma]["goi"].capitalize())
         if not nut:
-            return {"loi": "thiếu tên hoặc số tiền, hỏi lại khách"}
+            return {"loi": "thiếu tên hoặc số tiền không hợp lệ (phải từ 1.000 đến 1 tỷ đồng); hỏi lại khách", "goi_y_cau_hoi_lai": txt}
         self.nut = nut
         return dict(kq[0][2], da_ghi_tam=True, can_khach_bam_xac_nhan=True,
                     ghi_chu="Đọc lại tên, số tiền (và số nợ sau khi ghi nếu có); mời khách bấm xác nhận. Không phải giao dịch tiền.")

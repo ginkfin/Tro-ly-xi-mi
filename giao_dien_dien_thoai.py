@@ -10,6 +10,8 @@ import inspect
 import streamlit as st
 from streamlit.errors import StreamlitAPIException
 
+from an_toan import doi_dau_che
+
 
 def _ho_tro(ham, ten):
     try:
@@ -177,7 +179,7 @@ def _tin(vai: str):
 
 def _ve_tin(c, tin):
     with _tin(tin["vai"]):
-        st.markdown(tin["noi_dung"])
+        st.markdown(doi_dau_che(tin["noi_dung"]))
         if tin.get("am_thanh"):
             st.audio(tin["am_thanh"])
         if tin["vai"] == "assistant":

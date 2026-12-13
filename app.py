@@ -349,7 +349,7 @@ with tab_chat:
         with khung:
             for tin in ds_tin():
                 with st.chat_message(tin["vai"], avatar="🧑‍🍳" if tin["vai"] == "user" else "🏦"):
-                    st.markdown(tin["noi_dung"])
+                    st.markdown(an_toan.doi_dau_che(tin["noi_dung"]))
                     if tin.get("am_thanh"):
                         st.audio(tin["am_thanh"])
                     if tin["vai"] == "assistant":

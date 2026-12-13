@@ -724,10 +724,10 @@ def nhu_cau_ho_kinh_doanh():
     r, _ = hoi("khách quen nào mua nhiều nhất")
     kiem("quay lại" in r and "•" in r, "“Khách quen nào mua nhiều nhất” → số khách quay lại, 5 người chuyển nhiều nhất (tên che)", r[:100])
     r, _ = hoi("tết năm ngoái bán được bao nhiêu", "tam")
-    kiem("Giáp Tết năm ngoái" in r and "6/2/2027" in r and "còn **55 ngày**" in r,
-         "“Tết năm ngoái” (anh Tâm) → giáp Tết so với ngày thường, Tết năm nay 6/2/2027 còn 55 ngày", r[:110])
+    kiem("Giáp Tết vừa rồi" in r and "6/2/2027" in r and "còn **55 ngày**" in r,
+         "“Tết năm ngoái” (anh Tâm) → giáp Tết so với ngày thường, Tết sắp tới 6/2/2027 còn 55 ngày", r[:110])
     r, _ = hoi("tết năm ngoái bán được bao nhiêu", "hoa")
-    kiem("chưa có số mùa Tết năm ngoái" in r, "Cô Hoa (mới mở tài khoản 4 tháng) → nói chưa có dữ liệu Tết năm ngoái", r[:90])
+    kiem("chưa có số mùa Tết vừa rồi" in r, "Cô Hoa (mới mở tài khoản 4 tháng) → nói chưa có dữ liệu Tết vừa rồi", r[:90])
     r, _ = hoi("năm ngoái bán được bao nhiêu", "hoa")
     kiem("chỉ có dữ liệu từ" in r, "Hỏi kỳ trước khi mở tài khoản → nói rõ có dữ liệu từ ngày nào, không trả số 0", r[:90])
     r, _ = hoi("quý này doanh thu bao nhiêu", "tam")
@@ -750,6 +750,33 @@ def nhu_cau_ho_kinh_doanh():
     kiem("Sổ nợ" in r and "chị Ba" in r and "150.000 đồng" in r, "“Ai còn nợ” → danh sách người nợ, tổng nợ", r[:90])
     r, _ = hoi("Chuyển cho anh Ba 2 triệu")
     kiem("không chuyển tiền" in r, "Lệnh chuyển tiền thật vẫn bị chặn", r[:50])
+    # lỗi tìm ra khi quét 14/12 – giữ để không tái phát
+    r, _ = hoi("31/2 bán được bao nhiêu")
+    kiem("không có trong lịch" in r, "Ngày không có thật (31/2) → báo ngày sai, không đưa số hôm nay", r[:70])
+    r, _ = hoi("tháng 13 bán được bao nhiêu")
+    kiem("không có trong lịch" in r, "“Tháng 13” → báo tháng sai", r[:60])
+    r, _ = hoi("Ngày mai bán được bao nhiêu")
+    kiem("chưa tới" in r and "“Ngày mai”" in r, "“Ngày mai bán được bao nhiêu” → nói chưa tới, không đưa số hôm nay", r[:60])
+    r, _ = hoi("tiền mặt bằng tháng này")
+    kiem("Thuê mặt bằng" in r, "Câu ngắn “tiền mặt bằng tháng này” → tiền thuê mặt bằng (không nhầm thành lời lỗ)", r[:60])
+    r, _ = hoi("chị Sáu còn nợ bao nhiêu")
+    kiem("chị Sáu" in r and "135.000 đồng" in r, "“Chị Sáu còn nợ bao nhiêu” → số nợ của đúng người đó (không ghi nợ mới)", r[:70])
+    r, _ = hoi("chị Ba nợ 5 tỷ")
+    kiem("chưa đúng" in r and "xac_nhan_no" not in str(tt.get("no_cho")), "Số nợ vô lý (5 tỷ) → hỏi lại, không ghi", r[:60])
+    tt["nhac"] = [dict(ngay=date(2026, 12, 18), mo_ta_ngay=f"ngày {i}", viec="việc", so_tien=None, lap=None) for i in range(11)]
+    r, kq = hoi("coi lại lịch nhắc giùm tui")
+    kiem("11 lời nhắc" in r and khop(kq), "Đếm số lời nhắc (11) có trong nguồn số liệu → câu trả lời qua được bước kiểm số", r[:40])
+    tt["nhac"] = []
+    cc0 = tac_tu.CongCu(tl, "lan", now, trang_thai_moi(), {})
+    kiem("loi" in cc0.h_ghi_no(ten=-5, so_tien=100000) and "loi" in cc0.h_ghi_no(ten="chị Ba", so_tien=10 ** 15),
+         "Hàm ghi_no của tác tử AI chặn tên không phải chữ và số tiền vô lý (không vỡ, không ghi)")
+    from an_toan import doi_dau_che
+    kiem(doi_dau_che("**Có rồi** chị: từ NGO Q*** N**.") == "**Có rồi** chị: từ NGO Q••• N••.",
+         "Tên che (NGO Q*** N**) đổi dấu * thành • trên cả web lẫn Zalo, giữ nguyên chữ in đậm")
+    tl_tet, now_tet = tao(date(2027, 2, 6), dtime(10, 0))
+    r = tl_tet.xu_ly("Tết năm nay còn mấy ngày", "tam", now_tet, trang_thai_moi(), dung_ai=False)["tra_loi"]
+    kiem("Giáp Tết vừa rồi" in r and "Tết sắp tới" in r and "năm ngoái" not in r,
+         "Hỏi ngay mùng 1 Tết → “Tết vừa rồi” / “Tết sắp tới”, không gọi Tết vừa xong là “năm ngoái”", r[:70])
     kiem(not loi, "Mọi câu trả lời mới: con số khớp nguồn, không link", loi[:3])
     # hàm cho tác tử AI
     cc = tac_tu.CongCu(tl, "lan", now, trang_thai_moi(), {})

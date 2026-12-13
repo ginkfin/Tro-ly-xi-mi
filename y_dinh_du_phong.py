@@ -6,7 +6,8 @@ import unicodedata
 from tri_thuc import bo_dau
 
 DON_VI = {"k": 1_000, "ngan": 1_000, "nghin": 1_000, "ng": 1_000, "tr": 1_000_000, "trieu": 1_000_000,
-          "cu": 1_000_000, "chai": 1_000_000, "xi": 100_000, "lit": 100_000, "tram": 100_000}
+          "cu": 1_000_000, "chai": 1_000_000, "xi": 100_000, "lit": 100_000, "tram": 100_000,
+          "ty": 1_000_000_000}
 THU = {"hai": 2, "ba": 3, "tu": 4, "nam": 5, "sau": 6, "bay": 7, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7}
 
 
@@ -25,10 +26,13 @@ def chuan_hoa_ngay(cau: str) -> str:
 
 def doc_so_tien(t: str):
     """t đã bỏ dấu. Trả số tiền (đồng) đầu tiên tìm được hoặc None."""
+    m = re.search(r"(\d+)\s*ty\s*(\d)\b(?!\s*(?:ngay|gio|phut|thang|trieu))", t)  # 1 tỷ 2
+    if m:
+        return int(m.group(1)) * 1_000_000_000 + int(m.group(2)) * 100_000_000
     m = re.search(r"(\d+)\s*(trieu|tr|cu|chai)\s*(\d)\b(?!\s*(?:ngay|gio|phut|thang))", t)  # 1 triệu 2
     if m:
         return int(m.group(1)) * 1_000_000 + int(m.group(3)) * 100_000
-    m = re.search(r"(\d+(?:[.,]\d+)?)\s*(k|ngan|nghin|ng|trieu|tr|cu|chai|xi|lit|tram)\b(\s*ruoi)?", t)
+    m = re.search(r"(\d+(?:[.,]\d+)?)\s*(k|ngan|nghin|ng|trieu|tr|cu|chai|xi|lit|tram|ty)\b(\s*ruoi)?", t)
     if m:
         so = float(m.group(1).replace(",", "."))
         dv = DON_VI[m.group(2)]
@@ -70,14 +74,17 @@ def doc_moc_hoi(t: str):
     """Ngày/tháng cụ thể khách hỏi về QUÁ KHỨ (t đã bỏ dấu): "hôm 10/12", "ngày 10 tháng 12", "10-12-2025" →
     {"kieu":"ngay",...}; "tháng 10", "tháng 3/2026" → {"kieu":"thang",...}. Năm để trống: trợ lý chọn lần gần nhất đã qua."""
     m = re.search(r"(?<![\d.,])(\d{1,2})\s*[/-]\s*(\d{1,2})(?:\s*[/-]\s*(\d{2,4}))?(?![\d.,]|\s*(?:trieu|tr|k|ngan|nghin|cu)\b)", t)
-    if m and 1 <= int(m.group(1)) <= 31 and 1 <= int(m.group(2)) <= 12:
-        return {"kieu": "ngay", "ngay": int(m.group(1)), "thang": int(m.group(2)), "nam": int(m.group(3)) if m.group(3) else None}
-    m = re.search(r"ngay (\d{1,2}) thang (\d{1,2})(?: nam (\d{4}))?", t)
-    if m and 1 <= int(m.group(1)) <= 31 and 1 <= int(m.group(2)) <= 12:
-        return {"kieu": "ngay", "ngay": int(m.group(1)), "thang": int(m.group(2)), "nam": int(m.group(3)) if m.group(3) else None}
+    if not m:
+        m = re.search(r"ngay (\d{1,2}) thang (\d{1,2})(?: nam (\d{4}))?", t)
+    if m:
+        if 1 <= int(m.group(1)) <= 31 and 1 <= int(m.group(2)) <= 12:
+            return {"kieu": "ngay", "ngay": int(m.group(1)), "thang": int(m.group(2)), "nam": int(m.group(3)) if m.group(3) else None}
+        return {"kieu": "sai", "goc": f"{int(m.group(1))}/{int(m.group(2))}"}  # "31/13", "0/12": không có ngày này
     m = re.search(r"\bthang (\d{1,2})(?:\s*(?:/|nam)\s*(\d{4}))?\b(?!\s*(?:/|-))", t)
-    if m and 1 <= int(m.group(1)) <= 12 and not re.search(r"\d+\s*thang\b", t[:m.start() + 1]):
-        return {"kieu": "thang", "thang": int(m.group(1)), "nam": int(m.group(2)) if m.group(2) else None}
+    if m and not re.search(r"\d+\s*thang\b", t[:m.start() + 1]):
+        if 1 <= int(m.group(1)) <= 12:
+            return {"kieu": "thang", "thang": int(m.group(1)), "nam": int(m.group(2)) if m.group(2) else None}
+        return {"kieu": "sai", "goc": f"tháng {int(m.group(1))}"}
     return None
 
 
@@ -244,7 +251,8 @@ def phan_tich(cau: str):
         if re.search(p, t):
             loai_chi = k
             break
-    if (loai_chi and not doc_so_tien(t) and re.search(r"bao nhieu|nhieu|het|tra chua|chua|may lan|la bao|tong", t)) or re.search(
+    if (loai_chi and not doc_so_tien(t) and (re.search(r"bao nhieu|nhieu|het|tra chua|chua|may lan|la bao|tong", t)
+                                             or doc_ky_ro(t) or moc_hoi or len(t.split()) <= 6)) or re.search(
             r"tien ra|chi phi|chi tieu|khoan chi", t) or re.search(r"(?<!\w)(chi|xài|tiêu)(?!\w).{0,20}(bao nhiêu|nhiêu|hết)", tl):
         return _kq([("dong_tien", {"ky": doc_ky_ro(t) or "thang_nay", "moc_hoi": moc_hoi, "hoi_dong_tien": "chi", "loai_chi": loai_chi})])
     if re.search(r"khach quen|khach ruot|khach (nao|ai) (mua|chuyen|ck|lay|ghe|tra)|ai (mua|chuyen|ck|lay) (nhieu|nhat)|(mua|chuyen|ck) nhieu nhat"
@@ -286,8 +294,10 @@ def _so_no(cau: str, t: str):
             ten and re.search(r"^\s*(da |moi |vua )?(tra|dua|gui|chuyen tra)\b.{0,25}", sau)
             and re.search(r"roi|het|xong|\bdu\b|\bno\b|\d", sau) and not re.search(r"(vao|vo|toi|ve) chua|\bnhac\b|co chua", t)):
         return _kq([("gach_no", {"ten": ten, "so_tien": so})])
+    if ten and not so and re.search(r"^\s*(con |dang )?(no|thieu)\b", sau) and re.search(r"bao nhieu|\bkhong\b|\bchua\b|\bko\b|\bhong\b|\?|nhieu", sau):
+        return _kq([("xem_no", {"ten": ten})])  # "chị Ba còn nợ bao nhiêu", "anh Tư còn nợ không"
     if (re.search(r"\bghi no\b|\bghi so\b|mua chiu|lay chiu|an chiu|\bghi\b.{0,30}\bno\b", t) and not re.search(r"no xau|tin dung|cic", t)) or (
-            ten and re.search(r"^\s*(con |moi |vua )?(no|thieu|mua chiu|lay chiu)\b", sau) and so):
+            ten and re.search(r"^\s*(con |moi |vua )?(no|thieu|mua chiu|lay chiu)\b", sau)):  # thiếu số tiền → trợ lý hỏi lại
         ghi_chu = None
         m = re.search(r"(?:tiền|tien)\s+(.{3,40})$", cau)
         if m:

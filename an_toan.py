@@ -164,3 +164,19 @@ def kiem_tra_so(cau_tra_loi: str, nguon: str):
     """Mọi con số trong câu trả lời phải xuất hiện trong nguồn (kết quả truy vấn/điều khoản)."""
     la = cac_so(cau_tra_loi) - cac_so(nguon)
     return len(la) == 0, sorted(la)
+
+
+_RE_DAM = re.compile(r"(?<![\w*])\*\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*\*(?![\w*])")
+
+
+def doi_dau_che(txt):
+    """Giữ **in đậm**, đổi dấu * dùng để che tên / số hợp đồng (NGUYEN T*** H**, HDV-2026-0315-***) thành • để Markdown
+    (Zalo, Streamlit) không hiểu nhầm thành in đậm/nghiêng và làm vỡ câu."""
+    giu = []
+
+    def _giu(m):
+        giu.append(m.group(1))
+        return f"\x00{len(giu) - 1}\x00"
+    txt = str(txt).replace("\\*", "•")
+    t = _RE_DAM.sub(_giu, txt).replace("*", "•")
+    return re.sub(r"\x00(\d+)\x00", lambda m: "**" + giu[int(m.group(1))] + "**", t)

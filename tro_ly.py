@@ -147,6 +147,8 @@ def giai_moc_hoi(moc, ky, now: datetime):
     đã qua. Khách hỏi "10/12" hôm 13/12 là 10/12 năm nay; hỏi "20/12" hôm 13/12 là 20/12 năm ngoái."""
     if not isinstance(moc, dict):
         return ky, None
+    if moc.get("kieu") == "sai":
+        return "sai", moc.get("goc")
     hn = now.date()
     try:
         nam = int(moc["nam"]) if moc.get("nam") else None
@@ -161,9 +163,29 @@ def giai_moc_hoi(moc, ky, now: datetime):
             if d > hn and not nam:
                 d = d.replace(year=d.year - 1)
             return "thang_cu_the", d
-    except (KeyError, TypeError, ValueError):
+    except ValueError:  # 31/2, 29/2 năm không nhuận
+        return "sai", f"{moc.get('ngay')}/{moc.get('thang')}" if moc.get("kieu") == "ngay" else f"tháng {moc.get('thang')}"
+    except (KeyError, TypeError):
         pass
     return ky, None
+
+
+TU_TUONG_LAI = re.compile(r"\b(ngay|bua|sang|chieu|toi|trua) mai\b|\bmai (ban|duoc|thu|vao|loi|chi)|\b(tuan|thang|nam|quy) (sau|toi)\b")
+
+
+def tra_loi_ky_dac_biet(ky, ngay_hoi, cau, g, G, ket_qua_ham):
+    """Câu trả lời cho kỳ không hợp lệ (ngày không có trong lịch) hoặc kỳ chưa tới (ngày mai, tháng sau); None nếu kỳ bình thường."""
+    if ky == "sai":
+        ten = ngay_hoi if str(ngay_hoi).startswith("tháng") else f"ngày {ngay_hoi}"
+        ket_qua_ham.append(("kiểm tra ngày khách hỏi", {}, dict(khong_co_trong_lich=ten, vi_du="hôm 10/12")))
+        return f"Dạ **{ten}** không có trong lịch {g} ơi. {G} xem lại giúp em nha, ví dụ “hôm 10/12”."
+    t = bo_dau(cau)
+    m = TU_TUONG_LAI.search(t)
+    if m:
+        cum = cau[m.start():m.end()] if len(t) == len(cau) else m.group(0)
+        return (f"Dạ “{cum}” chưa tới nên em chưa có số {g} ơi. Em chỉ xem được tiền đã vào tài khoản; {g} muốn tham khảo thì "
+                f"hỏi “hôm nay”, “tháng này” hoặc “cùng kỳ tháng trước” nha.")
+    return None
 
 
 class TroLy:
@@ -375,6 +397,10 @@ class TroLy:
                 ky, ngay_hoi = giai_moc_hoi(p.get("moc_hoi"), p.get("ky") or "hom_nay", now)
                 if ky == "sang_nay" and now.hour >= 12 and re.search(r"sang gio|tu sang", bo_dau(cau)):
                     ky = "hom_nay"  # "sáng giờ" = từ sáng tới giờ: hỏi buổi chiều/tối là cả ngày hôm nay
+                dac_biet = tra_loi_ky_dac_biet(ky, ngay_hoi, cau, g, G, ket_qua_ham)
+                if dac_biet:
+                    doan.append(dac_biet)
+                    continue
                 r = nv.tong_ket(gd, now, ky, ngay_hoi)
                 ket_qua_ham.append(("tong_ket", dict(ky=ky, ngay=str(ngay_hoi) if ngay_hoi else None), r))
                 if r.get("chua_co_du_lieu"):
@@ -393,7 +419,10 @@ class TroLy:
             elif loai == "dong_tien":
                 hoi = p.get("hoi_dong_tien") or "thu_chi"
                 ky, ngay_hoi = giai_moc_hoi(p.get("moc_hoi"), p.get("ky") or "thang_nay", now)
-                if ky in nv.TANG_2 and not tt["xac_thuc_30_ngay"]:
+                dac_biet = tra_loi_ky_dac_biet(ky, ngay_hoi, cau, g, G, ket_qua_ham)
+                if dac_biet:
+                    doan.append(dac_biet)
+                elif ky in nv.TANG_2 and not tt["xac_thuc_30_ngay"]:
                     doan.append(f"Thu chi theo tuần/tháng là thông tin tầng 2: {g} cần xác thực lại trong app (lần gần nhất đã quá 30 ngày). "
                                 f"{G} mở app Ngân hàng Demo xác thực xong hỏi lại em nha.")
                 else:
@@ -403,7 +432,10 @@ class TroLy:
                     doan.append(self._m_dong_tien(r, g, G, hoi, ky))
             elif loai == "khach_quen":
                 ky, ngay_hoi = giai_moc_hoi(p.get("moc_hoi"), p.get("ky") or "thang_nay", now)
-                if ky in nv.TANG_2 and not tt["xac_thuc_30_ngay"]:
+                dac_biet = tra_loi_ky_dac_biet(ky, ngay_hoi, cau, g, G, ket_qua_ham)
+                if dac_biet:
+                    doan.append(dac_biet)
+                elif ky in nv.TANG_2 and not tt["xac_thuc_30_ngay"]:
                     doan.append(f"Số liệu theo tuần/tháng cần {g} xác thực lại trong app (lần gần nhất đã quá 30 ngày) ạ.")
                 else:
                     r = dtn.khach_quen(gd, now, ky, ngay_hoi)
@@ -417,11 +449,20 @@ class TroLy:
                     nut.append(dict(id="hen_can_bo", nhan="📅 Hẹn cán bộ tư vấn vốn nhập hàng Tết"))
             elif loai == "xem_no":
                 ds_no = self.doc_so_no(ma, tt, now)
-                r = dtn.xem_no(ds_no, gd, now)
-                ket_qua_ham.append(("so_no_khach (chỉ đọc)", {}, r))
-                txt, n2 = self._m_xem_no(r, g, G, tt)
-                doan.append(txt)
-                nut += n2
+                ten_hoi = p.get("ten") if isinstance(p.get("ten"), str) else None
+                x = dtn.tim_no(ds_no, ten_hoi) if ten_hoi else None
+                if ten_hoi:
+                    ket_qua_ham.append(("so_no_khach – một người (chỉ đọc)", dict(ten=ten_hoi),
+                                        dict(con_no=x["con_lai"], tu_ngay=x["ngay_ghi"]) if x else dict(khong_co=ten_hoi)))
+                    doan.append(f"📒 **{x['ten']}** còn nợ {g} **{nv.tien(x['con_lai'])}** (ghi từ {x['ngay_ghi']}"
+                                + (f", {x['ghi_chu']}" if x.get("ghi_chu") else "") + f"). Trả rồi thì {g} nhắn “{x['ten']} trả rồi” nha."
+                                if x else f"📒 Trong sổ nợ không có **{ten_hoi}** (hoặc đã trả hết) {g} ạ.")
+                else:
+                    r = dtn.xem_no(ds_no, gd, now)
+                    ket_qua_ham.append(("so_no_khach (chỉ đọc)", {}, r))
+                    txt, n2 = self._m_xem_no(r, g, G, tt)
+                    doan.append(txt)
+                    nut += n2
             elif loai in ("ghi_no", "gach_no"):
                 txt, n2, kqh = self._de_xuat_so_no(loai, p, ma, now, tt, g, G)
                 doan.append(txt)
@@ -454,8 +495,8 @@ class TroLy:
                     nut += [dict(id="xac_nhan_nhac", nhan="✅ Xác nhận"), dict(id="sua_nhac", nhan="✏️ Sửa"),
                             dict(id="huy_nhac_cho", nhan="✖️ Hủy")]
             elif loai == "xem_nhac":
-                ket_qua_ham.append(("danh_sach_nhac", {}, [dict(ngay=str(n["ngay"]), mo_ta_ngay=n["mo_ta_ngay"], so_tien=n.get("so_tien"))
-                                                          for n in tt["nhac"]]))
+                ket_qua_ham.append(("danh_sach_nhac", {}, dict(so_loi_nhac=len(tt["nhac"]), ds=[
+                    dict(ngay=str(n["ngay"]), mo_ta_ngay=n["mo_ta_ngay"], so_tien=n.get("so_tien")) for n in tt["nhac"]])))
                 doan.append(self._m_ds_nhac(tt, g, G))
             elif loai == "huy_nhac":
                 if tt["nhac_cho"]:
@@ -638,14 +679,14 @@ class TroLy:
                 f"\n\n_Tên đã che như trong sao kê. Khách trả tiền mặt hoặc dùng tài khoản người nhà thì em không thấy._")
 
     def _m_mua_tet(self, r, g, G):
-        sau = f"Tết năm nay rơi vào **{r['tet_sap_toi']}**, còn **{r['con_ngay_toi_tet']} ngày**."
+        sau = f"Tết sắp tới rơi vào **{r['tet_sap_toi']}**, còn **{r['con_ngay_toi_tet']} ngày**."
         if not r.get("co_du_lieu"):
             tu = f" từ {r['du_lieu_tu']}" if r.get("du_lieu_tu") else ""
-            return f"Dạ tài khoản của {g} có dữ liệu{tu} nên em chưa có số mùa Tết năm ngoái để so. {sau}"
+            return f"Dạ tài khoản của {g} có dữ liệu{tu} nên em chưa có số mùa Tết vừa rồi để so. {sau}"
         tg = r["tang_phan_tram"]
         so = "" if tg is None else (f", **{'tăng' if tg >= 0 else 'giảm'} {abs(tg)}%** so với ngày thường trước đó "
                                     f"({r['trung_binh_ngay_thuong_truoc_do_hien_thi']}/ngày)")
-        s = (f"Giáp Tết năm ngoái ({r['giap_tet']}, {r['so_ngay']} ngày trước mùng 1) tiền vào tài khoản của {g} "
+        s = (f"Giáp Tết vừa rồi ({r['giap_tet']}, {r['so_ngay']} ngày trước mùng 1) tiền vào tài khoản của {g} "
              f"**{r['tong_giap_tet_hien_thi']}** ({nv.so(r['so_khoan'])} khoản), trung bình **{r['trung_binh_ngay_giap_tet_hien_thi']}/ngày**{so}. "
              f"Ngày nhiều nhất là {r['ngay_ban_nhieu_nhat']} ({r['ngay_ban_nhieu_nhat_hien_thi']}).\n\n{sau}")
         if tg is not None and tg > 0:
@@ -668,11 +709,24 @@ class TroLy:
 
     def _de_xuat_so_no(self, loai, p, ma, now, tt, g, G):
         """Ghi tạm việc ghi/gạch nợ, đọc lại cho chủ hộ xác nhận (giống lời nhắc). Trả (câu, nút, kết quả hàm)."""
-        ten, st = (p.get("ten") or "").strip() or None, p.get("so_tien")
+        ten = p.get("ten")
+        ten = (re.sub(r"\s+", " ", ten).strip()[:40].strip() or None) if isinstance(ten, str) else None
+        st = p.get("so_tien")
+        try:
+            st = int(st) if st not in (None, "", False, True) else None
+        except (TypeError, ValueError):
+            st = None
+        if st is not None and not (1_000 <= st <= 1_000_000_000):  # số nợ vô lý (âm, quá lớn) → hỏi lại, không ghi
+            return (f"Dạ số tiền {nv.tien(st) if st > 0 else str(st)} nghe chưa đúng {g} ơi. {G} nói lại số tiền giúp em nha, "
+                    f"ví dụ “chị Ba nợ 200 ngàn”.", [], [("kiểm tra số tiền sổ nợ", {}, dict(so_tien=st, vi_du="chị Ba nợ 200 ngàn"))])
         ds_no = self.doc_so_no(ma, tt, now)
         if loai == "ghi_no":
+            if ten and not st:
+                return (f"Dạ **{ten}** nợ bao nhiêu {g}? {G} nhắn kiểu “{ten} nợ 200 ngàn” giúp em nha.", [],
+                        [("hỏi lại số tiền", {}, dict(vi_du="nợ 200 ngàn"))])
             if not ten or not st:
-                return (f"Dạ {g} cho em **tên người nợ** và **số tiền** nha, ví dụ: “chị Ba nợ 200 ngàn”.", [], [])
+                return (f"Dạ {g} cho em **tên người nợ** và **số tiền** nha, ví dụ: “chị Ba nợ 200 ngàn”.", [],
+                        [("hỏi lại", {}, dict(vi_du="chị Ba nợ 200 ngàn"))])
             cu = dtn.tim_no(ds_no, ten)
             tt["no_cho"] = dict(hanh_dong="ghi", ten=cu["ten"] if cu else ten, so_tien=int(st), ghi_chu=p.get("ghi_chu"))
             s = f"📒 Em ghi vào sổ nợ: **{tt['no_cho']['ten']}** nợ **{nv.tien(st)}**"
@@ -684,7 +738,8 @@ class TroLy:
             return (s + ". Đúng không ạ?", [dict(id="xac_nhan_no", nhan="✅ Đúng, ghi vào sổ"), dict(id="huy_no_cho", nhan="✖️ Thôi")],
                     [("so_no_khach – ghi tạm (chờ xác nhận, không phải giao dịch tiền)", dict(ten=ten, so_tien=st), kq)])
         if not ten:
-            return (f"Dạ {g} cho em biết **ai trả** nha, ví dụ: “chị Ba trả rồi” hoặc “anh Tư trả 100 ngàn”.", [], [])
+            return (f"Dạ {g} cho em biết **ai trả** nha, ví dụ: “chị Ba trả rồi” hoặc “anh Tư trả 100 ngàn”.", [],
+                    [("hỏi lại", {}, dict(vi_du="anh Tư trả 100 ngàn"))])
         x = dtn.tim_no(ds_no, ten)
         if not x:
             con = [y["ten"] for y in ds_no if y["con_lai"] > 0]

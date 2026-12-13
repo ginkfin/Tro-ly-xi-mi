@@ -37,7 +37,7 @@ sys.path.insert(0, THU_MUC)
 
 import dich_vu as dv  # noqa: E402
 from ai_claude import tao_ai  # noqa: E402
-from an_toan import BoLocDauVao  # noqa: E402
+from an_toan import BoLocDauVao, doi_dau_che  # noqa: E402
 from du_lieu import HO_MAU, TZ, CauHinhDemo, giao_dich_ca_ngay, sinh_giao_dich, sinh_ho_tong_hop  # noqa: E402
 from phan_cum import MoHinhCum  # noqa: E402
 from tri_thuc import KhoDieuKhoan, bo_dau  # noqa: E402
@@ -149,20 +149,12 @@ class ApiZalo:
 
 
 # ------------------------------------------------------------------ định dạng tin nhắn cho Zalo
-_RE_DAM = re.compile(r"(?<![\w*])\*\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*\*(?![\w*])")
 
 
 def dinh_dang_zalo(txt):
     """Markdown của trợ lý (**đậm**, _nghiêng_, gạch đầu dòng) Zalo hiểu được. Riêng dấu * dùng để che tên, số hợp đồng
     (NGUYEN T*** H***, HDV-2026-0315-***) đổi thành • để Zalo không hiểu nhầm là in đậm/nghiêng."""
-    giu = []
-
-    def _giu(m):
-        giu.append(m.group(1))
-        return f"\x00{len(giu) - 1}\x00"
-    txt = txt.replace("\\*", "•")  # mô hình có thể viết tên che dạng T\*\*\* (thoát markdown)
-    t = _RE_DAM.sub(_giu, txt).replace("*", "•")
-    return re.sub(r"\x00(\d+)\x00", lambda m: "**" + giu[int(m.group(1))] + "**", t)
+    return doi_dau_che(txt)
 
 
 def lam_mem(txt):

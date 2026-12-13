@@ -1,4 +1,5 @@
 @echo off
+rem Tat: bam Ctrl+C MOT lan, hien "Terminate batch job (Y/N)?" thi go Y roi Enter.
 rem Chi mo App Ngan hang Demo (app rieng, cong 8502). Bot Zalo chay rieng bang chay_zalo_bot.bat chi-bot
 rem (hoac dung chay_demo_zalo.bat de mo ca hai cung luc).
 setlocal
@@ -12,7 +13,11 @@ set MKL_NUM_THREADS=1
 
 if not exist "%PY%" (
   echo [Lan dau] Tao moi truong Python tai %VENV% ...
-  py -3.12 -m venv "%VENV%" 2>nul || python -m venv "%VENV%" || goto :loi
+  py -3.12 -m venv "%VENV%" 2>nul || python -m venv "%VENV%" || (
+    echo Loi: chua cai Python 3.12. Cai tu python.org hoac: winget install Python.Python.3.12
+    pause
+    exit /b 1
+  )
 )
 "%PY%" -m pip install -q --disable-pip-version-check -r requirements.txt || echo [Canh bao] Khong cai/kiem tra duoc thu vien. Neu da cai truoc do thi van chay binh thuong.
 
@@ -21,8 +26,4 @@ start "App Ngan hang Demo" "%PY%" -m streamlit run app_ngan_hang.py --server.por
 ping -n 7 127.0.0.1 >nul
 start "" http://localhost:8502
 echo Da mo. Tat app: dong cua so "App Ngan hang Demo".
-goto :eof
-
-:loi
-echo Loi: chua cai Python 3.12. Cai tu python.org hoac: winget install Python.Python.3.12
-pause
+exit /b 0
