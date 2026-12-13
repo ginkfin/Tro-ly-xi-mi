@@ -133,6 +133,18 @@ kênh là **Zalo OA đã xác thực (gói Tăng trưởng) + tin mẫu ZBS** nh
 | “Tết năm ngoái bán được bao nhiêu”, “Tết còn mấy ngày” | giáp Tết năm ngoái (20 ngày trước mùng 1) so với ngày thường, Tết năm nay còn bao nhiêu ngày, gợi ý tính trước vốn nhập hàng |
 | “xuất sao kê” | hướng dẫn tải sao kê trong app (Lịch sử → Tải sao kê, mở bằng Excel) |
 
+**Rào chắn câu trả lời của AI** (Gemini/Claude chỉ hiểu câu hỏi và chọn hàm; số liệu do code tính):
+1. Bộ lọc chặn lệnh chuyển tiền, hỏi mật khẩu/OTP **trước** khi tới AI.
+2. Mọi con số AI viết phải có trong kết quả hàm (không thì bỏ câu, trả lời bằng bộ quy tắc).
+3. **Đối chiếu chéo**: bộ quy tắc nhận ra câu cần số liệu/sổ nợ/lời nhắc mà AI không gọi loại hàm phù hợp (vd trả lời câu lợi
+   nhuận bằng chữ, không tính gì – lỗi thật thấy 13/12) → bỏ câu của AI.
+4. **AI khai đã làm việc mà không làm** (“em đã ghi nợ”, “em đã đặt nhắc” khi chưa xác nhận, “em đã chuyển tiền”) → bỏ câu.
+Tất cả ghi trong vết từng câu (bước 5b, 5c) và trong `du_lieu_zalo/nhat_ky.jsonl`.
+
+**Kiểm thử với Gemini thật** (tốn lượt gọi; tắt bot trước, không chạy ngay trước buổi demo):
+`chay_kiem_thu_gemini.bat` (24 câu chọn lọc), `--tiep` (chạy tiếp hôm sau khi hết lượt), `--tat-ca` (~170 câu).
+Báo cáo: `du_lieu_zalo/kiem_thu_gemini/bao_cao.md` – mỗi câu: AI gọi hàm nào, có bị chặn không, vì sao. Khóa không in ra.
+
 Câu “chị Ba nợ 200 ngàn” không bị bộ lọc chặn như lệnh chuyển tiền (không có tiền nào di chuyển), nhưng câu có kèm lệnh chuyển
 (“chị Ba trả rồi, chuyển lại cho chỉ 50 ngàn”) vẫn bị chặn. Khi có khóa AI, tác tử có thêm các hàm `dong_tien`, `khach_quen`,
 `mua_tet`, `xem_so_no`, `ghi_no`, `gach_no` và `tong_ket` theo ngày/tháng cụ thể; lời dặn cấm gọi tiền vào là lợi nhuận.

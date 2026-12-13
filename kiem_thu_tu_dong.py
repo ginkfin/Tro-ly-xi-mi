@@ -950,6 +950,19 @@ class AIGia:
             return f"Hôm nay **{a['tong_hien_thi']}**, cả ngày hôm qua **{b['tong_hien_thi']}**, chênh **{t['ket_qua_hien_thi']} đồng**.", cac
         if "bịa" in cau:
             return "Hôm nay chị bán được **9.999.999 đồng** ạ.", cac
+        if "lợi nhuận" in cau:  # lỗi thật thấy trong nhật ký 13/12: Gemini trả lời bằng chữ, không gọi hàm nào
+            return "Dạ em chỉ thống kê được tiền vào, không tính được lợi nhuận chị ơi.", cac
+        if "lời bao nhiêu" in cau:
+            kq = goi("dong_tien", ky="thang_truoc")
+            return (f"Em không tính được lợi nhuận thật; qua tài khoản tháng trước chị còn lại "
+                    f"**{kq['chenh_lech_thu_tru_chi_phi_hien_thi']}** ạ."), cac
+        if "nợ 200" in cau:  # AI nói "đã ghi" mà không gọi hàm ghi_no → nguy hiểm: khách tưởng đã ghi
+            return "Dạ em đã ghi nợ chị Ba rồi nha.", cac
+        if "phí rút" in cau:  # câu không cần số liệu, nhưng AI khai đã làm một việc không hề làm
+            return "Dạ em đã ghi nợ rồi nha.", cac
+        if "tháng trước ai" in cau:  # gọi nhầm hàm cho câu sổ nợ
+            kq = goi("tong_ket", ky="thang_truoc")
+            return f"Tháng trước chị được **{kq['tong_hien_thi']}** ạ.", cac
         if "kỳ này" in cau:
             kq = goi("thong_tin_vay", hoi="ky_tra_toi")
             if kq.get("can_xac_thuc"):
@@ -1004,6 +1017,31 @@ def tac_tu_ai():
     r = tl.xu_ly("Còn hôm qua?", "lan", now, tt3)
     kiem(len(ai.lich_su_cuoi) == 3 and "hôm qua" in r["tra_loi"] and khop(r),
          "Nhớ ngữ cảnh: “Còn hôm qua?” sau câu hỏi tổng kết → AI nhận cả lượt trước", [v for v, _ in ai.lich_su_cuoi])
+    tt4 = trang_thai_moi()
+    r = tl.xu_ly("Tính lợi nhuận của ngày hôm nay", "lan", now, tt4)
+    kiem(any("5c. Đối chiếu chéo – bỏ câu" in b for b, _ in r["vet"]) and "không tính được lợi nhuận thật" in r["tra_loi"]
+         and "Còn lại" in r["tra_loi"] and khop(r),
+         "Đối chiếu chéo: AI trả lời câu lợi nhuận mà không gọi hàm (lỗi thật 13/12) → bỏ, dùng bộ quy tắc (có thu − chi)",
+         r["tra_loi"][:100])
+    r = tl.xu_ly("Tháng trước lời bao nhiêu em?", "lan", now, tt4)
+    kiem("tác tử" in r["nguon_y_dinh"] and any("5c. Đối chiếu chéo với bộ quy tắc" in b for b, _ in r["vet"]) and khop(r),
+         "Đối chiếu chéo: AI có gọi dong_tien → giữ câu của AI", r["tra_loi"][:100])
+    r = tl.xu_ly("Chị Ba nợ 200 ngàn tiền bún", "lan", now, tt4)
+    kiem("đã ghi nợ chị Ba rồi" not in r["tra_loi"] and [n["id"] for n in r["nut"]] == ["xac_nhan_no", "huy_no_cho"],
+         "Đối chiếu chéo: AI nói “đã ghi nợ” mà không gọi hàm ghi_no → bỏ; bộ quy tắc đọc lại, chờ xác nhận", r["tra_loi"][:90])
+    r = tl.xu_ly("tháng trước ai còn nợ tui", "lan", now, tt4)
+    kiem("Sổ nợ" in r["tra_loi"] and any("chỉ gọi tong_ket" in str(v) for _, v in r["vet"]),
+         "Đối chiếu chéo: câu sổ nợ mà AI gọi nhầm hàm tổng kết → bỏ, trả sổ nợ", r["tra_loi"][:80])
+    r = tl.xu_ly("ê", "lan", now, tt4)
+    kiem("tác tử" in r["nguon_y_dinh"], "Câu không cần số liệu (“ê”) → vẫn dùng câu của AI", r["nguon_y_dinh"])
+    r = tl.xu_ly("Phí rút tiền ở quầy bao nhiêu em?", "lan", now, tt4)
+    kiem("đã ghi nợ" not in r["tra_loi"] and any("khai" not in b and "đã ghi/gạch sổ nợ" in str(v) for b, v in r["vet"]),
+         "AI khai “đã ghi nợ” mà không gọi hàm nào (câu hỏi phí) → bỏ câu đó, khách không bị nói dối", r["tra_loi"][:80])
+    from tro_ly import khai_lam_sai
+    kiem(khai_lam_sai("Em đã chuyển 2 triệu cho anh Ba", []) and khai_lam_sai("Dạ em đã đặt lời nhắc thứ Sáu", [("de_xuat_nhac", {}, {})])
+         and not khai_lam_sai("Chị Hạnh đã chuyển 120 ngàn rồi ạ", [("tra_tien_vao", {}, {})])
+         and not khai_lam_sai("Em ghi tạm: nhắc chị đóng tiền điện, chị bấm Xác nhận nha", [("de_xuat_nhac", {}, {})]),
+         "Bắt câu AI khai đã chuyển tiền / đã đặt nhắc (chưa xác nhận); không bắt nhầm câu tả khách đã chuyển, câu “ghi tạm”")
     r = hoi("Chị Hạnh chuyển 120 ngàn chưa?")
     kiem("[TEN_1]" in ai.lich_su_cuoi[-1][1] and "Hạnh" not in ai.lich_su_cuoi[-1][1],
          "Tên người được thay bằng mã [TEN_1] trước khi gửi mô hình", ai.lich_su_cuoi[-1][1])

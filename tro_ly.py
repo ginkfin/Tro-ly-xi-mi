@@ -5,6 +5,7 @@ import copy
 import json
 import os
 import re
+import unicodedata
 import time
 import uuid
 from datetime import date, datetime, timedelta
@@ -171,6 +172,72 @@ def giai_moc_hoi(moc, ky, now: datetime):
 
 
 TU_TUONG_LAI = re.compile(r"\b(ngay|bua|sang|chieu|toi|trua) mai\b|\bmai (ban|duoc|thu|vao|loi|chi)|\b(tuan|thang|nam|quy) (sau|toi)\b")
+
+
+# ĐỐI CHIẾU CHÉO câu trả lời của tác tử AI với bộ quy tắc (chạy độc lập, không gọi mạng):
+# bộ quy tắc nhận ra câu cần SỐ LIỆU hoặc cần GHI (sổ nợ, lời nhắc) mà AI không gọi hàm phù hợp nào → AI đang tự nói (có thể
+# đúng giọng nhưng sai nội dung, vd "lợi nhuận" mà không tính; "đã ghi nợ" mà không ghi). Bỏ câu của AI, trả lời bằng bộ quy tắc.
+# Câu bộ quy tắc không hiểu (khong_ro) hoặc ý định không nằm trong bảng → tin AI (AI linh hoạt hơn).
+HAM_CHAP_NHAN = {
+    "tra_tien_vao": {"tra_tien_vao", "thong_ke_tien_vao", "tong_ket"},
+    "tong_ket": {"tong_ket", "thong_ke_tien_vao", "tra_tien_vao", "dong_tien"},
+    "dong_tien": {"dong_tien"},  # lời lỗ, tiền ra: chỉ hàm dong_tien có số chi; tiền vào KHÔNG được coi là lợi nhuận
+    "khach_quen": {"khach_quen", "thong_ke_tien_vao"},
+    "mua_tet": {"mua_tet", "thong_ke_tien_vao", "tong_ket", "giai_ngay"},
+    "xem_no": {"xem_so_no"},
+    "ghi_no": {"ghi_no", "xem_so_no"},
+    "gach_no": {"gach_no", "xem_so_no"},
+    "khoan_vay": {"thong_tin_vay", "tim_dieu_khoan"},
+    "xem_nhac": {"xem_nhac"},
+    "dat_nhac": {"de_xuat_nhac", "giai_ngay", "xem_nhac"},
+    "huy_nhac": {"huy_nhac", "xem_nhac"},
+    "lai_suat_tiet_kiem": {"lai_suat_tiet_kiem", "tinh"},
+    "bao_tien_vao": {"dat_bao_tien_vao"},
+}
+
+
+def doi_chieu_cheo(cau, cac_lan):
+    """Trả lý do bỏ câu của AI (str) hoặc None nếu câu của AI dùng được."""
+    try:
+        kq = phan_tich(cau)
+    except Exception:  # noqa: BLE001 – bộ quy tắc lỗi thì không đối chiếu, giữ câu AI (đã qua kiểm số)
+        return None
+    loai = [y["loai"] for y in kq["y_dinh"] if y.get("loai") in HAM_CHAP_NHAN]
+    if not loai or kq.get("do_tin_cay", 0) < 0.5:
+        return None
+    da_goi = {ten for ten, _, _ in cac_lan}
+    thieu = [l for l in loai if not (HAM_CHAP_NHAN[l] & da_goi)]
+    if not thieu:
+        return None
+    return (f"bộ quy tắc nhận ra câu này là {', '.join(thieu)} nhưng AI {'không gọi hàm nào' if not da_goi else 'chỉ gọi ' + ', '.join(sorted(da_goi))}"
+            f" (cần một trong: {', '.join(sorted(set().union(*(HAM_CHAP_NHAN[l] for l in thieu))))})")
+
+
+# AI KHAI ĐÃ LÀM MỘT VIỆC mà không gọi hàm làm việc đó (câu không có con số nên rào kiểm số không bắt được). Sổ nợ và lời nhắc
+# chỉ được GHI TẠM chờ khách bấm xác nhận → AI nói "đã ghi" là sai; trợ lý không bao giờ tự chuyển tiền.
+_KHAI_LAM = [  # (mẫu trên câu của AI, hàm phải được gọi – None = câu đó luôn sai, ghi chú)
+    (r"\bem (đã|vừa)\s+(chuyển|thanh toán|nộp tiền|trả tiền|chuyển khoản)\b", None, "AI nói đã chuyển/thanh toán tiền (trợ lý không làm được)"),
+    (r"\b(đã|vừa)\s+(ghi|gạch|xóa|lưu|cập nhật)\b(?!\s+tạm)[^.!?\n]{0,25}\b(nợ|sổ)", None,
+     "AI nói đã ghi/gạch sổ nợ (thật ra phải chờ khách bấm xác nhận)"),
+    (r"\b(đã|vừa)\s+(ghi|gạch)\s+tạm\b[^.!?\n]{0,25}\b(nợ|sổ)", {"ghi_no", "gach_no"}, "AI nói đã ghi tạm sổ nợ mà không gọi ghi_no/gach_no"),
+    (r"\b(đã|vừa)\s+(đặt|tạo|lưu|cài|ghi)\b(?!\s+tạm)[^.!?\n]{0,20}\bnhắc", None,
+     "AI nói đã đặt lời nhắc (thật ra phải chờ khách bấm xác nhận)"),
+    (r"\b(đã|vừa)\s+(đặt|tạo|lưu|ghi)\s+tạm\b[^.!?\n]{0,20}\bnhắc", {"de_xuat_nhac"}, "AI nói đã ghi tạm lời nhắc mà không gọi de_xuat_nhac"),
+    (r"\b(đã|vừa)\s+(hủy|xóa|bỏ)\b[^.!?\n]{0,20}\bnhắc", {"huy_nhac"}, "AI nói đã hủy lời nhắc mà không gọi huy_nhac"),
+    (r"\b(đã|vừa)\s+(hẹn|đặt lịch|đặt hẹn|tạo phiếu)", {"hen_can_bo"}, "AI nói đã hẹn cán bộ mà không gọi hen_can_bo"),
+    (r"\b(đã|vừa)\s+(chuyển|báo|gửi)\b[^.!?\n]{0,15}\bnhân viên", {"chuyen_nhan_vien"}, "AI nói đã chuyển nhân viên mà không gọi hàm"),
+    (r"\b(đã|vừa)\s+(bật|tắt|cài)\b[^.!?\n]{0,25}\bbáo", {"dat_bao_tien_vao"}, "AI nói đã bật/tắt báo tiền vào mà không gọi hàm"),
+]
+
+
+def khai_lam_sai(txt, cac_lan):
+    """Trả lý do nếu câu của AI khai đã làm một việc mà không gọi hàm tương ứng (hoặc việc trợ lý không bao giờ làm)."""
+    t = unicodedata.normalize("NFC", str(txt or "").lower())
+    da_goi = {ten for ten, _, _ in cac_lan}
+    for mau, can, ghi_chu in _KHAI_LAM:
+        if re.search(mau, t) and (can is None or not (can & da_goi)):
+            return ghi_chu
+    return None
 
 
 def tra_loi_ky_dac_biet(ky, ngay_hoi, cau, g, G, ket_qua_ham):
@@ -340,6 +407,13 @@ class TroLy:
             vet.append(("5b. Bỏ câu của AI", f"Có con số không nằm trong kết quả hàm {r['kiem_tra']['so_la']} → hiểu ý định bằng "
                                             "bộ quy tắc và trả lời bằng câu mẫu cố định (không gọi AI thêm lần nữa)."))
             return None, False
+        ly_do = khai_lam_sai(txt, cac_lan) or doi_chieu_cheo(cau, cac_lan)
+        if ly_do:
+            tt.clear()
+            tt.update(tt_truoc)
+            vet.append(("5c. Đối chiếu chéo – bỏ câu của AI", f"{ly_do} → trả lời bằng bộ quy tắc và câu mẫu cố định."))
+            return None, False
+        vet.append(("5c. Đối chiếu chéo với bộ quy tắc", "khớp – AI đã gọi đúng loại hàm (hoặc câu không cần số liệu)"))
         if cc.can_xac_thuc:
             tt["cau_cho_xac_thuc"] = dict(cau=cau)  # xác thực xong thì tác tử trả lời lại câu này
         tt["lich_su_ai"] = (list(tt_truoc.get("lich_su_ai") or []) + [("user", da_che), ("model", txt)])[-tac_tu.NHO_TOI_DA:]

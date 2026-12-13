@@ -54,7 +54,8 @@ NGUYÊN TẮC BẮT BUỘC
 13. Hỏi LỢI NHUẬN / lời lỗ / "còn lại bao nhiêu": gọi dong_tien. Nói rõ em KHÔNG tính được lợi nhuận thật (ngân hàng không thấy tiền mặt, hàng tồn, chi phí trả tiền mặt), rồi đưa "thu − chi phí qua tài khoản": tiền bán hàng vào, chi phí kinh doanh, còn lại. Không bao giờ gọi tiền vào là lợi nhuận. Rút tiền mặt, chuyển sang tài khoản cá nhân, trả gốc vay KHÔNG phải chi phí. Hỏi tiền ra, trả mối, tiền điện… cũng gọi dong_tien (truyền loai_chi). Hỏi "doanh thu" thì nói rõ đó là tiền chuyển khoản, chưa gồm tiền mặt.
 14. Hỏi một ngày cụ thể (vd "hôm 10/12") hoặc một tháng cụ thể ("tháng 10") thì gọi tong_ket với tham số ngay hoặc thang; không lấy số của hôm nay để trả lời. Hàm báo chua_co_du_lieu thì nói tài khoản chỉ có dữ liệu từ ngày đó.
 15. SỔ NỢ KHÁCH (khách mua chịu, nợ chủ hộ): ghi thì gọi ghi_no, gạch khi khách trả thì gọi gach_no — cả hai chỉ ghi tạm, đọc lại và mời khách bấm xác nhận; xem ai còn nợ thì gọi xem_so_no. Đây không phải giao dịch tiền. "Tui nợ mối X" (chủ hộ nợ người khác) không phải sổ nợ khách: đề nghị đặt lời nhắc trả.
-16. Khách quen, ai chuyển nhiều nhất: gọi khach_quen. Mùa Tết, giáp Tết năm ngoái, Tết còn mấy ngày: gọi mua_tet."""
+16. Khách quen, ai chuyển nhiều nhất: gọi khach_quen. Mùa Tết, giáp Tết vừa rồi, Tết còn mấy ngày: gọi mua_tet.
+17. Lời nhắc và sổ nợ chỉ được GHI TẠM, khách bấm Xác nhận mới lưu: nói "em ghi tạm…, chị bấm Xác nhận nha", KHÔNG nói "em đã đặt nhắc", "em đã ghi nợ", "em đã gạch nợ". Không bao giờ nói em đã chuyển/thanh toán tiền. Câu nào khai đã làm một việc mà không gọi hàm tương ứng sẽ bị hệ thống bỏ."""
 
 BOI_CANH = """BỐI CẢNH: khách là {ten} – chủ {nghe} ({mo_ta}); gọi khách là "{goi}".
 Bây giờ là {gio_noi}, {thu} ngày {ngay_noi} (ngày ISO {ngay_iso}). Tình trạng xác thực: {xac_thuc}. Báo tiền vào: {bao_tien}."""
@@ -185,6 +186,22 @@ def _ngay_iso(s):
     return None
 
 
+def _thang_iso(s):
+    """'2026-10' / '10/2026' / '2026-10-01' → ngày đầu tháng; hỏng → None."""
+    s = str(s or "").strip()
+    for f in ("%Y-%m", "%m/%Y", "%m-%Y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(s, f).date().replace(day=1)
+        except ValueError:
+            pass
+    return None
+
+
+def _ngay_khong_hop_le(gia_tri, loai="ngày"):
+    return {"loi": f"{loai} '{str(gia_tri)[:20]}' không có trong lịch hoặc sai dạng (ngày: YYYY-MM-DD, tháng: YYYY-MM)",
+            "huong_dan": "Nếu khách nói một ngày không có thật (vd 31/2) thì báo khách xem lại ngày; KHÔNG trả số của hôm nay."}
+
+
 def hien_thi_so(v):
     """Số cho người đọc: 1.234.000 | 12,5 | -14."""
     if abs(v - round(v)) < 1e-9:
@@ -257,10 +274,20 @@ class CongCu:
     def h_tong_ket(self, ky="hom_nay", ngay=None, thang=None):
         ky = ky if ky in KY_HOP_LE else "hom_nay"
         d = None
-        if ngay and _ngay_iso(ngay):
-            ky, d = "ngay", _ngay_iso(ngay)
-        elif thang and _ngay_iso(f"{str(thang).strip()[:7]}-01"):
-            ky, d = "thang_cu_the", _ngay_iso(f"{str(thang).strip()[:7]}-01")
+        if ngay not in (None, ""):  # có truyền ngày mà ngày hỏng (2026-02-31) → báo, KHÔNG lặng lẽ trả số hôm nay
+            d = _ngay_iso(ngay)
+            if not d:
+                return _ngay_khong_hop_le(ngay)
+            if d > self.now.date():
+                return dict(chua_toi=True, ky=f"ngày {d.day}/{d.month}/{d.year}", ghi_chu="Ngày này chưa tới, chưa có tiền vào.")
+            ky = "ngay"
+        elif thang not in (None, ""):
+            d = _thang_iso(thang)
+            if not d:
+                return _ngay_khong_hop_le(thang, "tháng")
+            if d > self.now.date():
+                return dict(chua_toi=True, ky=f"tháng {d.month}/{d.year}", ghi_chu="Tháng này chưa tới.")
+            ky = "thang_cu_the"
         r = nv.tong_ket(self.gd, self.now, ky, d)
         if r.get("chua_co_du_lieu"):
             return dict(chua_co_du_lieu=True, ky=r["mo_ta"], du_lieu_tu=r["du_lieu_tu"])
@@ -284,8 +311,13 @@ class CongCu:
     # ---------- dòng tiền, khách quen, mùa Tết, sổ nợ
     def h_dong_tien(self, ky="thang_nay", ngay=None, loai_chi=None):
         ky = ky if ky in KY_DONG_TIEN else "thang_nay"
-        d = _ngay_iso(ngay) if ngay else None
-        if d:
+        d = None
+        if ngay not in (None, ""):
+            d = _ngay_iso(ngay)
+            if not d:
+                return _ngay_khong_hop_le(ngay)
+            if d > self.now.date():
+                return dict(chua_toi=True, ky=f"ngày {d.day}/{d.month}/{d.year}", ghi_chu="Ngày này chưa tới.")
             ky = "ngay"
         if ky in nv.TANG_2 and self._tang_2_bi_chan():
             return dict(can_xac_thuc_lai_trong_app=True, ly_do="Thu chi theo tuần/tháng chỉ hiện khi khách đã xác thực lại trong app trong 30 ngày.")

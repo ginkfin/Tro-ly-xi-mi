@@ -9,6 +9,7 @@ Y_DINH_HOP_LE = [
     "tra_tien_vao", "tong_ket", "khoan_vay", "dieu_khoan_phi", "dat_nhac", "xem_nhac", "huy_nhac",
     "hen_can_bo", "vi_sao_goi_y", "chuyen_tien", "bao_mat", "han_muc_vay", "tu_van_thue", "gap_nhan_vien",
     "huong_dan", "lai_suat_tiet_kiem", "bao_tien_vao", "menu",
+    "dong_tien", "khach_quen", "mua_tet", "xem_no", "ghi_no", "gach_no",
     "chao_hoi", "ngoai_pham_vi", "khong_ro",
 ]
 THOI_GIAN_CHO_MS = 15_000  # giới hạn chung của kết nối
@@ -24,7 +25,13 @@ Tên người, số tài khoản đã được thay bằng mã như [TEN_1], [ST
 
 Các loại ý định (trường "loai"):
 - tra_tien_vao: hỏi một khoản tiền đã vào/về/vô chưa, có ai chuyển chưa. tham_so: {"so_tien": số nguyên đồng hoặc null, "khung": khung thời gian hoặc null}
-- tong_ket: hỏi bán được/tiền vào được bao nhiêu trong một kỳ, giờ nào đông khách, so với hôm qua. tham_so: {"ky": "hom_nay"|"sang_nay"|"chieu_nay"|"hom_qua"|"hom_kia"|"tuan_nay"|"tuan_truoc"|"thang_nay"|"thang_truoc"|"nam_nay" ("hôm trước", "bữa trước", "hôm bữa" hiểu là "hom_qua"; "từ đầu năm" là "nam_nay"; "từ đầu tháng" là "thang_nay"), "hoi_thue": true nếu có nhắc tới thuế/ngưỡng thuế}
+- tong_ket: hỏi bán được/tiền vào/doanh thu được bao nhiêu trong một kỳ, giờ nào đông khách, so với hôm qua. tham_so: {"ky": "hom_nay"|"sang_nay"|"chieu_nay"|"hom_qua"|"hom_kia"|"tuan_nay"|"tuan_truoc"|"thang_nay"|"thang_truoc"|"nam_nay"|"quy_nay"|"quy_truoc"|"nam_truoc" ("hôm trước", "bữa trước", "hôm bữa" hiểu là "hom_qua"; "từ đầu năm" là "nam_nay"; "từ đầu tháng" là "thang_nay"; "năm ngoái" là "nam_truoc"), "moc_hoi": null hoặc một ngày/tháng cụ thể đã qua {"kieu":"ngay","ngay":D,"thang":M,"nam":Y hoặc null} ("hôm 10/12") | {"kieu":"thang","thang":M,"nam":Y hoặc null} ("tháng 10"), "hoi_thue": true nếu có nhắc tới thuế/ngưỡng thuế, "hoi_doanh_thu": true nếu khách dùng chữ "doanh thu"}
+- dong_tien: hỏi lời/lỗ/lợi nhuận/còn lại bao nhiêu, thu chi, tiền ra, chi phí, trả mối/nhập hàng hết bao nhiêu, tiền điện/nước/mặt bằng/lãi vay đã trả. tham_so: {"ky": như tong_ket (mặc định "thang_nay"), "moc_hoi": như tong_ket, "hoi_dong_tien": "loi_nhuan"|"chi"|"thu_chi", "loai_chi": "nhap_hang"|"mat_bang"|"dien"|"nuoc"|"lai_vay"|"goc_vay"|"rut_tien_mat"|"chuyen_ca_nhan"|null}
+- khach_quen: hỏi khách quen, khách nào chuyển/mua nhiều nhất, bao nhiêu khách quay lại. tham_so: {"ky": như tong_ket (mặc định "thang_nay")}
+- mua_tet: hỏi Tết năm ngoái/giáp Tết bán thế nào, Tết còn mấy ngày, chuẩn bị hàng Tết.
+- xem_no: hỏi sổ nợ KHÁCH (người mua chịu, nợ chủ hộ): ai còn nợ, một người còn nợ bao nhiêu. tham_so: {"ten": cách gọi người đó hoặc null}
+- ghi_no: ghi một khách nợ chủ hộ ("chị Ba nợ 200 ngàn", "anh Tư mua chịu 150k"). tham_so: {"ten": cách gọi, "so_tien": số nguyên hoặc null, "ghi_chu": hàng gì hoặc null}
+- gach_no: người nợ đã trả ("chị Ba trả rồi", "anh Tư trả 100 ngàn"). tham_so: {"ten": cách gọi, "so_tien": số nguyên hoặc null (null = trả hết)}. ("Tui nợ mối X" là chủ hộ nợ người khác: dat_nhac nếu nhờ nhắc, không phải ghi_no.)
 - khoan_vay: hỏi về khoản vay của chính khách. tham_so: {"hoi": "ky_tra_toi"|"du_no"|"tre_han"|"tra_truoc_han"|"lai_suat", "so_ngay_tre": số nguyên hoặc null}
 - dieu_khoan_phi: hỏi phí dịch vụ, điều khoản chung (phí chuyển khoản, phí rút tiền, ngày trả trùng chủ nhật...). tham_so: {"cau_hoi": câu hỏi viết gọn}
 - dat_nhac: nhờ nhắc việc/nhắc trả tiền vào một ngày. tham_so: {"ngay": mốc ngày, "so_tien": số nguyên hoặc null, "nguoi_nhan": tên/người nhận hoặc null, "viec": việc cần nhắc viết gọn}
