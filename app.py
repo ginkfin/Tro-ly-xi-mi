@@ -19,6 +19,7 @@ from ai_claude import tao_ai
 from ai_gemini import LoiAI, Y_DINH_HOP_LE, mime_am_thanh
 from an_toan import BoLocDauVao
 from giao_dien_dien_thoai import ve_dien_thoai
+from app_ngan_hang_demo import ve_app_ngan_hang
 from du_lieu import HO_MAU, TZ, CauHinhDemo, giao_dich_ca_ngay, sinh_giao_dich, sinh_ho_tong_hop
 from phan_cum import MoHinhCum
 from tri_thuc import KhoDieuKhoan
@@ -331,8 +332,8 @@ if bam_lich:  # nút ở thanh bên: chạy một lượt lịch nền rồi đ�
         st.sidebar.info(f"Lúc {now:%H:%M %d/%m/%Y} chưa có tin nào đến hạn: lời nhắc tới ngày, kỳ trả nợ trong 3 ngày tới, "
                         "hoặc tổng kết cuối ngày (đã bật, từ 18 giờ).")
 
-tab_chat, tab_zalo, tab_cum, tab_do, tab_gt = st.tabs(["💬 Trợ lý", "📱 Zalo – phía sau màn hình", "📊 Phân cụm hộ (học máy)",
-                                                       "🧪 Đo kiểm", "ℹ️ Giới thiệu"])
+tab_chat, tab_zalo, tab_app, tab_cum, tab_do, tab_gt = st.tabs(
+    ["💬 Trợ lý", "📱 Zalo – phía sau màn hình", "🏦 App Ngân hàng Demo", "📊 Phân cụm hộ (học máy)", "🧪 Đo kiểm", "ℹ️ Giới thiệu"])
 
 # ---------------------------------------------------------------- TAB 1: khung chat
 with tab_chat:
@@ -558,6 +559,10 @@ with tab_zalo:
     st.markdown("Tin nhắn trên Zalo đi qua **đúng** đường ống 5 bước như khung chat ở tab Trợ lý. "
                 "Mở tab này trên màn chiếu khi demo bằng điện thoại để BGK thấy con số đến từ hàm tính, không do AI tự viết.")
     ve_nhat_ky_zalo()
+
+# ---------------------------------------------------------------- TAB: app ngân hàng mô phỏng (cấp mã liên kết Zalo)
+with tab_app:
+    ve_app_ngan_hang(doc_bi_mat, ma)
 
 # ---------------------------------------------------------------- TAB 4: giới thiệu
 with tab_gt:

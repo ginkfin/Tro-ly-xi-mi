@@ -1,0 +1,15 @@
+# Khóa bí mật: GEMINI_API_KEY, ANTHROPIC_API_KEY, ZALO_BOT_TOKEN — KHÔNG BAO GIỜ đưa lên GitHub
+.streamlit/secrets.toml
+secrets.toml
+*.env
+.env
+
+# Dữ liệu do bot tự ghi khi chạy: mã người dùng Zalo thật, nhật ký chat thật, chi phí gọi AI
+du_lieu_zalo/
+.chi_phi_ai.json
+
+# Rác của Python
+__pycache__/
+*.pyc
+.venv/
+venv/

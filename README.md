@@ -60,19 +60,40 @@ kênh là **Zalo OA đã xác thực (gói Tăng trưởng) + tin mẫu ZBS** nh
    ```toml
    ZALO_BOT_TOKEN = "token-của-bot"
    GEMINI_API_KEY = "khóa-gemini"   # không có thì bot dùng bộ dự phòng (quy tắc)
+   MA_LIEN_KET_BI_MAT = "chuỗi-bất-kỳ-dài"   # tùy chọn: khóa tạo mã liên kết; web và máy chạy bot phải GIỐNG NHAU
    ```
 3. Bấm đúp `chay_zalo_bot.bat`: bot chạy trong cửa sổ này, đồng thời mở Streamlit ở tab **📱 Zalo – phía sau màn hình**
    (từng bước xử lý của mỗi tin Zalo, tự cập nhật, để chiếu cho BGK). `chay_zalo_bot.bat chi-bot` chỉ chạy bot;
    `chay_zalo_bot.bat du-phong` không gọi Gemini.
-4. Trên điện thoại: mở bot (mã QR của bot trong Zalo Bot Manager), nhắn bất kỳ → chọn hộ mẫu bằng số.
+4. Trên điện thoại: mở bot (mã QR của bot trong Zalo Bot Manager), nhắn bất kỳ → **liên kết tài khoản** bằng số điện thoại
+   + mã liên kết 6 số (xem mục dưới).
+
+**Liên kết Zalo ↔ tài khoản (số điện thoại + mã liên kết trợ lý)** – `lien_ket.py`
+- Lần đầu nhắn, bot hỏi **số điện thoại** đã đăng ký, rồi **mã liên kết 6 số** (gửi chung một tin cũng được:
+  `0900000001 482913`). Đúng thì bot nhớ “Zalo này là hộ nào” – kể cả khi bật lại bot – cho tới khi khách nhắn **hủy liên kết**.
+- **Mã theo giờ** (giống thật): tab **🏦 App Ngân hàng Demo** trên web → chọn hộ → “Bật Trợ lý trên Zalo” → hiện mã đổi mỗi
+  5 phút, dùng một lần. Web và bot **không kết nối với nhau**: cả hai cùng tính mã từ khóa bí mật chung + giờ hiện tại (HMAC,
+  cùng nguyên lý ứng dụng tạo mã xác thực). Bot nhận cả mã của khung 5 phút trước; mã cũ hơn báo “hết hạn”.
+  Không đặt `MA_LIEN_KET_BI_MAT` thì dùng khóa mặc định công khai trong mã nguồn (chỉ hợp cho demo).
+- **Mã phiếu** (dự phòng khi mất mạng/không mở được web): cố định, in phát cho BGK, dùng được nhiều lần.
+  Chạy `python kenh_zalo.py --khong-ma-phieu` để chỉ nhận mã theo giờ.
+
+  | Hộ | Số điện thoại | Mã phiếu |
+  |---|---|---|
+  | Chị Lan – quán bún | 0900 000 001 | 482913 |
+  | Anh Tâm – tạp hóa | 0900 000 002 | 736025 |
+  | Cô Hoa – sạp vải | 0900 000 003 | 159480 |
+- An toàn: sai 5 lần → khóa 10 phút (đếm theo cả tài khoản Zalo lẫn số điện thoại); sai số hay sai mã đều trả lời giống
+  nhau (không dò được số nào đã đăng ký); gọi là “mã liên kết trợ lý”, không gọi là OTP; chưa liên kết thì không lộ số liệu.
 
 **Cách dùng trong Zalo**
-- Mỗi tài khoản Zalo (mỗi điện thoại) là một cuộc trò chuyện riêng: 3 máy, 3 tài khoản Zalo khác nhau → mỗi máy chọn một hộ
-  (chị Lan / anh Tâm / cô Hoa), không lẫn nhau. Bot nhớ máy nào chọn hộ nào kể cả khi bật lại.
+- Mỗi tài khoản Zalo (mỗi điện thoại) là một cuộc trò chuyện riêng: 3 máy, 3 tài khoản Zalo khác nhau → mỗi máy liên kết một
+  hộ (chị Lan / anh Tâm / cô Hoa), không lẫn nhau. Bot nhớ máy nào liên kết hộ nào kể cả khi bật lại.
 - Zalo Bot không có nút bấm: trợ lý đưa lựa chọn dạng **“Nhắn số để chọn: 1 – ✅ Xác nhận…”**; nhắn số hoặc nhắn chữ
   (“xác nhận”, “đã xác thực”, “vì sao”, “có”) đều được.
-- Lệnh: `/batdau` (làm lại từ đầu, đặt lại mốc demo), `/ho` hoặc `/ho hoa` (đổi hộ), `/goiy` (câu hỏi mẫu),
-  `/lich` (chạy ngay lịch gửi tin chủ động), “bật tổng kết cuối ngày”.
+- Lệnh: `/batdau` (làm lại từ đầu, đặt lại mốc demo), `/goiy` (câu hỏi mẫu), `/lich` (chạy ngay lịch gửi tin chủ động),
+  “bật tổng kết cuối ngày”, “hủy liên kết”. Riêng người trình diễn: `/ho lan|tam|hoa` đổi nhanh hộ không cần mã,
+  `/moi` đưa máy về như lần đầu quét QR (chưa liên kết) để tập dượt.
 - **Giọng nói:** ưu tiên bấm **micro trên bàn phím Zalo** để nói, Zalo tự chuyển thành chữ (nhanh, không phụ thuộc Gemini).
   Tin thoại thì bot tải về và nhờ Gemini chép lời; không có Gemini thì bot hướng dẫn dùng micro của bàn phím.
 - **Giờ:** bot dùng giờ thật (sớm nhất 7 giờ sáng). Kịch bản chị Lan dàn dựng quanh lúc bật bot hoặc lúc nhắn `/batdau`:

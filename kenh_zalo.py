@@ -4,7 +4,9 @@ Bot hỏi tin mới bằng getUpdates (không cần máy chủ công khai, chạ
 mà giao diện Streamlit dùng (tro_ly.py: bộ lọc → che định danh → hiểu ý định → hàm chỉ đọc → kiểm tra số liệu),
 rồi trả lời bằng sendMessage. Tài liệu API: https://bot.zaloplatforms.com/docs/
 
-- Mỗi tài khoản Zalo (mỗi điện thoại) là một cuộc trò chuyện riêng, tự chọn hộ mẫu: chị Lan / anh Tâm / cô Hoa.
+- Mỗi tài khoản Zalo (mỗi điện thoại) là một cuộc trò chuyện riêng. Lần đầu khách LIÊN KẾT bằng số điện thoại + mã liên kết
+  6 số (lien_ket.py: mã theo giờ hiện ở tab “App Ngân hàng Demo”, hoặc mã phiếu in sẵn) → bot biết là hộ chị Lan / anh Tâm /
+  cô Hoa và nhớ tới khi khách nhắn “hủy liên kết”. Người trình diễn đổi nhanh bằng /ho lan|tam|hoa.
 - Zalo Bot không có nút bấm: nút của trợ lý đổi thành lựa chọn nhắn số (1, 2, 3…) hoặc nhắn đúng chữ (“xác nhận”, “vì sao”…).
 - Giọng nói: ưu tiên micro nói-thành-chữ của bàn phím Zalo (bot nhận chữ); tin thoại thì bot tải về, nhờ Gemini chép lời.
 - Giờ thật (giờ Việt Nam), sớm nhất 7 giờ sáng. Kịch bản chị Lan dàn dựng quanh lúc bắt đầu demo: lúc bật bot hoặc nhắn /batdau.
@@ -40,9 +42,13 @@ from du_lieu import HO_MAU, TZ, CauHinhDemo, giao_dich_ca_ngay, sinh_giao_dich, 
 from phan_cum import MoHinhCum  # noqa: E402
 from tri_thuc import KhoDieuKhoan, bo_dau  # noqa: E402
 from tro_ly import CAU_GOI_Y, TroLy, trang_thai_moi, viet_hoa  # noqa: E402
+import lien_ket as lk  # noqa: E402
 
 API_GOC = "https://bot-api.zaloplatforms.com/bot{token}/{ham}"
 THU_MUC_DL = os.path.join(THU_MUC, "du_lieu_zalo")  # bản đồ máy → hộ mẫu, nhật ký (đã có trong .gitignore)
+# Máy Zalo → hộ đã liên kết bằng SĐT + mã. Tên tệp mới: liên kết tạo bằng luồng cũ (chọn hộ, chưa qua mã) trong
+# ban_do_ho.json KHÔNG còn được tin, mọi máy phải liên kết lại bằng mã.
+TEP_LIEN_KET = "lien_ket_zalo.json"
 GIO_SOM_NHAT = dtime(7, 0)  # trước 7 giờ sáng: coi như 7 giờ (giờ thi chắc chắn sau 7 giờ)
 GIO_GUI_CHU_DONG = (7, 21)  # tin chủ động chỉ gửi trong khung giờ này, không làm phiền ban đêm
 TOI_DA_KY_TU = 2000  # giới hạn của sendMessage
@@ -64,12 +70,15 @@ TU_KHOA_NUT = {
     "khong_tong_ket": ["khong", "khong can", "thoi", "khoi", "ko"],
 }
 LENH_GACH = {"batdau": "bat_dau", "start": "bat_dau", "ho": "doi_ho", "goiy": "goi_y", "trogiup": "goi_y",
-             "help": "goi_y", "lich": "chay_lich", "menu": "menu", "khoanla": "khoan_la", "moi": "nguoi_moi"}  # lệnh có dấu "/" ở đầu
+             "help": "goi_y", "lich": "chay_lich", "menu": "menu", "khoanla": "khoan_la", "moi": "nguoi_moi",
+             "huylienket": "huy_lien_ket", "dangxuat": "huy_lien_ket"}  # lệnh có dấu "/" ở đầu
 LENH_CHU = {"bat dau": "bat_dau", "bat dau lai": "bat_dau", "bat dau demo": "bat_dau", "lam lai tu dau": "bat_dau",
             "doi ho": "doi_ho", "chon ho": "doi_ho", "doi ho mau": "doi_ho",
             "goi y": "goi_y", "cau hoi mau": "goi_y", "goi y cau hoi": "goi_y", "huong dan": "goi_y", "tro giup": "goi_y",
             "menu": "menu", "chuc nang": "menu",
-            "chay lich": "chay_lich", "bat tong ket cuoi ngay": "bat_tk", "tat tong ket cuoi ngay": "tat_tk"}
+            "chay lich": "chay_lich", "bat tong ket cuoi ngay": "bat_tk", "tat tong ket cuoi ngay": "tat_tk",
+            "huy lien ket": "huy_lien_ket", "go lien ket": "huy_lien_ket", "dang xuat": "huy_lien_ket",
+            "huy lien ket tro ly": "huy_lien_ket", "huy lien ket zalo": "huy_lien_ket"}
 # Ý định có tra dữ liệu thật: sau câu trả lời ĐẦU TIÊN loại này mới mời bật tổng kết cuối ngày (cho thấy ích lợi trước, cài đặt sau)
 Y_DINH_CO_DU_LIEU = {"tra_tien_vao", "tong_ket", "thong_ke_tien_vao"}
 
@@ -237,26 +246,34 @@ def chon_ho(cau):
     return None
 
 
-def menu_chon_ho():
-    dong = "\n".join(f"{i} – {h['ten']}, {h['nghe'].lower()} ({h['mo_ta'].lower()})" for i, h in enumerate(HO_MAU.values(), 1))
-    return f"Chọn một hộ mẫu để trò chuyện (nhắn số):\n{dong}"
+def danh_sach_ho_trinh_dien():
+    """Chỉ cho người trình diễn (lệnh /ho): đổi nhanh hộ mẫu không cần nhập mã."""
+    dong = "\n".join(f"/ho {ma} – {h['ten']}, {h['nghe'].lower()}" for ma, h in HO_MAU.items())
+    return f"Lệnh người trình diễn – đổi nhanh hộ mẫu:\n{dong}"
 
 
 CHAO_DEMO = ("Chào bạn! Đây là **bản mẫu dự thi AIC 2026** của đội Xì Mi: trợ lý AI của “Ngân hàng Demo” "
              "(ngân hàng giả định, **dữ liệu 100% giả lập**, không phải ngân hàng thật).\n\n"
-             "Ngoài đời, chủ hộ bật trợ lý trong app ngân hàng (đồng ý, xác thực vân tay) rồi gửi mã liên kết vào đây. "
-             "Ở bản demo, bạn nhận vai một chủ hộ đã bật sẵn.")
-CACH_DUNG = "_Nhắn **menu** để xem việc em làm được, /ho để đổi hộ, /batdau để làm lại từ đầu._"
-TU_DUNG_LA_TOI = {"1", "dung", "dung la toi", "dung roi", "la toi", "phai", "dung vay", "co", "ok", "oke", "xac nhan"}
-TU_KHONG_PHAI = {"2", "khong", "khong phai", "khong phai toi", "ko", "khong phai minh"}
+             "Để em biết đúng tài khoản của bạn, mình **liên kết Zalo này với tài khoản ngân hàng** trước nha. "
+             "Chỉ làm **một lần**, lần sau nhắn là em nhận ra ngay.")
+HOI_SDT = ("👉 **Bước 1/2:** nhắn **số điện thoại** bạn đã đăng ký với Ngân hàng Demo.\n\n"
+           "_Bản demo: dùng số điện thoại trên phiếu đội Xì Mi phát, hoặc trong tab “App Ngân hàng Demo” trên web._")
+CACH_DUNG = "_Nhắn **menu** để xem việc em làm được, nhắn **hủy liên kết** để gỡ Zalo này khỏi tài khoản._"
+TU_DONG_Y_HUY = {"1", "huy", "huy di", "dong y", "co", "ok", "oke", "xac nhan", "huy lien ket"}
+TU_GIU_LIEN_KET = {"2", "khong", "ko", "giu", "giu lai", "thoi", "khong huy"}
 
 
-def man_hinh_lien_ket(ten_zalo):
-    ten = f"“{ten_zalo}”" if ten_zalo else "này"
-    return ("📱 _[Mô phỏng màn hình app Ngân hàng Demo]_\n"
-            f"Liên kết **Trợ lý trên Zalo** với tài khoản Zalo {ten}?\n"
-            "1 – Đúng là tôi\n2 – Không phải tôi\n\n"
-            "_Ngoài đời bước này bấm trong app, để kẻ gian không thể dụ chủ hộ đọc mã liên kết rồi nối Zalo của chúng vào tài khoản._")
+def hoi_ma(sdt):
+    return (f"👉 **Bước 2/2:** nhắn **mã liên kết trợ lý** (6 số) ngân hàng cấp cho số {lk.che_sdt(sdt)}.\n"
+            "Mã này xem trong app Ngân hàng Demo, mục **Trợ lý trên Zalo**. Lỡ nhập sai số thì nhắn lại số điện thoại.\n\n"
+            "🔒 Em chỉ hỏi mã liên kết này **một lần** lúc liên kết. Em không bao giờ hỏi mật khẩu "
+            "hay mã giao dịch chuyển tiền, ai hỏi những thứ đó là lừa đảo.")
+
+
+def bao_da_lien_ket(ma, sdt):
+    h = lk.HO_LIEN_KET[ma]
+    return (f"✅ Đã liên kết Zalo này với tài khoản kinh doanh của **{lk.che_ten_chu(h['chu_tk']).replace('*', '•')}** – SĐT {lk.che_sdt(sdt)}.\n"
+            f"Từ giờ {HO_MAU[ma]['goi']} nhắn là em biết ngay, không cần nhập lại. Muốn gỡ thì nhắn **hủy liên kết**.")
 
 
 def moi_hoi_thu(ma):
@@ -304,7 +321,7 @@ def mime_tin_thoai(loai, url):
 # ------------------------------------------------------------------ kênh Zalo
 class KenhZalo:
     def __init__(self, api, ai=None, dung_ai=True, dong_ho=None, ngay_co_dinh=None, gio_co_dinh=None,
-                 thu_muc=THU_MUC_DL, ghi_tep=True):
+                 thu_muc=THU_MUC_DL, ghi_tep=True, khoa_lien_ket=None, dong_ho_epoch=None, cho_phep_ma_phieu=True):
         self.api = api
         self.ai = ai
         self.dung_ai = bool(ai) and dung_ai
@@ -313,7 +330,13 @@ class KenhZalo:
         self.thu_muc, self.ghi_tep = thu_muc, ghi_tep
         self.bo_loc, self.kho = BoLocDauVao(), KhoDieuKhoan()
         self._cum, self._khoa_cum = {}, threading.Lock()
-        self.phien = {}  # chat_id -> dict(ho, tt, nut_cho, cho_chon_ho, lan_cuoi)
+        self.phien = {}  # chat_id -> dict(ho, tt, nut_cho, lan_cuoi, lk, ...)
+        # liên kết SĐT + mã (lien_ket.py): khóa bí mật chung với web, đồng hồ thật (giây) để tính mã theo giờ
+        self.khoa_lien_ket = khoa_lien_ket
+        self.dong_ho_epoch = dong_ho_epoch or time.time
+        self.cho_phep_ma_phieu = cho_phep_ma_phieu
+        self.ma_da_dung = set()  # (hộ, khung 5 phút) của mã theo giờ đã dùng → mỗi mã chỉ dùng một lần
+        self.sai_theo_sdt = {}  # sdt -> [số lần sai, khóa đến] (chặn dò mã bằng nhiều tài khoản Zalo)
         self._khoa, self._khoa_chung = {}, threading.Lock()
         self.da_nhan = []  # message_id đã xử lý (chống xử lý trùng)
         self.moc = self.gio()  # mốc dàn dựng kịch bản chị Lan
@@ -347,16 +370,18 @@ class KenhZalo:
 
     # ---------- phiên trò chuyện
     def _phien_moi(self, ma=None):
-        return dict(ho=ma, tt=trang_thai_moi(), nut_cho=[], cho_chon_ho=ma is None, lan_cuoi=None, cho_lien_ket=None, da_moi_tk=False)
+        # lk: bước liên kết khi chưa có hộ (None = chưa chào; {"buoc": "sdt"} hoặc {"buoc": "ma", "sdt": ...})
+        return dict(ho=ma, tt=trang_thai_moi(), nut_cho=[], lan_cuoi=None, da_moi_tk=False, lk=None, cho_huy_lk=False,
+                    sai=0, khoa_den=None)
 
     def _duong_dan(self, ten):
         return os.path.join(self.thu_muc, ten)
 
     def _doc_ban_do(self):
-        if not self.ghi_tep or not os.path.exists(self._duong_dan("ban_do_ho.json")):
+        if not self.ghi_tep or not os.path.exists(self._duong_dan(TEP_LIEN_KET)):
             return {}
         try:
-            with open(self._duong_dan("ban_do_ho.json"), encoding="utf-8") as f:
+            with open(self._duong_dan(TEP_LIEN_KET), encoding="utf-8") as f:
                 return json.load(f)
         except Exception:  # noqa: BLE001
             return {}
@@ -366,7 +391,7 @@ class KenhZalo:
             return
         with self._khoa_chung:
             ban_do = {k: p["ho"] for k, p in self.phien.items() if p["ho"]}
-            with open(self._duong_dan("ban_do_ho.json"), "w", encoding="utf-8") as f:
+            with open(self._duong_dan(TEP_LIEN_KET), "w", encoding="utf-8") as f:
                 json.dump(ban_do, f, ensure_ascii=False, indent=1)
 
     def _ghi_nhat_ky(self, chat_id, ho, vao, r, ms):
@@ -448,7 +473,6 @@ class KenhZalo:
                 pass
             now = self.gio()
             p = self.phien.setdefault(chat_id, self._phien_moi())
-            p["ten_zalo"] = nguoi.get("display_name") or nguoi.get("name")  # chỉ để hiện trên màn hình liên kết mô phỏng, không ghi tệp
             try:
                 url_anh = tim_url_anh(msg)
                 if msg.get("text") and ("text" in ten_sk or not ten_sk):
@@ -471,9 +495,107 @@ class KenhZalo:
                 self._ghi_nhat_ky(chat_id, p.get("ho"), str(msg.get("text") or "(tin thoại)"),
                                   dict(tra_loi="(lỗi)", vet=[("Lỗi", f"{type(e).__name__}: {str(e)[:200]}")]), 0)
 
+    # ---------- liên kết Zalo ↔ tài khoản (số điện thoại + mã liên kết trợ lý)
+    def _moi_lien_ket(self, chat_id, p, nhac_lai=""):
+        """Chưa liên kết: chào (lần đầu) rồi hỏi số điện thoại, hoặc nhắc lại bước đang dở."""
+        lkp = p.get("lk")
+        if lkp and lkp.get("buoc") == "ma":
+            self.gui(chat_id, (nhac_lai + "\n\n" if nhac_lai else "") + hoi_ma(lkp["sdt"]))
+            return
+        dau = nhac_lai if lkp else CHAO_DEMO + ("\n\n" + nhac_lai if nhac_lai else "")
+        p["lk"] = {"buoc": "sdt"}
+        self.gui(chat_id, (dau + "\n\n" if dau else "") + HOI_SDT)
+
+    def _dang_khoa(self, p, sdt=None):
+        """Thời điểm hết khóa nếu máy này (hoặc số điện thoại này) đang bị khóa vì nhập sai nhiều lần."""
+        bay_gio = self.dong_ho()
+        moc = [x for x in (p.get("khoa_den"), (self.sai_theo_sdt.get(sdt) or [0, None])[1]) if x and x > bay_gio]
+        return max(moc) if moc else None
+
+    def _ghi_sai(self, p, sdt):
+        """Đếm sai theo máy (tài khoản Zalo) VÀ theo số điện thoại; trả số lần thử còn lại (0 = vừa bị khóa)."""
+        bay_gio = self.dong_ho()
+        p["sai"] = p.get("sai", 0) + 1
+        dem = self.sai_theo_sdt.setdefault(sdt, [0, None])
+        dem[0] += 1
+        con = lk.SO_LAN_SAI_TOI_DA - max(p["sai"], dem[0])
+        if p["sai"] >= lk.SO_LAN_SAI_TOI_DA:
+            p["khoa_den"], p["sai"] = bay_gio + lk.THOI_GIAN_KHOA, 0
+        if dem[0] >= lk.SO_LAN_SAI_TOI_DA:
+            dem[:] = [0, bay_gio + lk.THOI_GIAN_KHOA]
+        return max(con, 0)
+
+    def _bao_khoa(self, chat_id, den):
+        self.gui(chat_id, f"⛔ Nhập sai quá {lk.SO_LAN_SAI_TOI_DA} lần nên em **tạm khóa liên kết** đến **{den:%H:%M}**. "
+                          f"Nếu không phải bạn đang tự liên kết, gọi ngay tổng đài {dv.TONG_DAI}.")
+
+    def _buoc_lien_ket(self, chat_id, p, cau, now):
+        lkp = p.get("lk")
+        sdt, con_lai = lk.chuan_sdt(cau)
+        if lkp is None and not sdt:  # tin đầu tiên của máy mới (vd “xin chào”)
+            self._moi_lien_ket(chat_id, p)
+            return
+        den = self._dang_khoa(p, sdt or (lkp or {}).get("sdt"))
+        if den:
+            self._bao_khoa(chat_id, den)
+            return
+        if sdt:  # nhắn số điện thoại (ở bước nào cũng được: nhập lại số khi lỡ sai)
+            p["lk"] = {"buoc": "ma", "sdt": sdt}
+            ma_so = lk.tach_ma(con_lai)
+            if not ma_so:  # chỉ có số điện thoại → hỏi mã
+                self.gui(chat_id, hoi_ma(sdt))
+                return
+            self._kiem_ma(chat_id, p, sdt, ma_so, now)  # gửi cả số điện thoại lẫn mã trong một tin
+            return
+        if lkp["buoc"] == "sdt":
+            self.gui(chat_id, "Dạ em chưa thấy **số điện thoại** trong tin (10 số, vd 0900 000 001). "
+                              "Mình cần liên kết tài khoản trước thì em mới trả lời được câu hỏi nha.\n\n" + HOI_SDT)
+            return
+        ma_so = lk.tach_ma(cau)
+        if not ma_so:
+            self.gui(chat_id, "Dạ em cần **mã liên kết 6 số** để hoàn tất liên kết, xong là em trả lời được ngay. "
+                              f"Số điện thoại đang dùng: {lk.che_sdt(lkp['sdt'])} (nhắn số khác nếu lỡ nhập sai).")
+            return
+        self._kiem_ma(chat_id, p, lkp["sdt"], ma_so, now)
+
+    def _kiem_ma(self, chat_id, p, sdt, ma_so, now):
+        kq, ma, mot_lan = lk.xac_minh(sdt, ma_so, khoa=self.khoa_lien_ket, epoch=self.dong_ho_epoch(),
+                                      da_dung=self.ma_da_dung, cho_phep_phieu=self.cho_phep_ma_phieu)
+        print(f"[{self.dong_ho():%H:%M:%S}] {hashlib.sha1(chat_id.encode()).hexdigest()[:6]} liên kết "
+              f"{lk.che_sdt(sdt)}: {kq}{' → ' + ma if ma and kq.startswith('dung') else ''}", flush=True)
+        if kq.startswith("dung"):
+            if mot_lan:
+                self.ma_da_dung.add(mot_lan)
+            self.sai_theo_sdt.pop(sdt, None)
+            p.update(self._phien_moi(ma))
+            self._luu_ban_do()
+            self.gui(chat_id, bao_da_lien_ket(ma, sdt))
+            self.chao_ho(chat_id, p, now)
+            return
+        con = self._ghi_sai(p, sdt)
+        den = self._dang_khoa(p, sdt)
+        if den:
+            self._bao_khoa(chat_id, den)
+            return
+        if kq == "het_han":
+            ly_do = "Mã này **đã hết hạn** (mã trong app đổi mỗi 5 phút). Mở app lấy mã mới rồi nhắn lại giúp em nha."
+        elif kq == "da_dung":
+            ly_do = "Mã này **đã được dùng** rồi, mỗi mã chỉ dùng một lần. Mở app lấy mã mới nha."
+        else:  # không nói rõ sai số hay sai mã: tránh để kẻ gian dò số điện thoại nào đã đăng ký
+            ly_do = "Số điện thoại hoặc mã liên kết **chưa đúng**."
+        self.gui(chat_id, f"{ly_do} (Còn {con} lần thử.)\nNhắn lại **mã 6 số**, hoặc nhắn lại **số điện thoại** nếu lỡ nhập sai số.")
+
+    def _huy_lien_ket(self, chat_id, p):
+        G = viet_hoa(HO_MAU[p["ho"]]["goi"])
+        p.update(self._phien_moi(None))
+        self._luu_ban_do()
+        p["lk"] = {"buoc": "sdt"}
+        self.gui(chat_id, f"Dạ em đã **hủy liên kết** Zalo này. {G} muốn dùng lại thì nhắn số điện thoại rồi mã liên kết mới nha.\n\n"
+                          f"_Nếu {G.lower()} không tự hủy mà thấy tin này, gọi ngay tổng đài {dv.TONG_DAI}._")
+
     def _xu_ly_chu(self, chat_id, p, cau, now, vet_truoc=None, ms_truoc=0, mo_dau=""):
         t, l = chuan_lenh(cau), lenh(cau)
-        # lệnh điều khiển demo
+        # lệnh điều khiển demo (người trình diễn)
         if l == "bat_dau":
             self.bat_dau_lai_demo()
             now = self.gio()
@@ -482,42 +604,46 @@ class KenhZalo:
             if ma:
                 self.chao_ho(chat_id, p, now)
             else:
-                self.gui(chat_id, f"{CHAO_DEMO}\n\n{menu_chon_ho()}")
+                self._moi_lien_ket(chat_id, p)
             return
-        if l == "nguoi_moi":  # tập dượt: đưa máy này về như lần đầu quét QR (chưa nhận vai, chưa liên kết)
+        if l == "nguoi_moi":  # tập dượt: đưa máy này về như lần đầu quét QR (chưa liên kết)
             p.update(self._phien_moi(None))
             self._luu_ban_do()
-            self.gui(chat_id, f"{CHAO_DEMO}\n\n{menu_chon_ho()}")
+            self._moi_lien_ket(chat_id, p)
             return
-        if p.get("cho_lien_ket") and l is None:  # màn hình liên kết mô phỏng: chờ "Đúng là tôi" / "Không phải tôi"
-            if t in TU_DUNG_LA_TOI:
-                p.update(self._phien_moi(p["cho_lien_ket"]))
-                self._luu_ban_do()
-                self.chao_ho(chat_id, p, now)
-            elif t in TU_KHONG_PHAI:
-                p.update(self._phien_moi(None))
-                self.gui(chat_id, "Dạ em đã hủy liên kết (mô phỏng). _Ngoài đời, nếu mình không yêu cầu liên kết mà thấy màn hình này "
-                                  f"thì bấm “Không phải tôi” và gọi tổng đài {dv.TONG_DAI}._\n\n" + menu_chon_ho())
-            else:
-                self.gui(chat_id, "Bạn nhắn **1** (Đúng là tôi) để hoàn tất liên kết mô phỏng, hoặc **2** để hủy nha.")
-            return
-        if l == "doi_ho" or p["cho_chon_ho"]:
-            truc_tiep = l == "doi_ho" and t.startswith("ho ")  # “/ho hoa”: chọn luôn (lệnh của người trình diễn)
-            ma = chon_ho(t[3:] if truc_tiep else cau)
-            if ma and (truc_tiep or p["ho"] is not None):  # đổi vai giữa chừng: không cần liên kết lại
+        if l == "doi_ho" and (cau or "").strip().startswith("/"):  # “/ho tam”: người trình diễn đổi nhanh, không cần mã
+            ma = chon_ho(t[3:]) if t.startswith("ho ") else None
+            if ma:
                 p.update(self._phien_moi(ma))
                 self._luu_ban_do()
                 self.chao_ho(chat_id, p, now)
+            else:
+                self.gui(chat_id, danh_sach_ho_trinh_dien())
+            return
+        # chưa liên kết → mọi tin nhắn đi vào các bước liên kết (trước bộ lọc: mã liên kết không phải câu hỏi)
+        if p["ho"] is None:
+            self._buoc_lien_ket(chat_id, p, cau, now)
+            return
+        if l == "huy_lien_ket":
+            p["cho_huy_lk"] = True
+            G = viet_hoa(HO_MAU[p["ho"]]["goi"])
+            self.gui(chat_id, f"{G} muốn **hủy liên kết** Zalo này với tài khoản ngân hàng? Hủy rồi thì muốn dùng lại phải nhập "
+                              "lại số điện thoại và mã liên kết mới.\n\n👉 Nhắn số để chọn:\n1 – Hủy liên kết\n2 – Giữ lại")
+            return
+        if p.get("cho_huy_lk"):
+            p["cho_huy_lk"] = False
+            if t in TU_DONG_Y_HUY:
+                self._huy_lien_ket(chat_id, p)
                 return
-            if ma:  # lần đầu nhận vai → mô phỏng bước liên kết trong app (“Đúng là tôi”)
-                p.update(self._phien_moi(None), cho_lien_ket=ma, cho_chon_ho=False)
-                self.gui(chat_id, man_hinh_lien_ket(p.get("ten_zalo")))
+            if t in TU_GIU_LIEN_KET:
+                self.gui(chat_id, "Dạ em vẫn giữ liên kết nha.")
                 return
-            if l == "doi_ho" or p["ho"] is None:
-                p["cho_chon_ho"] = True
-                self.gui(chat_id, ("" if p["ho"] else CHAO_DEMO + "\n\n") + menu_chon_ho())
-                return
-            p["cho_chon_ho"] = False  # đang có hộ mà nhắn câu hỏi thay vì chọn → bỏ menu, trả lời câu hỏi
+            # nhắn câu khác → coi như không hủy, trả lời câu đó
+        if l == "doi_ho":  # khách nhắn “đổi hộ”: mỗi Zalo gắn một tài khoản
+            G = viet_hoa(HO_MAU[p["ho"]]["goi"])
+            self.gui(chat_id, f"Dạ mỗi tài khoản Zalo chỉ liên kết với **một** tài khoản ngân hàng. {G} muốn dùng tài khoản khác "
+                              "thì nhắn **hủy liên kết**, rồi liên kết lại bằng số điện thoại và mã của tài khoản đó nha.")
+            return
         ma = p["ho"]
         g, G = HO_MAU[ma]["goi"], viet_hoa(HO_MAU[ma]["goi"])
         if l == "goi_y":
@@ -568,8 +694,8 @@ class KenhZalo:
 
     def _xu_ly_anh(self, chat_id, p, url, now, ten_sk="", msg=None):
         """Ảnh bill khách đưa: AI chỉ đọc số tiền, giờ, ngày; trợ lý tra TÀI KHOẢN để biết tiền đã vào chưa."""
-        if p["ho"] is None or p["cho_chon_ho"] or p.get("cho_lien_ket"):
-            self.gui(chat_id, man_hinh_lien_ket(p.get("ten_zalo")) if p.get("cho_lien_ket") else CHAO_DEMO + "\n\n" + menu_chon_ho())
+        if p["ho"] is None:
+            self._moi_lien_ket(chat_id, p, nhac_lai="Dạ mình liên kết tài khoản trước, xong em đọc bill giúp liền nha.")
             return
         ma = p["ho"]
         G = viet_hoa(HO_MAU[ma]["goi"])
@@ -597,12 +723,9 @@ class KenhZalo:
         self.gui_ket_qua(chat_id, p, r, "(ảnh bill)", ms)
 
     def _xu_ly_thoai(self, chat_id, p, url, now):
-        if p.get("cho_lien_ket"):
-            self.gui(chat_id, man_hinh_lien_ket(p.get("ten_zalo")))
-            return
-        if p["ho"] is None or p["cho_chon_ho"]:
-            p["cho_chon_ho"] = True
-            self.gui(chat_id, (CHAO_DEMO + "\n\n" if p["ho"] is None else "") + menu_chon_ho())
+        if p["ho"] is None:
+            self._moi_lien_ket(chat_id, p, nhac_lai="Dạ mình liên kết tài khoản trước nha. Số điện thoại và mã nên **gõ chữ** "
+                                                    "cho chắc, đừng gửi tin thoại.")
             return
         G = viet_hoa(HO_MAU[p["ho"]]["goi"])
         nho_ban_phim = (f"{G} bấm **micro trên bàn phím Zalo** rồi nói, Zalo sẽ tự chuyển thành chữ, "
@@ -690,13 +813,18 @@ def chay(args):
     ngay = datetime.strptime(args.ngay, "%d/%m/%Y").date() if args.ngay else None
     gio = datetime.strptime(args.gio, "%H:%M").time() if args.gio else None
     print("Đang chuẩn bị dữ liệu giả lập và mô hình…", flush=True)
-    kenh = KenhZalo(api, ai=ai, dung_ai=not args.du_phong, ngay_co_dinh=ngay, gio_co_dinh=gio)
+    khoa_lk = doc_bi_mat("MA_LIEN_KET_BI_MAT")
+    kenh = KenhZalo(api, ai=ai, dung_ai=not args.du_phong, ngay_co_dinh=ngay, gio_co_dinh=gio,
+                    khoa_lien_ket=khoa_lk, cho_phep_ma_phieu=not args.khong_ma_phieu)
     kenh.tro_ly(kenh.gio())  # sinh dữ liệu, huấn luyện K-means trước khi khách nhắn
     ten_ai = f"{ai.ten} ({getattr(ai, 'model', None) or 'Flash'})" if kenh.dung_ai else "bộ dự phòng (quy tắc)"
     if kenh.dung_ai and hasattr(ai, "tom_tat_chi_phi"):
         ten_ai += f" – chi phí {ai.tom_tat_chi_phi()}"
     print(f"Bot Zalo: {(toi or {}).get('account_name', '?')} | AI: {ten_ai} | "
           f"giờ bot: {kenh.gio():%d/%m/%Y %H:%M} | mốc demo chị Lan: {kenh.moc:%H:%M} (nhắn /batdau để đặt lại)", flush=True)
+    print("Liên kết tài khoản: số điện thoại + mã 6 số | mã theo giờ (tab “App Ngân hàng Demo” trên web), khóa "
+          + ("riêng (MA_LIEN_KET_BI_MAT)" if khoa_lk else "MẶC ĐỊNH công khai – chỉ hợp cho demo")
+          + (" | mã phiếu: TẮT" if args.khong_ma_phieu else " | mã phiếu dự phòng: BẬT"), flush=True)
     print("Đang chờ tin nhắn… (Ctrl+C để dừng). Nhớ: chỉ chạy MỘT bản bot cho mỗi token.", flush=True)
 
     def lich_nen():
@@ -733,6 +861,8 @@ if __name__ == "__main__":
     ap.add_argument("--du-phong", action="store_true", help="không gọi Gemini: hiểu ý định bằng quy tắc")
     ap.add_argument("--ngay", help="ngày giả định dd/mm/yyyy để tập dượt (giờ vẫn là giờ thật)")
     ap.add_argument("--gio", help="giờ cố định HH:MM (mặc định: giờ thật, sớm nhất 07:00)")
+    ap.add_argument("--khong-ma-phieu", action="store_true",
+                    help="chỉ nhận mã theo giờ trên web (tắt mã phiếu cố định in sẵn cho giám khảo)")
     try:
         sys.exit(chay(ap.parse_args()))
     except KeyboardInterrupt:

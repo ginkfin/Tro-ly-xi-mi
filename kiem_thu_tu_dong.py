@@ -9,7 +9,7 @@ Năm nhóm kiểm tra:
  3. Toàn bộ bo_cau_kiem_thu_mau.csv × 3 hộ mẫu: không lỗi, không đường link, mọi con số khớp nguồn; đo tỷ lệ hiểu đúng ý định.
  4. Tự động hóa: lời nhắc đến hạn, nhắc trước kỳ trả nợ (không lộ số tiền), tổng kết cuối ngày; không gửi trùng.
  5. Dữ liệu ổn định khi đổi giờ mô phỏng; phân cụm K-means; quy đổi Âm lịch.
- 7. Kênh Zalo Bot với API Zalo giả lập: chọn hộ theo từng máy, kịch bản demo theo giờ thật, lựa chọn nhắn số thay nút,
+ 7. Kênh Zalo Bot với API Zalo giả lập: liên kết bằng số điện thoại + mã (7b: khóa khi sai, mã theo giờ, mã một lần), kịch bản demo theo giờ thật, lựa chọn nhắn số thay nút,
     tin thoại, tin chủ động, định dạng tin nhắn.
  8. Tác tử AI với mô hình giả lập: tự gọi hàm, nhớ ngữ cảnh, chặn số bịa, xác thực tầng 3, đặt nhắc, dự phòng khi lỗi.
  9. Kết nối Claude với máy chủ Claude giả lập: lưu đệm phần cố định, vòng gọi hàm đúng định dạng, tính chi phí, trần chi tiêu.
@@ -17,6 +17,7 @@ Năm nhóm kiểm tra:
     đối chiếu ảnh bill, danh mục chức năng.
 Thoát với mã 1 nếu có mục hỏng (dùng được trong GitHub Actions)."""
 import argparse
+import re
 import os
 import statistics
 import sys
@@ -341,15 +342,17 @@ def kenh_zalo_gia_lap():
     kenh = KenhZalo(api, ai=None, dong_ho=lambda: gio[0], ghi_tep=False)
     n = lambda chat, text=None, **kw: nhan_vao(kenh, api, chat, text, **kw)  # noqa: E731
     r = n("A", "Xin chào")
-    kiem("bản mẫu dự thi" in r and "1 – Chị Lan" in r and "3 – Cô Hoa" in r, "Máy mới nhắn → giới thiệu bản mẫu + menu chọn hộ", r[:150])
-    r = n("A", "1")
-    kiem("Đúng là tôi" in r and "“Thử”" in r and "Mô phỏng màn hình app" in r,
-         "Nhắn 1 → mô phỏng bước liên kết trong app: “Liên kết với tài khoản Zalo ‘Thử’? Đúng là tôi / Không phải tôi”", r[:200])
+    kiem("bản mẫu dự thi" in r and "Bước 1/2" in r and "số điện thoại" in r and "1 – Chị Lan" not in r,
+         "Máy mới nhắn → giới thiệu bản mẫu + hỏi số điện thoại để liên kết (không còn menu chọn hộ)", r[:150])
+    r = n("A", "0900 000 001")
+    kiem("Bước 2/2" in r and "0900•••001" in r and "mã liên kết" in r and "OTP" not in r,
+         "Nhắn số điện thoại → hỏi mã liên kết 6 số (số che bớt, không gọi là OTP)", r[:200])
     r = n("A", "Sáng giờ bán được nhiêu?")
-    kiem("nhắn **1**" in r, "Chưa bấm “Đúng là tôi” mà hỏi luôn → nhắc hoàn tất liên kết", r[:120])
-    r = n("A", "1")
-    kiem("trợ lý AI" in r and "Sáng giờ bán được nhiêu" in r and "micro trên bàn phím Zalo" in r,
-         "“Đúng là tôi” → lời chào báo đang nói chuyện với AI + mời hỏi thử một câu", r[:150])
+    kiem("mã liên kết 6 số" in r and "Sáng nay" not in r, "Chưa nhập mã mà hỏi luôn → nhắc nhập mã, chưa trả số liệu", r[:120])
+    r = n("A", "482913")
+    kiem("Đã liên kết" in r and "NGUYEN T••• L••" in r and "trợ lý AI" in r and "Sáng giờ bán được nhiêu" in r
+         and "micro trên bàn phím Zalo" in r and kenh.phien["A"]["ho"] == "lan",
+         "Đúng mã phiếu chị Lan → báo đã liên kết (tên chủ TK che bớt) + lời chào AI + mời hỏi thử", r[:200])
     r = n("A", "Sáng giờ bán được nhiêu?")
     kiem("Sáng nay" in r and "đồng" in r, "Chị Lan: “Sáng giờ bán được nhiêu?” → tổng buổi sáng", r[:150])
     kiem("tổng kết tiền vào trong ngày" in r and "1 – Có, nhắn mỗi tối" in r,
@@ -375,9 +378,9 @@ def kenh_zalo_gia_lap():
     r = n("A", voice="https://zalo.example/v.aac")
     kiem("micro trên bàn phím Zalo" in r, "Tin thoại khi chưa có Gemini → hướng dẫn dùng micro nói-thành-chữ của Zalo", r)
     r = n("B", "chào em")
-    n("B", "3")
-    r = n("B", "1")
-    kiem("Hoa" in r and "Tết" in r and "Vì sao?" in r, "Máy thứ hai chọn cô Hoa → lời chào + gợi ý trước Tết kèm lựa chọn", r[-250:])
+    r = n("B", "sdt 0900000003, mã 159 480")
+    kiem("Hoa" in r and "Tết" in r and "Vì sao?" in r and "LE T••• H••" in r,
+         "Máy thứ hai gửi cả số điện thoại lẫn mã trong 1 tin → liên kết cô Hoa + gợi ý trước Tết kèm lựa chọn", r[-250:])
     r = n("B", "Vì sao?")
     kiem("Bán theo mùa" in r, "Cô Hoa nhắn “Vì sao?” → giải thích bằng cụm hộ tương tự", r[:120])
     r = n("B", "Vậy chị vay được bao nhiêu?")
@@ -416,12 +419,17 @@ def kenh_zalo_gia_lap():
     r = n("B", "/khoanla")
     kiem("không cảnh báo" in r, "/khoanla (cô Hoa, sạp vải) → 5 triệu vẫn bình thường, không cảnh báo (mỗi hộ một ngưỡng)", r[:200])
     n("H", "hi")
-    n("H", "2")
-    r = n("H", "2")
-    kiem("hủy liên kết" in r and "1 – Chị Lan" in r and kenh.phien["H"]["ho"] is None, "“Không phải tôi” → hủy liên kết mô phỏng, hiện lại menu", r[:160])
+    n("H", "0900000002")
+    n("H", "736025")
+    r = n("H", "hủy liên kết")
+    kiem("1 – Hủy liên kết" in r and kenh.phien["H"]["ho"] == "tam", "Nhắn “hủy liên kết” → hỏi lại cho chắc (1 hủy / 2 giữ)", r[:160])
+    r = n("H", "1")
+    kiem("đã **hủy liên kết**" in r and kenh.phien["H"]["ho"] is None, "Nhắn 1 → hủy liên kết, máy về chưa liên kết", r[:160])
+    r = n("H", "Hôm nay được bao nhiêu rồi?")
+    kiem("số điện thoại" in r and "đồng" not in r, "Đã hủy liên kết mà hỏi số liệu → phải liên kết lại, không lộ số liệu", r[:160])
     r = n("F", "/moi")
-    kiem(kenh.phien["F"]["ho"] is None and "bản mẫu dự thi" in r and "1 – Chị Lan" in r,
-         "/moi → máy này về như lần đầu quét QR (để tập dượt luồng làm quen)", r[:120])
+    kiem(kenh.phien["F"]["ho"] is None and "bản mẫu dự thi" in r and "Bước 1/2" in r,
+         "/moi → máy này về như lần đầu quét QR (để tập dượt luồng liên kết)", r[:120])
     # ảnh bill: AI (giả lập) chỉ đọc số tiền + giờ; trợ lý tra tài khoản
     class AnhGia:
         ten, model = "Claude", "giả lập"
@@ -456,8 +464,8 @@ def kenh_zalo_gia_lap():
     kiem(kenh2.gio() == dt(2026, 12, 17, 7, 0), "Trước 7 giờ sáng → bot coi như 7 giờ", kenh2.gio())
     gio2[0] = dt(2026, 12, 17, 14, 20)
     nhan_vao(kenh2, api2, "D", "/batdau")
-    nhan_vao(kenh2, api2, "D", "1")
-    nhan_vao(kenh2, api2, "D", "1")
+    nhan_vao(kenh2, api2, "D", "0900000001")
+    nhan_vao(kenh2, api2, "D", "482913")
     gio2[0] = dt(2026, 12, 17, 14, 21)
     r = nhan_vao(kenh2, api2, "D", "5 phút vừa rồi có khoản 150 ngàn nào vào không?")
     kiem("Chưa có" in r and "120.000 đồng lúc 14 giờ 16" in r, "Demo lúc 14 giờ (giờ thật) → “Chưa có… 120.000 đồng lúc 14 giờ 16”", r[:160])
@@ -470,15 +478,86 @@ def kenh_zalo_gia_lap():
     with tempfile.TemporaryDirectory() as td:
         api3 = ApiZaloGia()
         k3 = KenhZalo(api3, ai=None, dong_ho=lambda: dt(2026, 12, 17, 9, 45), thu_muc=td)
-        nhan_vao(k3, api3, "E", "3")
-        nhan_vao(k3, api3, "E", "1")
+        nhan_vao(k3, api3, "E", "0900000003")
+        nhan_vao(k3, api3, "E", "159480")
         r = nhan_vao(k3, api3, "E", "Hôm nay được bao nhiêu rồi?")
         kiem("Hôm nay" in r and "đồng" in r, "Đang có lựa chọn chờ mà hỏi câu thường (“…được bao nhiêu rồi?”) → trả lời câu hỏi", r[:120])
         k4 = KenhZalo(ApiZaloGia(), ai=None, dong_ho=lambda: dt(2026, 12, 17, 9, 50), thu_muc=td)
         with open(os.path.join(td, "nhat_ky.jsonl"), encoding="utf-8") as f:
             dong = [__import__("json").loads(x) for x in f]
         kiem(k4.phien.get("E", {}).get("ho") == "hoa" and dong and dong[-1]["vet"] and dong[-1]["ho"] == "hoa",
-             "Bật lại bot vẫn nhớ máy nào chọn hộ nào; nhật ký minh bạch có đủ các bước xử lý")
+             "Bật lại bot vẫn nhớ máy nào liên kết hộ nào (không phải nhập lại); nhật ký minh bạch có đủ các bước xử lý")
+    lien_ket_gia_lap(nhan_vao)
+
+
+def lien_ket_gia_lap(nhan_vao):
+    """7b. Liên kết Zalo ↔ tài khoản bằng số điện thoại + mã liên kết 6 số (lien_ket.py)."""
+    from datetime import datetime as dt, timedelta as td
+    import lien_ket as lk
+    from kenh_zalo import KenhZalo
+    print("\n7b. LIÊN KẾT BẰNG SỐ ĐIỆN THOẠI + MÃ LIÊN KẾT (thay cho chọn hộ mẫu)")
+    gio = [dt(2026, 12, 17, 9, 45)]
+    giay = [1797500000.0]  # đồng hồ thật (giây) cho mã theo giờ
+    api = ApiZaloGia(chan_tu="OTP")
+    k = KenhZalo(api, ai=None, dong_ho=lambda: gio[0], dong_ho_epoch=lambda: giay[0], ghi_tep=False, khoa_lien_ket="khoa-thu")
+    n = lambda chat, text=None, **kw: nhan_vao(k, api, chat, text, **kw)  # noqa: E731
+    # sai mã: không nói rõ sai số hay sai mã; sai 5 lần → khóa 10 phút, kể cả nhập đúng cũng chưa nhận
+    n("S", "chào"); n("S", "0900000001")
+    r = n("S", "111111")
+    kiem("chưa đúng" in r and "Còn 4 lần" in r and k.phien["S"]["ho"] is None, "Sai mã → báo chưa đúng, còn 4 lần thử", r[:150])
+    r2 = n("S2", "0911222333 111111")
+    kiem("chưa đúng" in r2 and "chưa đúng" in r, "Số điện thoại chưa đăng ký → CÙNG câu trả lời như sai mã (không dò được số nào có thật)", r2[:150])
+    for _ in range(3):
+        n("S", "222222")
+    r = n("S", "333333")
+    kiem("tạm khóa" in r and "09:55" in r, "Sai lần thứ 5 → tạm khóa liên kết 10 phút (đến 09:55)", r[:160])
+    r = n("S", "482913")
+    kiem("tạm khóa" in r and k.phien["S"]["ho"] is None, "Đang bị khóa thì nhập đúng mã cũng chưa nhận", r[:120])
+    gio[0] = dt(2026, 12, 17, 9, 56)
+    r = n("S", "482913")
+    kiem("Đã liên kết" in r and k.phien["S"]["ho"] == "lan", "Hết 10 phút khóa → nhập đúng mã thì liên kết được", r[:120])
+    # chống dò mã bằng nhiều tài khoản Zalo: đếm sai theo cả số điện thoại
+    gio[0] = dt(2026, 12, 17, 10, 0)
+    for i in range(5):
+        r = n(f"X{i}", f"0900000002 {100000 + i}")
+    r = n("X9", "0900000002 736025")
+    kiem("tạm khóa" in r and k.phien["X9"]["ho"] is None,
+         "5 tài khoản Zalo khác nhau cùng dò mã một số điện thoại → khóa theo số điện thoại", r[:150])
+    # mã theo giờ (tab App Ngân hàng Demo): dùng một lần, nhận cả khung 5 phút trước, quá cũ → hết hạn
+    kh = lk.khung(giay[0])
+    ma_nay = lk.ma_theo_gio("khoa-thu", "hoa", kh)
+    r = n("T1", f"0900000003 {ma_nay}")
+    kiem("Đã liên kết" in r and k.phien["T1"]["ho"] == "hoa", "Mã theo giờ (web tính, bot tự tính lại) → liên kết cô Hoa", r[:120])
+    r = n("T2", f"0900000003 {ma_nay}")
+    kiem("đã được dùng" in r and k.phien["T2"]["ho"] is None, "Dùng lại mã theo giờ đã dùng → từ chối (mỗi mã một lần)", r[:150])
+    r = n("T3", f"0900000003 {lk.ma_theo_gio('khoa-thu', 'hoa', kh - 1)}")
+    kiem("Đã liên kết" in r, "Mã của khung 5 phút ngay trước vẫn nhận (khách nhập chậm)", r[:120])
+    r = n("T4", f"0900000003 {lk.ma_theo_gio('khoa-thu', 'hoa', kh - 3)}")
+    kiem("hết hạn" in r and k.phien["T4"]["ho"] is None, "Mã của 15 phút trước → báo hết hạn, mở app lấy mã mới", r[:150])
+    r = n("T5", f"0900000003 {lk.ma_theo_gio('khoa-khac', 'hoa', kh)}")
+    kiem("chưa đúng" in r, "Mã tính bằng khóa bí mật khác → sai (web và bot phải cùng khóa)", r[:120])
+    r = n("T6", f"0900000001 {lk.ma_theo_gio('khoa-thu', 'hoa', kh)}")
+    kiem("chưa đúng" in r, "Mã của hộ cô Hoa nhập cho số của chị Lan → sai", r[:120])
+    # tắt mã phiếu: chỉ nhận mã theo giờ
+    api2 = ApiZaloGia()
+    k2 = KenhZalo(api2, ai=None, dong_ho=lambda: gio[0], dong_ho_epoch=lambda: giay[0], ghi_tep=False, cho_phep_ma_phieu=False)
+    r = nhan_vao(k2, api2, "P", "0900000001 482913")
+    r2 = nhan_vao(k2, api2, "P2", f"0900000001 {lk.ma_theo_gio(None, 'lan', lk.khung(giay[0]))}")
+    kiem("chưa đúng" in r and "Đã liên kết" in r2, "Chạy với --khong-ma-phieu → mã phiếu bị từ chối, mã theo giờ (khóa mặc định) vẫn nhận", r[:100])
+    # khi chưa liên kết: tin thoại, đổi hộ, lệnh người trình diễn
+    r = n("V", voice="https://zalo.example/v.aac")
+    kiem("liên kết tài khoản trước" in r and "Bước 1/2" in r, "Chưa liên kết mà gửi tin thoại → nhắc liên kết, gõ chữ số điện thoại", r[:150])
+    r = n("V", "Chuyển cho anh Ba 2 triệu")
+    kiem("số điện thoại" in r, "Chưa liên kết thì mọi câu (kể cả lệnh chuyển tiền) chỉ được hướng dẫn liên kết", r[:120])
+    r = n("S", "đổi hộ")
+    kiem("một** tài khoản ngân hàng" in r and k.phien["S"]["ho"] == "lan", "Khách nhắn “đổi hộ” → giải thích mỗi Zalo một tài khoản, muốn đổi thì hủy liên kết", r[:150])
+    r = n("S", "/ho")
+    kiem("/ho tam" in r, "“/ho” → danh sách lệnh đổi nhanh cho người trình diễn", r[:120])
+    r = n("S", "/ho tam")
+    kiem(k.phien["S"]["ho"] == "tam" and "Tâm" in r, "“/ho tam” → người trình diễn đổi thẳng sang anh Tâm, không cần mã", r[:120])
+    r = n("S", "hủy liên kết")
+    r = n("S", "2")
+    kiem("vẫn giữ liên kết" in r and k.phien["S"]["ho"] == "tam", "Hỏi hủy liên kết mà nhắn 2 → giữ nguyên", r[:100])
 
 
 # ------------------------------------------------------------------ 8. tác tử AI (mô hình giả lập)
@@ -673,6 +752,17 @@ def giao_dien():
     kiem(not at.exception, "Chuyển sang giao diện gốc không lỗi", at.exception and at.exception[0].message)
     for ten_tab in ("Phân cụm", "Đo kiểm"):
         kiem(not at.exception, f"Tab {ten_tab} hiển thị không lỗi")
+    # tab “App Ngân hàng Demo”: bấm lấy mã → hiện đúng mã theo giờ mà bot Zalo sẽ tính ra
+    import time as _t
+    import lien_ket as lk
+    nut_ma = [b for b in at.button if b.key == "nh_lay_ma"]
+    if kiem(bool(nut_ma), "Tab App Ngân hàng Demo có nút “Bật Trợ lý trên Zalo – lấy mã liên kết”"):
+        nut_ma[0].click().run()
+        html = " ".join(m.value for m in at.markdown)
+        so = re.search(r"class='nh-ma'>(\d{3}) (\d{3})<", html)
+        dung = so and so.group(1) + so.group(2) in {lk.ma_theo_gio(None, "lan", lk.khung(_t.time()) - i) for i in (0, 1)}
+        kiem(not at.exception and dung, "Bấm lấy mã → hiện mã 6 số + đếm ngược, đúng mã bot Zalo tự tính (cùng khóa, cùng giờ)",
+             so and so.group(0))
 
 
 def main():
