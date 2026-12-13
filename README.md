@@ -1,1 +1,140 @@
-# zalo-ai
+# Trợ lý Tiểu thương – Ngân hàng ngay trong khung chat Zalo
+
+Bản mẫu **Cấp 3 – MVP chạy được** của đội **Xì Mi**, cuộc thi AIC 2026 (Nhóm 2 – Trải nghiệm khách hàng và dịch vụ ngân hàng số).
+
+Trợ lý AI giúp chủ hộ kinh doanh ít kỹ năng số hỏi ngân hàng bằng tin nhắn chữ hoặc tin thoại tiếng Việt:
+tra tiền vào theo số tiền và khung giờ, tổng kết tiền vào, xem khoản vay và biểu phí, đặt lời nhắc (hiểu cả ngày Âm lịch),
+gợi ý đúng lúc nhờ học máy phân cụm hộ theo nhịp dòng tiền.
+
+> “Ngân hàng Demo” là tên giả định. Giao diện không dùng logo Zalo hay logo ngân hàng thật.
+> **Dữ liệu 100% giả lập bằng code**; hợp đồng mẫu và biểu phí là văn bản giả lập. Không dùng dữ liệu thật của khách hàng.
+
+## Ba nguyên tắc
+1. AI chỉ đọc dữ liệu. Hệ thống **không có hàm chuyển tiền** để gọi nhầm.
+2. Mọi lệnh chuyển tiền vẫn xác thực trong app ngân hàng.
+3. Con số lấy từ truy vấn (hàm nghiệp vụ), không do AI tự viết.
+
+## Đường đi của một tin nhắn (5 bước)
+| Bước | Việc | File |
+|---|---|---|
+| 1 | Giọng nói → chữ (Gemini) | `ai_gemini.py` |
+| 2 | Bộ lọc đầu vào: quy tắc từ khóa + TF-IDF/hồi quy logistic, chặn lệnh chuyển tiền, câu hỏi mật khẩu/OTP | `an_toan.py`, `cau_mau_bo_loc.csv` |
+| 3 | Che tên người, số tài khoản bằng mã tạm → mô hình ngôn ngữ hiểu ý định, xuất tham số có cấu trúc | `an_toan.py`, `ai_gemini.py` |
+| 4 | Gọi hàm chỉ đọc: tra tiền vào, tổng kết, khoản vay, điều khoản (RAG), quy đổi Âm–Dương lịch | `nghiep_vu.py`, `tri_thuc.py`, `am_lich.py` |
+| 5 | Ghép câu trả lời theo mẫu cố định, kiểm tra tự động: không đường link, số liệu khớp nguồn | `tro_ly.py`, `an_toan.py` |
+
+**Tác tử AI (`tac_tu.py`)** – khi có khóa Claude (`ANTHROPIC_API_KEY`, mô hình Claude Haiku 5.5, `ai_claude.py`) hoặc Gemini:
+mô hình tự chọn và gọi 13 hàm chỉ đọc (tra tiền vào, tổng kết, thống kê
+theo ngày/thứ/giờ/tháng, khoản vay, điều khoản, quy đổi ngày, ghi tạm lời nhắc, máy tính…), nhớ ngữ cảnh vài lượt hội thoại
+và tự diễn đạt câu trả lời – hỏi được cả câu ngoài kịch bản (“tuần này ngày nào bán nhiều nhất?”). Bước 5 vẫn dò **mọi con số**:
+số nào không có trong kết quả hàm thì bỏ câu của AI, dùng câu mẫu. Mô hình lỗi/hết lượt/chậm quá 10 giây → bộ dự phòng (quy tắc);
+2 lần lỗi liền thì tạm dùng bộ dự phòng 60 giây. Đặt biến môi trường `TAT_TAC_TU=1` để quay về cách cũ (AI chỉ hiểu ý định).
+Tiết kiệm với Claude: lưu đệm 13 khai báo hàm + lời dặn chung (đọc đệm tính 0,1× giá), effort thấp, trần chi tiêu
+`CLAUDE_TRAN_USD_NGAY` (mặc định 0,5 USD/ngày; vượt trần dùng bộ dự phòng); chi phí ghi ở `.chi_phi_ai.json`.
+**Không đặt `ANTHROPIC_API_KEY` thành biến môi trường Windows** (Claude Code cũng đọc biến này và tính tiền vào cùng tín dụng) –
+chỉ để khóa trong `.streamlit/secrets.toml`.
+
+Các file khác: `du_lieu.py` (sinh dữ liệu giả lập 300 hộ), `phan_cum.py` (K-means và gợi ý đúng lúc),
+`y_dinh_du_phong.py` (bộ hiểu ý định dự phòng khi mất mạng), `app.py` (giao diện Streamlit),
+`giao_dien_dien_thoai.py` (khung điện thoại), `bo_cau_kiem_thu_mau.csv` (bộ 108 câu kiểm thử, đủ 16 ý định),
+`kiem_thu_tu_dong.py` (bộ kiểm thử tự động), `chay_local.bat` (chạy trên laptop Windows),
+`kenh_zalo.py` + `chay_zalo_bot.bat` (chạy trợ lý thật trên Zalo qua Zalo Bot Platform),
+`.streamlit/config.toml` (giao diện sáng cố định, tắt gửi thống kê sử dụng).
+
+## Hướng dẫn dùng thử
+1. Mở đường dẫn web app, chọn hộ mẫu ở thanh bên trái: chị Lan (quán bún), anh Tâm (tạp hóa), cô Hoa (sạp vải, mới mở 4 tháng).
+2. Bấm câu hỏi gợi ý, nhắn chữ hoặc bấm micro để ghi âm.
+3. Bật **Chế độ minh bạch** để xem từng bước xử lý: ý định, tham số, hàm được gọi, kết quả, kiểm tra tự động.
+4. Tab **Phân cụm hộ**: biểu đồ K-means 300 hộ. Tab **Đo kiểm**: đo độ chính xác hiểu ý định (có bảng theo từng ý định),
+   thời gian trả lời và tỷ lệ câu trả lời có số liệu khớp nguồn.
+5. Thanh bên → **🤖 Tự động hóa (mô phỏng)**: bật “Tổng kết cuối ngày” rồi bấm **▶️ Chạy lịch gửi tin chủ động**
+   để xem tin trợ lý tự gửi: nhắc việc đến hạn, nhắc trước kỳ trả nợ 3 ngày (không ghi số tiền, số hợp đồng),
+   tổng kết cuối ngày (sau 18 giờ). Mỗi tin chỉ gửi một lần.
+
+## Chạy trên Zalo (Zalo Bot Platform) – kênh demo
+Bản mẫu chạy thật trong Zalo bằng **Zalo Bot Platform** (miễn phí, tài khoản cá nhân tạo được). Khi triển khai cho ngân hàng,
+kênh là **Zalo OA đã xác thực (gói Tăng trưởng) + tin mẫu ZBS** như đề án; lõi trợ lý giữ nguyên, chỉ thay lớp kênh.
+1. **Tạo bot:** trong Zalo, tìm tài khoản **Zalo Bot Manager** → **Tạo bot**. Tên bot bắt buộc bắt đầu bằng “Bot”, ví dụ
+   “Bot Trợ lý Tiểu thương Demo” (không dùng tên ngân hàng thật). Token của bot được gửi qua tin nhắn Zalo.
+2. Thêm vào `.streamlit/secrets.toml` (file này không lên GitHub):
+   ```toml
+   ZALO_BOT_TOKEN = "token-của-bot"
+   GEMINI_API_KEY = "khóa-gemini"   # không có thì bot dùng bộ dự phòng (quy tắc)
+   ```
+3. Bấm đúp `chay_zalo_bot.bat`: bot chạy trong cửa sổ này, đồng thời mở Streamlit ở tab **📱 Zalo – phía sau màn hình**
+   (từng bước xử lý của mỗi tin Zalo, tự cập nhật, để chiếu cho BGK). `chay_zalo_bot.bat chi-bot` chỉ chạy bot;
+   `chay_zalo_bot.bat du-phong` không gọi Gemini.
+4. Trên điện thoại: mở bot (mã QR của bot trong Zalo Bot Manager), nhắn bất kỳ → chọn hộ mẫu bằng số.
+
+**Cách dùng trong Zalo**
+- Mỗi tài khoản Zalo (mỗi điện thoại) là một cuộc trò chuyện riêng: 3 máy, 3 tài khoản Zalo khác nhau → mỗi máy chọn một hộ
+  (chị Lan / anh Tâm / cô Hoa), không lẫn nhau. Bot nhớ máy nào chọn hộ nào kể cả khi bật lại.
+- Zalo Bot không có nút bấm: trợ lý đưa lựa chọn dạng **“Nhắn số để chọn: 1 – ✅ Xác nhận…”**; nhắn số hoặc nhắn chữ
+  (“xác nhận”, “đã xác thực”, “vì sao”, “có”) đều được.
+- Lệnh: `/batdau` (làm lại từ đầu, đặt lại mốc demo), `/ho` hoặc `/ho hoa` (đổi hộ), `/goiy` (câu hỏi mẫu),
+  `/lich` (chạy ngay lịch gửi tin chủ động), “bật tổng kết cuối ngày”.
+- **Giọng nói:** ưu tiên bấm **micro trên bàn phím Zalo** để nói, Zalo tự chuyển thành chữ (nhanh, không phụ thuộc Gemini).
+  Tin thoại thì bot tải về và nhờ Gemini chép lời; không có Gemini thì bot hướng dẫn dùng micro của bàn phím.
+- **Giờ:** bot dùng giờ thật (sớm nhất 7 giờ sáng). Kịch bản chị Lan dàn dựng quanh lúc bật bot hoặc lúc nhắn `/batdau`:
+  hỏi “5 phút vừa rồi có khoản 150 ngàn…” trong vòng 1 giờ sau đó → “Chưa có… khoản gần nhất 120.000 đồng lúc [4 phút trước mốc]”.
+  **Nhắn `/batdau` ngay trước khi lên trình bày.** Tập dượt cho ngày thi: `python kenh_zalo.py --ngay 17/12/2026`.
+- **Chỉ chạy MỘT bản bot cho mỗi token** (hai máy cùng chạy sẽ giành tin nhắn của nhau).
+
+**Cho BGK dùng thử trên Zalo:** đưa mã QR của bot vào slide/đề án và để một máy luôn bật chạy `chay_zalo_bot.bat chi-bot`
+trong thời gian chấm (tắt bot trên máy này trước khi bật bot trên laptop demo). Mỗi giám khảo là một cuộc trò chuyện riêng;
+dữ liệu giả lập; bot không lưu tên tài khoản Zalo, nhật ký chỉ nằm trên máy chạy bot (`du_lieu_zalo/`, không lên GitHub).
+Mỗi tin bot gửi tính vào hạn mức tin hằng tháng của bot (tài liệu Zalo không ghi con số; lỗi 429 là hết hạn mức).
+
+**Quay lại Streamlit (rollback):** kênh Zalo chỉ thêm file mới, Streamlit vẫn chạy như cũ bằng `chay_local.bat`.
+Bản mã trước khi thêm kênh Zalo được lưu ở `..\ROLLBACK_streamlit_on_dinh_2026-12-13.zip`.
+
+## Chạy trên laptop demo (khuyến nghị cho buổi thuyết trình)
+1. Cài Python 3.12 (python.org hoặc `winget install Python.Python.3.12`).
+2. Bấm đúp `chay_local.bat`. Lần đầu cần mạng để cài thư viện; môi trường Python đặt ở
+   `%USERPROFILE%\.tro_ly_tieu_thuong_venv` (ngoài thư mục dự án). Những lần sau chạy được khi không có mạng.
+3. Muốn dùng Gemini khi chạy trên máy: tạo file `.streamlit/secrets.toml` chứa dòng `GEMINI_API_KEY = "..."`
+   (file này đã nằm trong `.gitignore`, không đưa lên GitHub). Không có khóa thì app chạy bằng bộ dự phòng.
+4. Trước giờ thuyết trình: chạy `chay_local.bat test` để chạy toàn bộ kiểm thử, phải thấy dòng **TẤT CẢ ĐẠT**.
+
+## Kiểm thử tự động
+```
+python kiem_thu_tu_dong.py        # kịch bản demo, bộ lọc an toàn, 108 câu × 3 hộ, tự động hóa, dữ liệu
+python kiem_thu_tu_dong.py --ui   # thêm kiểm thử giao diện (mở app ẩn, bấm câu gợi ý, đổi giao diện)
+```
+Bộ kiểm thử chạy hoàn toàn bằng bộ dự phòng (không gọi Gemini), nên chạy được khi mất mạng và cho kết quả lặp lại được.
+Mục 3 in thời gian xử lý trung vị; dòng cuối là câu tóm tắt tỷ lệ hiểu đúng ý định để ghi vào đề án.
+Lưu ý: các quy tắc dự phòng được tinh chỉnh cùng lúc với bộ câu này, nên tỷ lệ trên bộ câu này là lạc quan;
+hãy thêm câu mới do người ngoài đội viết để đo khách quan, và đo riêng Gemini ở tab **Đo kiểm** khi có khóa API.
+
+## Triển khai trên Streamlit Community Cloud (miễn phí)
+1. Đưa toàn bộ file trong thư mục này lên repo GitHub.
+2. Vào share.streamlit.io → **Create app** → chọn repo `tro-ly-tieu-thuong`, nhánh `main`, file `app.py`.
+3. Mở **Advanced settings**: chọn Python 3.12; ô **Secrets** dán:
+   ```toml
+   GEMINI_API_KEY = "dán-khóa-của-đội-vào-đây"
+   ```
+4. Bấm **Deploy**. Không có khóa thì app vẫn chạy bằng bộ dự phòng (quy tắc).
+5. Không đưa thư mục `.venv`, `venv`, `__pycache__` lên repo (đã có trong `.gitignore`).
+6. App miễn phí sẽ “ngủ” khi lâu không có người mở: **mở đường dẫn trước giờ demo khoảng 15 phút** để đánh thức,
+   và luôn mở sẵn bản chạy trên laptop (`chay_local.bat`) làm phương án dự phòng.
+
+**Không bao giờ ghi khóa API vào file trong repo.** Khóa chỉ nằm trong mục Secrets của Streamlit.
+
+## Chế độ dự phòng (khi mất mạng hoặc hết lượt gọi)
+- Bật **📴 Chế độ dự phòng** ở thanh bên: ý định được hiểu bằng quy tắc; câu trả lời vẫn tính từ hàm nghiệp vụ như bình thường.
+- Tin thoại: app dùng bản chép đã lưu. Ở tab Đo kiểm → mục B, chép lời các file ghi âm demo rồi tải `ban_ghi_demo.json`,
+  đưa file này lên repo để các file đó vẫn chạy khi không gọi được AI.
+- Gemini bị giới hạn lượt gọi thì app thử mô hình khác, không được thì tự chuyển sang bộ dự phòng.
+- **Gói miễn phí của Gemini chỉ có 20 lượt gọi/ngày cho mỗi mô hình** (theo thông báo lỗi 429 của Google, 13/12/2026);
+  mỗi câu hỏi qua tác tử AI tốn 2–3 lượt. Để tập dượt, demo và cho BGK dùng thử: bật thanh toán (Tier 1, nạp tối thiểu 5 USD)
+  trong Google AI Studio. Gói trả phí cũng không dùng nội dung để cải thiện sản phẩm của Google (gói miễn phí thì có).
+  Mỗi lần gọi Gemini chờ tối đa 15 giây; mạng treo thì app cũng tự chuyển sang bộ dự phòng, không đứng màn hình.
+- Nếu một bước xử lý gặp lỗi bất ngờ, trợ lý trả lời xin lỗi và gợi ý gặp nhân viên thay vì báo lỗi kỹ thuật.
+
+## Công cụ AI trong sản phẩm (cho Phụ lục khai báo)
+| Công cụ | Chức năng | Dữ liệu đưa vào | Giới hạn đã biết |
+|---|---|---|---|
+| Claude API (Anthropic), `claude-haiku-5-5` – mô hình chính khi có `ANTHROPIC_API_KEY` | Tác tử gọi hàm chỉ đọc và diễn đạt câu trả lời | Câu hỏi đã che tên, số tài khoản; kết quả hàm trên dữ liệu giả lập; điều khoản giả lập | Mọi con số được kiểm, sai thì dùng câu mẫu; trần chi tiêu mỗi ngày; không nhận giọng nói. Đo 13/12/2026: ~14 đồng/câu, trung vị 2,8 giây |
+| Gemini API (Google): `gemini-3.6-flash`, dự phòng `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-3.7-flash` | Chuyển tin thoại thành chữ; thay Claude làm tác tử nếu không có khóa Claude | Giọng nói của thành viên đội; câu hỏi đã che tên, số tài khoản | Có thể nghe sai khi ồn; gói miễn phí 20 lượt/ngày/mô hình, độ trễ thất thường |
+| K-means (scikit-learn), đội tự huấn luyện | Phân cụm hộ theo nhịp dòng tiền | Dữ liệu giả lập 300 hộ | Kiểu hộ sinh có chủ đích; chưa kiểm chứng trên dữ liệu thật |
+| TF-IDF + hồi quy logistic (scikit-learn), đội tự huấn luyện | Lọc đầu vào: lệnh chuyển tiền, câu ngoài phạm vi | Câu mẫu do đội soạn | Câu lạ có thể lọt; luôn kèm quy tắc từ khóa |

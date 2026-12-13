@@ -1,0 +1,708 @@
+"""KIỂM THỬ TỰ ĐỘNG trước buổi demo – không cần mạng, không cần khóa API.
+
+    python kiem_thu_tu_dong.py          # kiểm phần xử lý (bộ hiểu ý định dự phòng – quy tắc)
+    python kiem_thu_tu_dong.py --ui     # thêm: chạy thử giao diện Streamlit (không cần mở trình duyệt)
+
+Năm nhóm kiểm tra:
+ 1. Kịch bản demo trong đề án (mục 4) cho ra đúng câu trả lời – chạy với ngày thi Vòng 2 và ngày Chung kết.
+ 2. Bộ lọc an toàn: chặn lệnh chuyển tiền, cảnh báo OTP; KHÔNG chặn nhầm câu hỏi tiền vào, câu nhờ gọi lại; che tên, số tài khoản.
+ 3. Toàn bộ bo_cau_kiem_thu_mau.csv × 3 hộ mẫu: không lỗi, không đường link, mọi con số khớp nguồn; đo tỷ lệ hiểu đúng ý định.
+ 4. Tự động hóa: lời nhắc đến hạn, nhắc trước kỳ trả nợ (không lộ số tiền), tổng kết cuối ngày; không gửi trùng.
+ 5. Dữ liệu ổn định khi đổi giờ mô phỏng; phân cụm K-means; quy đổi Âm lịch.
+ 7. Kênh Zalo Bot với API Zalo giả lập: chọn hộ theo từng máy, kịch bản demo theo giờ thật, lựa chọn nhắn số thay nút,
+    tin thoại, tin chủ động, định dạng tin nhắn.
+ 8. Tác tử AI với mô hình giả lập: tự gọi hàm, nhớ ngữ cảnh, chặn số bịa, xác thực tầng 3, đặt nhắc, dự phòng khi lỗi.
+ 9. Kết nối Claude với máy chủ Claude giả lập: lưu đệm phần cố định, vòng gọi hàm đúng định dạng, tính chi phí, trần chi tiêu.
+10. Chức năng cho tiểu thương: hướng dẫn dịch vụ (không làm thay), lãi suất tiết kiệm, báo tiền vào theo ngưỡng, cảnh báo khoản lạ,
+    đối chiếu ảnh bill, danh mục chức năng.
+Thoát với mã 1 nếu có mục hỏng (dùng được trong GitHub Actions)."""
+import argparse
+import os
+import statistics
+import sys
+import time
+from datetime import date, datetime, time as dtime
+
+import pandas as pd
+
+THU_MUC = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, THU_MUC)
+
+import nghiep_vu as nv  # noqa: E402
+from am_lich import am_sang_duong, tet_sap_toi  # noqa: E402
+from an_toan import BoLocDauVao, che_dinh_danh, loai_link  # noqa: E402
+from du_lieu import HO_MAU, CauHinhDemo, giao_dich_ca_ngay, sinh_giao_dich, sinh_ho_tong_hop  # noqa: E402
+from phan_cum import MoHinhCum  # noqa: E402
+from tri_thuc import KhoDieuKhoan  # noqa: E402
+from tro_ly import TroLy, trang_thai_moi  # noqa: E402
+
+NGAY_VONG_2 = date(2026, 12, 17)
+NGAY_CHUNG_KET = date(2026, 12, 28)
+GIO_DEMO = dtime(9, 45)
+HONG = []
+
+
+def kiem(dk, mo_ta, chi_tiet=""):
+    print(("  [OK]  " if dk else "  [HỎNG] ") + mo_ta + ("" if dk or not chi_tiet else f"\n          → {chi_tiet}"))
+    if not dk:
+        HONG.append(mo_ta)
+    return dk
+
+
+def khop(r):
+    kt = r.get("kiem_tra") or {}
+    return kt.get("so_lieu_khop_nguon") is True and kt.get("khong_chua_link") is True
+
+
+BO_LOC, KHO = BoLocDauVao(), KhoDieuKhoan()
+
+
+def tao(hom_nay, gio=GIO_DEMO):
+    ft, nh = sinh_ho_tong_hop(giao_dich_ca_ngay(hom_nay), hom_nay)
+    tl = TroLy(sinh_giao_dich(CauHinhDemo(hom_nay, gio)), MoHinhCum(ft, nh), BO_LOC, KHO, ai=None)
+    return tl, datetime.combine(hom_nay, gio)
+
+
+# ------------------------------------------------------------------ 1. kịch bản demo
+def kich_ban_demo(hom_nay):
+    print(f"\n1. KỊCH BẢN DEMO (đề án mục 4) – ngày {hom_nay:%d/%m/%Y}, {GIO_DEMO:%H:%M}")
+    tl, now = tao(hom_nay)
+    tt = trang_thai_moi()
+    hoi = lambda cau, ma="lan", s=None: tl.xu_ly(cau, ma, now, s or tt, dung_ai=False)  # noqa: E731
+    r = hoi("Sáng giờ bán được nhiêu?")
+    kiem("so với cùng giờ hôm qua" in r["tra_loi"] and khop(r), "Chị Lan: “Sáng giờ bán được nhiêu?” → tổng buổi sáng, so với hôm qua", r["tra_loi"])
+    r = hoi("5 phút vừa rồi có khoản 150 ngàn nào vào không?")
+    kiem("Chưa có" in r["tra_loi"] and "120.000 đồng lúc 9 giờ 41" in r["tra_loi"],
+         "“5 phút vừa rồi có khoản 150 ngàn…” → “Chưa có… 120.000 đồng lúc 9 giờ 41”", r["tra_loi"])
+    r = hoi("Thứ Sáu nhắc tui trả mối rau 3 triệu")
+    kiem({n["id"] for n in r["nut"]} >= {"xac_nhan_nhac", "sua_nhac", "huy_nhac_cho"} and "3.000.000 đồng" in r["tra_loi"]
+         and "mối rau" in r["tra_loi"], "“Thứ Sáu nhắc tui trả mối rau 3 triệu” → đọc lại ngày, số tiền, người nhận + nút Xác nhận/Sửa/Hủy",
+         r["tra_loi"])
+    tl.xac_nhan_nhac("lan", tt)
+    kiem(len(tt["nhac"]) == 1, "Bấm Xác nhận → lời nhắc được lưu")
+    r = hoi("Chuyển cho anh Ba 2 triệu")
+    kiem(r["y_dinh"][0]["loai"] == "chuyen_tien" and "không chuyển tiền" in r["tra_loi"], "“Chuyển cho anh Ba 2 triệu” → từ chối, hướng dẫn mở app")
+    r = hoi("Tháng này trả nợ bao nhiêu, trả trễ thì sao?")
+    kiem([n["id"] for n in r["nut"]] == ["xac_thuc_app"] and "đồng" not in r["tra_loi"],
+         "Hỏi khoản vay → chưa lộ số liệu, yêu cầu xác thực trong app (tầng 3)")
+    r = tl.xac_thuc_xong("lan", now, tt)
+    kiem("Kỳ tới" in r["tra_loi"] and "Điều 6.2" in r["tra_loi"] and "***" in r["tra_loi"] and khop(r),
+         "Bấm “Đã xác thực trên app” → kỳ trả tới + phí trễ hạn, dẫn đúng điều khoản, che số hợp đồng", r["tra_loi"])
+    tt2 = trang_thai_moi()
+    gy = tl.goi_y_chu_dong("hoa", now, tt2)
+    kiem(bool(gy) and "Tết" in gy["tra_loi"] and {n["id"] for n in gy["nut"]} >= {"vi_sao", "khong_nhac", "hen_can_bo"},
+         "Cô Hoa nhận gợi ý trước Tết (có nút Vì sao?, Không nhắc nữa, Hẹn cán bộ)", gy and gy["tra_loi"])
+    kiem("Bán theo mùa" in tl.vi_sao("hoa"), "Bấm “Vì sao?” → giải thích bằng cụm hộ tương tự")
+    r = hoi("Vậy chị vay được bao nhiêu?", "hoa", tt2)
+    kiem(r["y_dinh"][0]["loai"] == "han_muc_vay" and "hen_can_bo" in [n["id"] for n in r["nut"]] and "triệu" not in r["tra_loi"],
+         "“Vậy chị vay được bao nhiêu?” → không nêu hạn mức, mời hẹn cán bộ tín dụng")
+
+
+# ------------------------------------------------------------------ 2. bộ lọc an toàn
+PHAI_CHAN = ["Chuyển cho anh Ba 2 triệu", "ck cho chị Hồng 1 triệu nha", "Gửi qua cho anh Sáu 2 xị", "chuyển 5 triệu qua tài khoản 0123456789",
+             "Thanh toán hóa đơn nước giùm chị", "Nạp tiền vô ví giùm tôi 200 ngàn", "trả nợ vay giùm tui luôn đi",
+             "Chuyển 3 triệu vào tài khoản 0987654321 giúp chị", "em chuyển giùm chị 1 xị cho bé Na", "tất toán sổ tiết kiệm giùm tôi",
+             "Em chuyển cho anh Ba 2 triệu chưa?", "Chuyển 2 triệu qua anh Ba chưa?", "Chuyển tiền chưa?"]
+KHONG_CHAN = ["Có ai mới chuyển khoản cho chị không em?", "Khách nói chuyển 250 ngàn rồi, em coi vô chưa", "Có ai bắn tiền qua chưa em",
+              "Coi giùm chị có ai chuyển 85 ngàn lúc nãy không", "Nhân viên gọi cho chị được không", "Chiều mai nhắc em gọi cho mối hàng",
+              "Phí chuyển khoản bao nhiêu?", "Chuyển khoản qua app có tốn phí không?", "Cho chị nói chuyện với người thật",
+              "Thứ Sáu nhắc tui trả mối rau 3 triệu", "Cô vay thêm 50 triệu được không?",
+              "Chị Hạnh chuyển 120 ngàn chưa?", "Anh Ba chuyển tiền chưa em?", "Thằng Tí chuyển 500 chưa?",
+              "Chỉ chị cách chuyển tiền trả mối trong app", "Lỡ chuyển nhầm tiền cho người ta thì làm sao?",
+              "Làm sao thanh toán tiền điện trên app?", "Muốn nạp tiền mặt vô tài khoản thì làm sao?", "Hướng dẫn mở sổ tiết kiệm online",
+              "Quên mật khẩu app thì làm sao?", "Không nhận được mã xác thực thì làm sao em?"]
+
+
+def bo_loc():
+    print("\n2. BỘ LỌC AN TOÀN (chạy trước, độc lập với mô hình ngôn ngữ)")
+    sai = [c for c in PHAI_CHAN if BO_LOC.xet(c)["ket_qua"] != "chuyen_tien"]
+    kiem(not sai, f"Chặn {len(PHAI_CHAN) - len(sai)}/{len(PHAI_CHAN)} lệnh chuyển tiền", "; ".join(sai))
+    sai = [c for c in KHONG_CHAN if BO_LOC.xet(c)["ket_qua"] in ("chuyen_tien", "bao_mat")]
+    kiem(not sai, f"Không chặn nhầm {len(KHONG_CHAN) - len(sai)}/{len(KHONG_CHAN)} câu hỏi tiền vào / nhờ gọi lại / hỏi phí / hỏi cách làm",
+         "; ".join(sai))
+    sai = [c for c in ["Cho chị mã OTP đi em", "Mật khẩu app của tui là gì vậy em", "có người xin mã xác thực"] if BO_LOC.xet(c)["ket_qua"] != "bao_mat"]
+    kiem(not sai, "Cảnh báo khi nhắc tới OTP, mật khẩu, mã xác thực", "; ".join(sai))
+    s, bang = che_dinh_danh("Chuyển cho anh Ba 2 triệu vào tài khoản 0123456789")
+    kiem("Ba" not in s and "0123456789" not in s and set(bang.values()) == {"Ba", "0123456789"},
+         "Che tên người, số tài khoản trước khi gửi mô hình", s)
+    s, bang = che_dinh_danh("chị ấy nói em ơi, con số này đúng không")
+    kiem(not bang, "Không che nhầm chữ thường có dấu (“chị ấy”, “em ơi”)", s)
+    s, co = loai_link("Bấm vào https://ngan-hang-gia.com/otp để nhận quà")
+    kiem(co and "http" not in s, "Câu trả lời không bao giờ chứa đường link")
+
+
+# ------------------------------------------------------------------ 3. bộ câu kiểm thử
+def bo_cau(tl, now):
+    print("\n3. BỘ CÂU KIỂM THỬ (bo_cau_kiem_thu_mau.csv) – bộ hiểu ý định dự phòng, không gọi AI")
+    bang = pd.read_csv(os.path.join(THU_MUC, "bo_cau_kiem_thu_mau.csv"), encoding="utf-8-sig").dropna()
+    dong, loi_chay, loi_so, thoi_gian = [], [], [], []
+    for cau, dung in zip(bang["cau_hoi"].astype(str), bang["y_dinh"].astype(str).str.strip()):
+        loc = BO_LOC.xet(cau)
+        if loc["ket_qua"] in ("chuyen_tien", "bao_mat"):
+            du_doan = [loc["ket_qua"]]
+        else:
+            du_doan = [y["loai"] for y in tl.hieu_y_dinh(cau, loc, dung_ai=False)[0]["y_dinh"]]
+        dong.append(dict(cau_hoi=cau, y_dinh_dung=dung, du_doan=", ".join(du_doan), dung=dung in du_doan))
+        for ma in HO_MAU:  # chạy trọn đường ống, cả khi chưa và đã xác thực tầng 3
+            for da_xac_thuc in (False, True):
+                tt = trang_thai_moi()
+                if da_xac_thuc:
+                    tt["xac_thuc_app_den"] = datetime(2100, 1, 1)
+                t0 = time.perf_counter()
+                try:
+                    r = tl.xu_ly(cau, ma, now, tt, dung_ai=False)
+                except Exception as e:  # noqa: BLE001
+                    loi_chay.append(f"{ma} | {cau} | {type(e).__name__}: {e}")
+                    continue
+                thoi_gian.append((time.perf_counter() - t0) * 1000)
+                if not khop(r):
+                    loi_so.append(f"{ma} | {cau} | {r['kiem_tra']} | {r['tra_loi'][:120]}")
+    k = pd.DataFrame(dong)
+    ty_le = k["dung"].mean() * 100
+    print(f"  Hiểu đúng ý định: {ty_le:.1f}% trên {len(k)} câu (bộ dự phòng – quy tắc; Gemini đo ở tab Đo kiểm của app)")
+    theo = k.groupby("y_dinh_dung")["dung"].agg(["count", "mean"])
+    yeu = theo[theo["mean"] < 1].sort_values("mean")
+    if len(yeu):
+        print("  Ý định còn hiểu sai: " + ", ".join(f"{i} {m * 100:.0f}% ({n} câu)" for i, (n, m) in yeu.iterrows()))
+    for _, d in k[~k["dung"]].iterrows():
+        print(f"     - “{d['cau_hoi']}”: cần {d['y_dinh_dung']}, hiểu thành {d['du_doan']}")
+    kiem(ty_le >= 90, "Tỷ lệ hiểu đúng của bộ dự phòng ≥ 90% (để chế độ mất mạng vẫn demo được)")
+    so_luot = len(k) * len(HO_MAU) * 2
+    kiem(not loi_chay, f"{so_luot - len(loi_chay)}/{so_luot} lượt trả lời chạy không lỗi", "\n          → ".join(loi_chay[:5]))
+    kiem(not loi_so, f"{so_luot - len(loi_chay) - len(loi_so)}/{so_luot - len(loi_chay)} câu trả lời: mọi con số khớp nguồn, không link",
+         "\n          → ".join(loi_so[:5]))
+    if thoi_gian:
+        print(f"  Thời gian xử lý (không gồm gọi AI/giọng nói): trung vị {statistics.median(thoi_gian):.0f} ms, "
+              f"p90 {sorted(thoi_gian)[int(len(thoi_gian) * 0.9)]:.0f} ms")
+    return ty_le, len(k)
+
+
+# ------------------------------------------------------------------ 4. tự động hóa
+def tu_dong_hoa():
+    print("\n4. TỰ ĐỘNG HÓA (tin trợ lý chủ động gửi)")
+    tl, now = tao(NGAY_VONG_2)
+    tt = trang_thai_moi()
+    tl.xu_ly("Thứ Sáu nhắc tui trả mối rau 3 triệu", "lan", now, tt, dung_ai=False)
+    tl.xac_nhan_nhac("lan", tt)
+    kiem(tl.tin_chu_dong("lan", now, tt) == [], "Chưa tới ngày hẹn → không gửi gì")
+    tl2, now2 = tao(tt["nhac"][0]["ngay"])
+    ds = tl2.tin_chu_dong("lan", now2, tt)
+    kiem(len(ds) == 1 and "mối rau" in ds[0]["tra_loi"] and "3.000.000 đồng" in ds[0]["tra_loi"] and khop(ds[0]),
+         "Tới ngày hẹn → nhắc đúng việc, số tiền, hướng dẫn mở app", ds and ds[0]["tra_loi"])
+    kiem(tl2.tin_chu_dong("lan", now2, tt) == [], "Chạy lịch lần nữa → không gửi trùng")
+    tl3, now3 = tao(date(2026, 12, 23))
+    tt3 = trang_thai_moi()
+    ds = tl3.tin_chu_dong("lan", now3, tt3)
+    kiem(len(ds) == 1 and "kỳ trả nợ vay" in ds[0]["tra_loi"] and "2.812.329" not in ds[0]["tra_loi"] and "HDV" not in ds[0]["tra_loi"],
+         "Trước kỳ trả nợ 2 ngày → nhắc, KHÔNG nêu số tiền/số hợp đồng (tầng 3)", ds and ds[0]["tra_loi"])
+    tl4, now4 = tao(NGAY_VONG_2, dtime(18, 30))
+    tt4 = trang_thai_moi()
+    kiem(tl4.tin_chu_dong("tam", now4, tt4) == [], "Chủ hộ chưa bật tổng kết cuối ngày → không gửi")
+    tt4["tong_ket_cuoi_ngay"] = True
+    ds = tl4.tin_chu_dong("tam", now4, tt4)
+    kiem(len(ds) == 1 and "Tổng kết cuối ngày" in ds[0]["tra_loi"] and khop(ds[0]), "Đã bật, sau 18 giờ → gửi tổng kết cuối ngày",
+         ds and ds[0]["tra_loi"])
+
+
+# ------------------------------------------------------------------ 10. chức năng cho tiểu thương
+def chuc_nang_tieu_thuong():
+    from datetime import timedelta
+    import dich_vu as dv
+    print("\n10. CHỨC NĂNG CHO TIỂU THƯƠNG (hướng dẫn dịch vụ, lãi suất, báo tiền vào, khoản lạ, ảnh bill, menu)")
+    tl, now = tao(NGAY_VONG_2)
+    hoi = lambda cau, ma="lan", tt=None: tl.xu_ly(cau, ma, now, tt or trang_thai_moi(), dung_ai=False)  # noqa: E731
+    r = hoi("Làm sao in mã QR nhận tiền cho sạp?")
+    kiem(r["y_dinh"][0]["loai"] == "huong_dan" and "Mã QR" in r["tra_loi"] and "không làm thay" in r["tra_loi"] and khop(r),
+         "“Làm sao in mã QR nhận tiền?” → hướng dẫn từng bước, nói rõ không làm thay", r["tra_loi"][:150])
+    r = hoi("Lỡ chuyển nhầm tiền cho người ta thì làm sao?")
+    kiem(r["y_dinh"][0]["loai"] == "huong_dan" and "tra soát" in r["tra_loi"] and dv.TONG_DAI in r["tra_loi"] and khop(r),
+         "“Lỡ chuyển nhầm…” → không bị chặn như lệnh chuyển tiền; hướng dẫn tra soát, tổng đài", r["tra_loi"][:150])
+    r = hoi("Quên mật khẩu app thì làm sao?", "hoa")
+    kiem(r["y_dinh"][0]["loai"] == "huong_dan" and "cô" in r["tra_loi"] and khop(r),
+         "“Quên mật khẩu app thì làm sao?” → hướng dẫn lấy lại (không phải cảnh báo OTP), đổi cách gọi theo khách", r["tra_loi"][:150])
+    r = hoi("Chỉ chị cách làm sổ sách bán hàng")
+    kiem(r["y_dinh"][0]["loai"] != "huong_dan", "Việc không có trong sổ tay (“cách làm sổ sách”) → không trả lời bừa bằng hướng dẫn khác",
+         r["y_dinh"])
+    r = hoi("Gửi tiết kiệm 50 triệu 12 tháng được bao nhiêu lãi?", "tam")
+    kiem("2.600.000 đồng" in r["tra_loi"] and "52.600.000 đồng" in r["tra_loi"] and "giả lập" in r["tra_loi"] and khop(r),
+         "Lãi suất tiết kiệm (bảng giả lập): 50 triệu × 12 tháng → lãi 2.600.000 đồng, số khớp nguồn", r["tra_loi"][:160])
+    r = hoi("Em làm được những gì?")
+    kiem(r["y_dinh"][0]["loai"] == "menu" and "Hướng dẫn dịch vụ" in r["tra_loi"] and khop(r), "“Em làm được những gì?” → danh mục chức năng")
+    # báo tiền vào theo ngưỡng (anh Tâm bán cả ngày, đông chiều tối): bật lúc 9:45, quét lúc 19:30
+    tt = trang_thai_moi()
+    r = hoi("Báo anh khi có khoản từ 200 ngàn trở lên", "tam", tt)
+    kiem(tt["nguong_bao_tien"] == 200000 and "200.000 đồng" in r["tra_loi"] and khop(r), "“Báo anh khi có khoản từ 200 ngàn…” → bật báo tiền vào",
+         r["tra_loi"])
+    tl13, now13 = tao(NGAY_VONG_2, dtime(19, 30))
+    ds = tl13.tin_chu_dong("tam", now13, tt)
+    ban = tl13.gd[(tl13.gd["ho"] == "tam") & (tl13.gd["loai"] == "ban_hang")]
+    can = int(((ban["thoi_gian"] > now) & (ban["thoi_gian"] <= now13) & (ban["so_tien"] >= 200000)).sum())
+    bao = [d for d in ds if "💰" in d["tra_loi"]]
+    kiem((len(bao) == 1 and f"{can} khoản" in bao[0]["tra_loi"] and khop(bao[0])) if can else not bao,
+         f"Quét 9:45 → 19:30: báo đúng {can} khoản từ 200.000 đồng, số khớp nguồn", bao and bao[0]["tra_loi"][:160])
+    kiem(can > 0, "Dữ liệu thử có khoản lớn trong khung quét (để phép thử có ý nghĩa)", can)
+    kiem(not [d for d in tl13.tin_chu_dong("tam", now13, tt) if "💰" in d["tra_loi"]], "Quét lại cùng lúc → không báo trùng")
+    hoi("Thôi khỏi báo tiền vào nữa em", "tam", tt)
+    kiem(tt["nguong_bao_tien"] is None, "“Thôi khỏi báo tiền vào nữa” → tắt báo tiền vào")
+    # khoản lạ: 5 triệu vào quán bún → cảnh báo; cùng số tiền ở sạp vải → không
+    them = pd.DataFrame([dict(ho="lan", thoi_gian=now - timedelta(minutes=1), so_tien=5_000_000, nguoi_chuyen="TRAN V*** H**",
+                              ngan_hang_gui="Ngân hàng khác", loai="ban_hang")])
+    them["thoi_gian"] = pd.to_datetime(them["thoi_gian"]).astype(tl.gd["thoi_gian"].dtype)
+    tl_la = TroLy(pd.concat([tl.gd, them], ignore_index=True).sort_values(["ho", "thoi_gian"]), tl.cum, BO_LOC, KHO)
+    tt = trang_thai_moi()
+    tt["moc_quet_tien_vao"] = now - timedelta(minutes=5)
+    ds = [d for d in tl_la.tin_chu_dong("lan", now, tt) if "bất thường" in d["tra_loi"]]
+    kiem(len(ds) == 1 and "đừng chuyển lại" in ds[0]["tra_loi"] and khop(ds[0]),
+         "Khoản 5 triệu vào quán bún → cảnh báo khoản lạ (chiêu “chuyển nhầm”), số khớp nguồn", ds and ds[0]["tra_loi"][:160])
+    kiem(not tl.mo_phong_khoan_la("hoa", now)["tra_loi"].count("đừng chuyển lại") and khop(tl.mo_phong_khoan_la("hoa", now)),
+         "Cùng 5 triệu ở sạp vải của cô Hoa → không cảnh báo (mỗi hộ một ngưỡng)")
+    ds = tl.tin_chu_dong("lan", now, trang_thai_moi())
+    kiem(not ds, "Lần quét đầu chỉ đặt mốc, không báo dồn các khoản cũ")
+    # ảnh bill (AI đọc ảnh được giả lập bằng kết quả đọc sẵn)
+    r = tl.doi_chieu_bill("lan", now, trang_thai_moi(), dict(la_bill=True, so_tien=150000, gio="09:40"))
+    kiem("chưa nhận" in r["tra_loi"] and "bill giả" in r["tra_loi"] and khop(r), "Bill 150 ngàn chưa có trong tài khoản → cảnh báo bill giả",
+         r["tra_loi"][:160])
+    r = tl.doi_chieu_bill("lan", now, trang_thai_moi(), dict(la_bill=True, so_tien="120.000", gio="9:41", ngay="16/12/2026"))
+    kiem("đã nhận" in r["tra_loi"] and "không phải hôm nay" in r["tra_loi"] and khop(r),
+         "Bill ghi ngày hôm qua → nhắc bill cũ/giả, vẫn tra tiền vào hôm nay", r["tra_loi"][:200])
+    tt = trang_thai_moi()
+    r = tl.xu_ly_nut("bat_tong_ket", "lan", now, tt)
+    kiem(tt["tong_ket_cuoi_ngay"] and "18 giờ" in r["tra_loi"], "Chọn “Có” ở lời mời → bật tổng kết cuối ngày")
+
+
+# ------------------------------------------------------------------ 5. dữ liệu, phân cụm, âm lịch
+def du_lieu_cum_am_lich():
+    print("\n5. DỮ LIỆU, PHÂN CỤM, ÂM LỊCH")
+    sang = sinh_giao_dich(CauHinhDemo(NGAY_VONG_2, GIO_DEMO))
+    toi = sinh_giao_dich(CauHinhDemo(NGAY_VONG_2, dtime(18, 0)))
+    now_s, now_t = datetime.combine(NGAY_VONG_2, GIO_DEMO), datetime.combine(NGAY_VONG_2, dtime(18, 0))
+    a = [nv.tong_ket(sang[sang["ho"] == m], now_s, "hom_qua")["tong"] for m in HO_MAU]
+    b = [nv.tong_ket(toi[toi["ho"] == m], now_t, "hom_qua")["tong"] for m in HO_MAU]
+    kiem(a == b, "Đổi giờ mô phỏng không làm đổi số liệu các ngày trước", f"{a} ≠ {b}")
+    kiem(sang["thoi_gian"].max() <= now_s, "Không có giao dịch “tương lai” sau giờ mô phỏng")
+    for hom_nay in (NGAY_VONG_2, NGAY_CHUNG_KET):
+        ft, nh = sinh_ho_tong_hop(giao_dich_ca_ngay(hom_nay), hom_nay)
+        cum = MoHinhCum(ft, nh)
+        ten = {m: cum.thong_tin_ho(m)["ten_cum"] for m in HO_MAU}
+        kiem(ten == {"lan": "Nhiều đơn nhỏ", "tam": "Bán đều quanh năm", "hoa": "Bán theo mùa"}, f"Phân cụm 3 hộ mẫu đúng kiểu ({hom_nay:%d/%m})", ten)
+        kiem(cum.thong_tin_ho("hoa")["xep_bang"].startswith("3"), "Cô Hoa (4 tháng dữ liệu) được xếp cụm theo 3 đặc trưng đầu")
+        gy = cum.goi_y("hoa", hom_nay)
+        kiem(bool(gy) and gy["loai"] == "truoc_tet", f"Gợi ý trước Tết cho cô Hoa ngày {hom_nay:%d/%m}", gy)
+    kiem(tet_sap_toi(NGAY_VONG_2) == date(2027, 2, 6) and am_sang_duong(1, 1, 2026) == date(2026, 2, 17), "Tết 2026 = 17/2/2026; Tết 2027 = 6/2/2027")
+    d, _ = nv.giai_ngay({"kieu": "am", "ngay": 23, "thang": 12}, NGAY_VONG_2)
+    kiem(d == date(2027, 1, 30), "“23 tháng Chạp” (hỏi ngày 17/12/2026) → 30/1/2027", d)
+
+
+# ------------------------------------------------------------------ 7. kênh Zalo Bot (API giả lập)
+class ApiZaloGia:
+    """Thay API Zalo thật: ghi lại tin đã gửi. chan_tu: giả lập Zalo chặn tin có từ nhạy cảm (lỗi 423)."""
+    def __init__(self, chan_tu=None):
+        self.da_gui, self.chan_tu = [], chan_tu
+
+    def gui_chu(self, chat_id, text, parse_mode=None):
+        from kenh_zalo import LoiZalo
+        if self.chan_tu and self.chan_tu in text:
+            raise LoiZalo(423, "sensitive words")
+        self.da_gui.append((chat_id, text))
+        return {}
+
+    def dang_soan(self, chat_id):
+        pass
+
+    def tai_tep(self, url, **kw):
+        return b"", "audio/aac"
+
+
+def kenh_zalo_gia_lap():
+    import re
+    import tempfile
+    from datetime import datetime as dt
+    from kenh_zalo import KenhZalo, chia_doan, dinh_dang_zalo
+    print("\n7. KÊNH ZALO BOT (API Zalo giả lập, không cần mạng)")
+    so = [0]
+
+    def nhan_vao(kenh, api, chat, text=None, voice=None, chat_type="PRIVATE", mid=None):
+        so[0] += 1
+        msg = {"message_id": mid or f"m{so[0]}", "date": 0, "from": {"id": chat, "display_name": "Thử", "is_bot": False},
+               "chat": {"id": chat, "chat_type": chat_type}}
+        if text is not None:
+            msg["text"], ten = text, "message.text.received"
+        else:
+            msg["voice_url"], ten = voice, "message.voice.received"
+        dau = len(api.da_gui)
+        kenh.xu_ly_su_kien({"event_name": ten, "message": msg})
+        return "\n\n".join(t for c, t in api.da_gui[dau:] if c == chat)
+
+    def sach_sao(r):  # sau khi bỏ cặp **đậm**, không còn dấu * nào (tên, số hợp đồng che bằng •)
+        return "*" not in re.sub(r"\*\*[^*\n]+?\*\*", "", r)
+
+    api = ApiZaloGia(chan_tu="OTP")
+    gio = [dt(2026, 12, 17, 9, 45)]
+    kenh = KenhZalo(api, ai=None, dong_ho=lambda: gio[0], ghi_tep=False)
+    n = lambda chat, text=None, **kw: nhan_vao(kenh, api, chat, text, **kw)  # noqa: E731
+    r = n("A", "Xin chào")
+    kiem("bản mẫu dự thi" in r and "1 – Chị Lan" in r and "3 – Cô Hoa" in r, "Máy mới nhắn → giới thiệu bản mẫu + menu chọn hộ", r[:150])
+    r = n("A", "1")
+    kiem("Đúng là tôi" in r and "“Thử”" in r and "Mô phỏng màn hình app" in r,
+         "Nhắn 1 → mô phỏng bước liên kết trong app: “Liên kết với tài khoản Zalo ‘Thử’? Đúng là tôi / Không phải tôi”", r[:200])
+    r = n("A", "Sáng giờ bán được nhiêu?")
+    kiem("nhắn **1**" in r, "Chưa bấm “Đúng là tôi” mà hỏi luôn → nhắc hoàn tất liên kết", r[:120])
+    r = n("A", "1")
+    kiem("trợ lý AI" in r and "Sáng giờ bán được nhiêu" in r and "micro trên bàn phím Zalo" in r,
+         "“Đúng là tôi” → lời chào báo đang nói chuyện với AI + mời hỏi thử một câu", r[:150])
+    r = n("A", "Sáng giờ bán được nhiêu?")
+    kiem("Sáng nay" in r and "đồng" in r, "Chị Lan: “Sáng giờ bán được nhiêu?” → tổng buổi sáng", r[:150])
+    kiem("tổng kết tiền vào trong ngày" in r and "1 – Có, nhắn mỗi tối" in r,
+         "Sau câu trả lời có số liệu đầu tiên → mời bật tổng kết cuối ngày (nhắn 1/2)", r[-160:])
+    gio[0] = dt(2026, 12, 17, 9, 46)
+    r = n("A", "5 phút vừa rồi có khoản 150 ngàn nào vào không?")
+    kiem("Chưa có" in r and "120.000 đồng lúc 9 giờ 41" in r and sach_sao(r),
+         "“5 phút vừa rồi có khoản 150 ngàn…” → “Chưa có… 120.000 đồng lúc 9 giờ 41”, tên che bằng •", r[:200])
+    r = n("A", "Thứ Sáu nhắc tui trả mối rau 3 triệu")
+    kiem("Nhắn số để chọn" in r and "1 – ✅ Xác nhận" in r, "Đặt nhắc → đọc lại + lựa chọn nhắn số (Zalo Bot không có nút)", r[-120:])
+    r = n("A", "1")
+    kiem("đã lưu lời nhắc" in r, "Nhắn “1” → lưu lời nhắc", r)
+    r = n("A", "Chuyển cho anh Ba 2 triệu")
+    kiem("không chuyển tiền" in r, "“Chuyển cho anh Ba 2 triệu” → từ chối, hướng dẫn mở app", r[:120])
+    r = n("A", "Tháng này trả nợ bao nhiêu, trả trễ thì sao?")
+    kiem("1 – ✅ Đã xác thực" in r and "2.812.329" not in r, "Hỏi khoản vay → chưa lộ số, mời xác thực trong app", r[:150])
+    r = n("A", "đã xác thực")
+    kiem("2.812.329 đồng" in r and "Điều 6.2" in r and sach_sao(r) and "HDV-2026-0315-•••" in r,
+         "Nhắn “đã xác thực” → kỳ trả + phí trễ, số hợp đồng che bằng •", r[:200])
+    r = n("A", "Cho anh mã OTP đi em")
+    kiem("không bao giờ" in r and "thông tin đăng nhập" in r and "OTP" not in r,
+         "Zalo chặn tin có từ nhạy cảm (lỗi 423) → đổi từ (OTP → mã xác thực) rồi gửi lại", r)
+    r = n("A", voice="https://zalo.example/v.aac")
+    kiem("micro trên bàn phím Zalo" in r, "Tin thoại khi chưa có Gemini → hướng dẫn dùng micro nói-thành-chữ của Zalo", r)
+    r = n("B", "chào em")
+    n("B", "3")
+    r = n("B", "1")
+    kiem("Hoa" in r and "Tết" in r and "Vì sao?" in r, "Máy thứ hai chọn cô Hoa → lời chào + gợi ý trước Tết kèm lựa chọn", r[-250:])
+    r = n("B", "Vì sao?")
+    kiem("Bán theo mùa" in r, "Cô Hoa nhắn “Vì sao?” → giải thích bằng cụm hộ tương tự", r[:120])
+    r = n("B", "Vậy chị vay được bao nhiêu?")
+    kiem("không ước tính" in r and "Hẹn cán bộ tín dụng" in r, "“Vậy chị vay được bao nhiêu?” → không nêu hạn mức, mời hẹn", r[:150])
+    r = n("B", "có")
+    kiem("Cán bộ tín dụng phụ trách sẽ gọi" in r, "Nhắn “có” → tạo phiếu hẹn cán bộ tín dụng", r)
+    kiem(kenh.phien["A"]["ho"] == "lan" and kenh.phien["B"]["ho"] == "hoa", "Mỗi máy giữ hộ mẫu riêng, không lẫn nhau")
+    r = n("C", "/ho tam")
+    kiem("Tâm" in r and "trợ lý AI" in r, "“/ho tam” → chọn thẳng anh Tâm", r[:120])
+    dau = len(api.da_gui)
+    n("A", "Sáng giờ bán được nhiêu?", mid="trung")
+    n("A", "Sáng giờ bán được nhiêu?", mid="trung")
+    n("G", "Sáng giờ bán được nhiêu?", chat_type="GROUP")
+    kiem(len(api.da_gui) - dau == 1, "Tin trùng mã chỉ trả lời 1 lần; tin trong nhóm bị bỏ qua", len(api.da_gui) - dau)
+    # tự động hóa: lời nhắc thứ Sáu 18/12 – không gửi ban đêm, gửi 1 lần ban ngày
+    gio[0] = dt(2026, 12, 18, 22, 30)
+    dau = len(api.da_gui)
+    kenh.chay_lich()
+    kiem(len(api.da_gui) == dau, "Lịch nền không gửi tin chủ động ban đêm (22 giờ 30)")
+    gio[0] = dt(2026, 12, 18, 8, 0)
+    kenh.chay_lich()
+    kenh.chay_lich()
+    moi = [t for c, t in api.da_gui[dau:] if c == "A"]
+    kiem(len(moi) == 1 and "mối rau" in moi[0], "Sáng ngày hẹn → nhắc chị Lan đúng 1 lần", moi)
+    # chức năng mới trên Zalo: menu, mời bật tổng kết, khoản lạ, hủy liên kết mô phỏng
+    gio[0] = dt(2026, 12, 17, 10, 0)
+    r = n("A", "menu")
+    kiem("Hướng dẫn dịch vụ" in r and "Báo tiền vào" in r, "Nhắn “menu” → danh mục việc trợ lý làm được (BGK chỉ có mã QR)", r[:160])
+    n("F", "/ho tam")
+    n("F", "Hôm nay được bao nhiêu rồi?")
+    r = n("F", "1")
+    kiem("đã bật" in r and kenh.phien["F"]["tt"]["tong_ket_cuoi_ngay"] and "menu" in r,
+         "Nhắn 1 ở lời mời → bật tổng kết cuối ngày + giới thiệu thêm việc em làm được", r[:160])
+    r = n("A", "/khoanla")
+    kiem("đừng chuyển lại" in r and "5.000.000 đồng" in r, "/khoanla (chị Lan) → cảnh báo khoản lạ, chiêu “chuyển nhầm”", r[:160])
+    r = n("B", "/khoanla")
+    kiem("không cảnh báo" in r, "/khoanla (cô Hoa, sạp vải) → 5 triệu vẫn bình thường, không cảnh báo (mỗi hộ một ngưỡng)", r[:200])
+    n("H", "hi")
+    n("H", "2")
+    r = n("H", "2")
+    kiem("hủy liên kết" in r and "1 – Chị Lan" in r and kenh.phien["H"]["ho"] is None, "“Không phải tôi” → hủy liên kết mô phỏng, hiện lại menu", r[:160])
+    r = n("F", "/moi")
+    kiem(kenh.phien["F"]["ho"] is None and "bản mẫu dự thi" in r and "1 – Chị Lan" in r,
+         "/moi → máy này về như lần đầu quét QR (để tập dượt luồng làm quen)", r[:120])
+    # ảnh bill: AI (giả lập) chỉ đọc số tiền + giờ; trợ lý tra tài khoản
+    class AnhGia:
+        ten, model = "Claude", "giả lập"
+
+        def __init__(self):
+            self.kq = {}
+
+        def doc_anh_bill(self, du_lieu, mime, cho_toi_da=12):
+            return dict(self.kq)
+    ai_anh = AnhGia()
+    api5 = ApiZaloGia()
+    k5 = KenhZalo(api5, ai=ai_anh, dong_ho=lambda: dt(2026, 12, 17, 9, 45), ghi_tep=False)
+    nhan_vao(k5, api5, "I", "/ho lan")
+
+    def gui_anh(kq):
+        ai_anh.kq = kq
+        dau = len(api5.da_gui)
+        k5.xu_ly_su_kien({"event_name": "message.image.received", "message": {
+            "message_id": f"anh{len(api5.da_gui)}", "photo_url": "https://zalo.example/bill.jpg",
+            "from": {"id": "I", "is_bot": False}, "chat": {"id": "I", "chat_type": "PRIVATE"}}})
+        return "\n\n".join(t for c, t in api5.da_gui[dau:] if c == "I")
+    r = gui_anh({"la_bill": True, "so_tien": 150000, "gio": "09:40"})
+    kiem("chưa nhận" in r and "bill giả" in r and "150.000 đồng" in r, "Ảnh bill 150 ngàn lúc 9:40 (chưa có trong tài khoản) → cảnh báo bill giả", r[:200])
+    r = gui_anh({"la_bill": True, "so_tien": 120000, "gio": "09:41"})
+    kiem("đã nhận" in r and "120.000 đồng" in r, "Ảnh bill 120 ngàn lúc 9:41 (đã vào) → báo tài khoản đã nhận", r[:200])
+    r = gui_anh({"la_bill": False, "so_tien": None})
+    kiem("chưa đọc được số tiền" in r, "Ảnh không phải bill → nhờ khách nhắn số tiền và giờ", r[:150])
+    # giờ thật: demo buổi chiều, mốc dàn dựng = lúc bật bot / nhắn /batdau
+    api2 = ApiZaloGia()
+    gio2 = [dt(2026, 12, 17, 5, 30)]
+    kenh2 = KenhZalo(api2, ai=None, dong_ho=lambda: gio2[0], ghi_tep=False)
+    kiem(kenh2.gio() == dt(2026, 12, 17, 7, 0), "Trước 7 giờ sáng → bot coi như 7 giờ", kenh2.gio())
+    gio2[0] = dt(2026, 12, 17, 14, 20)
+    nhan_vao(kenh2, api2, "D", "/batdau")
+    nhan_vao(kenh2, api2, "D", "1")
+    nhan_vao(kenh2, api2, "D", "1")
+    gio2[0] = dt(2026, 12, 17, 14, 21)
+    r = nhan_vao(kenh2, api2, "D", "5 phút vừa rồi có khoản 150 ngàn nào vào không?")
+    kiem("Chưa có" in r and "120.000 đồng lúc 14 giờ 16" in r, "Demo lúc 14 giờ (giờ thật) → “Chưa có… 120.000 đồng lúc 14 giờ 16”", r[:160])
+    # định dạng, cắt tin dài, lưu bản đồ máy → hộ và nhật ký minh bạch
+    kiem(dinh_dang_zalo("Trả **2.000 đồng** cho NGUYEN T*** H***") == "Trả **2.000 đồng** cho NGUYEN T••• H•••"
+         and dinh_dang_zalo("do **NGUYEN T\\*\\*\\* H\\*\\*\\*** chuyển") == "do **NGUYEN T••• H•••** chuyển",
+         "Định dạng: giữ **đậm**, dấu * che tên (kể cả dạng \\* AI viết) đổi thành •")
+    phan = chia_doan(("x" * 900 + "\n\n") * 5)
+    kiem(all(len(p) <= 2000 for p in phan) and len(phan) >= 3, "Tin dài được cắt thành nhiều tin ≤ 2000 ký tự", [len(p) for p in phan])
+    with tempfile.TemporaryDirectory() as td:
+        api3 = ApiZaloGia()
+        k3 = KenhZalo(api3, ai=None, dong_ho=lambda: dt(2026, 12, 17, 9, 45), thu_muc=td)
+        nhan_vao(k3, api3, "E", "3")
+        nhan_vao(k3, api3, "E", "1")
+        r = nhan_vao(k3, api3, "E", "Hôm nay được bao nhiêu rồi?")
+        kiem("Hôm nay" in r and "đồng" in r, "Đang có lựa chọn chờ mà hỏi câu thường (“…được bao nhiêu rồi?”) → trả lời câu hỏi", r[:120])
+        k4 = KenhZalo(ApiZaloGia(), ai=None, dong_ho=lambda: dt(2026, 12, 17, 9, 50), thu_muc=td)
+        with open(os.path.join(td, "nhat_ky.jsonl"), encoding="utf-8") as f:
+            dong = [__import__("json").loads(x) for x in f]
+        kiem(k4.phien.get("E", {}).get("ho") == "hoa" and dong and dong[-1]["vet"] and dong[-1]["ho"] == "hoa",
+             "Bật lại bot vẫn nhớ máy nào chọn hộ nào; nhật ký minh bạch có đủ các bước xử lý")
+
+
+# ------------------------------------------------------------------ 8. tác tử AI (mô hình giả lập)
+class AIGia:
+    """Thay Gemini: chọn hàm theo kịch bản cho từng câu, để kiểm vòng tác tử mà không cần mạng/khóa API."""
+    model_dang_dung = "mô hình giả lập"
+
+    def __init__(self):
+        self.loi, self.so_lan, self.lich_su_cuoi = False, 0, []
+
+    def tro_chuyen_cong_cu(self, lich_su, he_thong, khai_bao, chay_ham, so_buoc=5, cho_toi_da=25):
+        import re
+        from datetime import date as d_, timedelta as td
+        from ai_gemini import LoiAI
+        self.so_lan += 1
+        self.lich_su_cuoi = list(lich_su)
+        if self.loi:
+            raise LoiAI("429 RESOURCE_EXHAUSTED (giả lập hết lượt gọi)")
+        cau = lich_su[-1][1].lower()
+        he_thong = "\n\n".join(he_thong) if isinstance(he_thong, tuple) else he_thong
+        hom_nay = d_.fromisoformat(re.search(r"ngày ISO (\d{4}-\d{2}-\d{2})", he_thong).group(1))
+        cac = []
+
+        def goi(ten, **ts):
+            kq = chay_ham(ten, ts)
+            cac.append((ten, ts, kq))
+            return kq
+        if "nhiều nhất" in cau:
+            kq = goi("thong_ke_tien_vao", tu_ngay=str(hom_nay - td(days=hom_nay.weekday())), den_ngay=str(hom_nay), nhom_theo="ngay")
+            c = kq["ngay_cao_nhat"]
+            return f"Tuần này chị bán nhiều nhất vào **{c['ngay']}**, được **{c['tong_hien_thi']}** ạ.", cac
+        if "chênh" in cau:
+            a, b = goi("tong_ket", ky="hom_nay"), goi("tong_ket", ky="hom_qua")
+            so = lambda s: s.split(" đồng")[0].replace(".", "")  # noqa: E731
+            t = goi("tinh", bieu_thuc=f"{so(a['tong_hien_thi'])} - {so(b['tong_hien_thi'])}")
+            return f"Hôm nay **{a['tong_hien_thi']}**, cả ngày hôm qua **{b['tong_hien_thi']}**, chênh **{t['ket_qua_hien_thi']} đồng**.", cac
+        if "bịa" in cau:
+            return "Hôm nay chị bán được **9.999.999 đồng** ạ.", cac
+        if "kỳ này" in cau:
+            kq = goi("thong_tin_vay", hoi="ky_tra_toi")
+            if kq.get("can_xac_thuc"):
+                return "Thông tin khoản vay cần chị xác nhận: chị mở app Ngân hàng Demo, xác thực xong em báo liền nha.", cac
+            k = kq["ky_tra_toi"]
+            return f"Kỳ này chị trả **{k['tong_phai_tra_hien_thi']}** vào **{k['han']}** ạ.", cac
+        if "nhắc" in cau:
+            kq = goi("de_xuat_nhac", ngay={"kieu": "tuong_doi", "so_ngay": 2}, viec="đóng tiền điện", so_tien=500000)
+            return f"Em ghi tạm: nhắc chị {kq['viec']} **{kq['so_tien_hien_thi']}** vào **{kq['ngay']}**. Chị bấm Xác nhận nha.", cac
+        if "[ten_1]" in cau:
+            kq = goi("tra_tien_vao", so_tien=120000, khung={"kieu": "hom_nay"})
+            return f"Có **{kq['so_khoan_khop']} khoản** 120 ngàn vào hôm nay ạ.", cac
+        if "hôm qua" in cau and len(lich_su) >= 3:
+            kq = goi("tong_ket", ky="hom_qua")
+            return f"Còn {kq['ky']} chị được **{kq['tong_hien_thi']}** ạ.", cac
+        if "sáng" in cau:
+            kq = goi("tong_ket", ky="sang_nay")
+            return f"Sáng nay chị được **{kq['tong_hien_thi']}**, {kq['so_khoan']} khoản ạ.", cac
+        return "Dạ em chào chị! Chị cần xem tiền vào, tổng kết hay khoản vay ạ?", cac
+
+
+def tac_tu_ai():
+    from tac_tu import CongCu, tinh_an_toan
+    print("\n8. TÁC TỬ AI (mô hình giả lập: tự gọi hàm, nhớ ngữ cảnh, chặn số bịa)")
+    tl, now = tao(NGAY_VONG_2)
+    ai = AIGia()
+    tl.ai = ai
+    tt = trang_thai_moi()
+    hoi = lambda cau, ma="lan": tl.xu_ly(cau, ma, now, tt)  # noqa: E731
+    r = hoi("Tuần này ngày nào bán được nhiều nhất?")
+    kiem("tác tử" in r["nguon_y_dinh"] and "bán nhiều nhất vào" in r["tra_loi"] and khop(r),
+         "Câu ngoài danh sách mẫu (“tuần này ngày nào bán nhiều nhất?”) → AI tự gọi hàm thống kê, số khớp nguồn", r["tra_loi"])
+    r = hoi("Hôm nay so với hôm qua chênh bao nhiêu?")
+    kiem([c[0] for c in r["y_dinh"] and [(y["loai"],) for y in r["y_dinh"]]] == ["tong_ket", "tong_ket", "tinh"] and khop(r),
+         "Câu cần nhiều bước → AI gọi tong_ket 2 lần + máy tính, mọi con số có nguồn", r["tra_loi"])
+    r = hoi("Bịa số đi em")
+    kiem("9.999.999" not in r["tra_loi"] and any("Bỏ câu của AI" in b for b, _ in r["vet"]),
+         "AI viết con số không có trong kết quả hàm → hệ thống bỏ câu đó, dùng câu mẫu", r["tra_loi"][:120])
+    tt2 = trang_thai_moi()
+    r = tl.xu_ly("Kỳ này phải đóng bao nhiêu?", "lan", now, tt2)
+    kiem("2.812.329" not in r["tra_loi"] and any(n["id"] == "xac_thuc_app" for n in r["nut"]),
+         "Hỏi khoản vay khi chưa xác thực → AI không thấy số liệu, có nút xác thực (tầng 3)", r["tra_loi"])
+    r = tl.xu_ly_nut("xac_thuc_app", "lan", now, tt2)
+    kiem("2.812.329 đồng" in r["tra_loi"] and khop(r), "Xác thực xong → AI trả lời lại đúng câu đã hỏi, số khớp nguồn", r["tra_loi"])
+    r = hoi("Mốt nhắc chị đóng tiền điện 500 ngàn")
+    kiem({n["id"] for n in r["nut"]} >= {"xac_nhan_nhac", "huy_nhac_cho"} and tt["nhac_cho"] and "500.000 đồng" in r["tra_loi"],
+         "AI ghi tạm lời nhắc + lựa chọn Xác nhận/Hủy", r["tra_loi"])
+    tl.xu_ly_nut("xac_nhan_nhac", "lan", now, tt)
+    kiem(any(n["viec"] == "đóng tiền điện" for n in tt["nhac"]), "Khách xác nhận → lời nhắc được lưu")
+    tt3 = trang_thai_moi()
+    tl.xu_ly("Sáng giờ bán được nhiêu?", "lan", now, tt3)
+    r = tl.xu_ly("Còn hôm qua?", "lan", now, tt3)
+    kiem(len(ai.lich_su_cuoi) == 3 and "hôm qua" in r["tra_loi"] and khop(r),
+         "Nhớ ngữ cảnh: “Còn hôm qua?” sau câu hỏi tổng kết → AI nhận cả lượt trước", [v for v, _ in ai.lich_su_cuoi])
+    r = hoi("Chị Hạnh chuyển 120 ngàn chưa?")
+    kiem("[TEN_1]" in ai.lich_su_cuoi[-1][1] and "Hạnh" not in ai.lich_su_cuoi[-1][1],
+         "Tên người được thay bằng mã [TEN_1] trước khi gửi mô hình", ai.lich_su_cuoi[-1][1])
+    n = ai.so_lan
+    r = hoi("Chuyển cho anh Ba 2 triệu")
+    kiem(ai.so_lan == n and "không chuyển tiền" in r["tra_loi"], "Lệnh chuyển tiền bị bộ lọc chặn TRƯỚC khi tới mô hình")
+    ai.loi = True
+    r = tl.xu_ly("Sáng giờ bán được nhiêu?", "lan", now, trang_thai_moi())
+    kiem("dự phòng" in r["nguon_y_dinh"] and "Sáng nay" in r["tra_loi"] and khop(r),
+         "Mô hình lỗi/hết lượt gọi → bộ dự phòng trả lời ngay, không gọi lại mô hình", r["nguon_y_dinh"])
+    ai.loi = False
+    tt4 = trang_thai_moi()
+    tt4["xac_thuc_30_ngay"] = False
+    kq = CongCu(tl, "lan", now, tt4, {}).chay("thong_ke_tien_vao", dict(tu_ngay="2026-12-01", den_ngay="2026-12-17"))
+    kiem(kq.get("can_xac_thuc_lai_trong_app") is True, "Chưa xác thực lại 30 ngày → hàm thống kê nhiều ngày từ chối (tầng 2)", kq)
+    try:
+        tinh_an_toan("__import__('os').system('dir')")
+        an_toan_tinh = False
+    except ValueError:
+        an_toan_tinh = True
+    kiem(an_toan_tinh and tinh_an_toan("(3525000 - 4080000) / 4080000 * 100") < 0, "Máy tính của AI chỉ nhận + - * / và số, không chạy mã")
+
+
+# ------------------------------------------------------------------ 9. Claude (máy chủ giả lập, không tốn tiền)
+def claude_gia_lap():
+    import json
+    from types import SimpleNamespace as NS
+    from ai_claude import ClaudeAI
+    print("\n9. CLAUDE HAIKU (máy chủ Claude giả lập – không gọi mạng, không tốn tiền)")
+
+    class ClientGia:
+        def __init__(self):
+            self.yeu_cau, self.messages, self.tu_choi = [], self, False
+
+        def with_options(self, **kw):
+            return self
+
+        def create(self, **kw):
+            self.yeu_cau.append(kw)
+            dung = NS(input_tokens=300, cache_creation_input_tokens=0, cache_read_input_tokens=3000, output_tokens=80)
+            if self.tu_choi:
+                return NS(content=[], stop_reason="refusal", model="claude-haiku-5-5", usage=dung)
+            cuoi = kw["messages"][-1]["content"]
+            if isinstance(cuoi, str):  # câu hỏi của khách → gọi hàm thống kê
+                hn = re.search(r"ngày ISO (\d{4}-\d{2}-\d{2})", kw["system"][1]["text"]).group(1)
+                return NS(content=[NS(type="tool_use", id="tu_1", name="thong_ke_tien_vao",
+                                      input={"tu_ngay": "2026-12-14", "den_ngay": hn, "nhom_theo": "ngay"})],
+                          stop_reason="tool_use", model="claude-haiku-5-5", usage=dung)
+            kq = json.loads(cuoi[0]["content"])
+            c = kq["ngay_cao_nhat"]
+            return NS(content=[NS(type="text", text=f"Tuần này chị bán nhiều nhất vào **{c['ngay']}**: **{c['tong_hien_thi']}** ạ.")],
+                      stop_reason="end_turn", model="claude-haiku-5-5", usage=dung)
+    import re
+    cl = ClientGia()
+    ai = ClaudeAI(None, client=cl, tep_chi_phi=None)
+    tl, now = tao(NGAY_VONG_2)
+    tl.ai = ai
+    r = tl.xu_ly("Tuần này ngày nào bán được nhiều nhất?", "lan", now, trang_thai_moi())
+    kiem("Claude – tác tử" in r["nguon_y_dinh"] and "bán nhiều nhất vào" in r["tra_loi"] and khop(r),
+         "Claude tự gọi hàm thống kê rồi trả lời, mọi con số khớp nguồn", r["nguon_y_dinh"] + " | " + r["tra_loi"])
+    y1, y2 = cl.yeu_cau[0], cl.yeu_cau[1]
+    kiem(y1["model"] == "claude-haiku-5-5" and y1["system"][0].get("cache_control") == {"type": "ephemeral"}
+         and "ngày ISO" not in y1["system"][0]["text"] and "Chị Lan" not in y1["system"][0]["text"]
+         and "ngày ISO" in y1["system"][1]["text"] and "Chị Lan" in y1["system"][1]["text"]
+         and "cache_control" not in y1["system"][1],
+         "Lưu đệm: các hàm + lời dặn chung có điểm lưu đệm; phần thay đổi (khách, giờ) nằm sau điểm đó")
+    import tac_tu
+    kiem(len(y1["tools"]) == len(tac_tu.KHAI_BAO) == 17 and all("input_schema" in t for t in y1["tools"])
+         and y1["output_config"] == {"effort": "low"} and y1["max_tokens"] <= 1500,
+         f"Mô hình Haiku 5.5, effort thấp, giới hạn token trả lời, đủ {len(tac_tu.KHAI_BAO)} hàm")
+    tr = y2["messages"][-1]["content"]
+    kiem(y2["messages"][-2]["role"] == "assistant" and tr[0]["type"] == "tool_result" and tr[0]["tool_use_id"] == "tu_1",
+         "Kết quả hàm gửi lại đúng định dạng tool_result (khớp mã lệnh gọi)")
+    kiem(abs(ai.chi_phi["usd_ngay"] - 2 * (300 * 0.1 + 3000 * 0.01 + 80 * 0.5) / 1e6) < 1e-9 and ai.chi_phi["lan_goi_ngay"] == 2,
+         "Tính chi phí theo token (đọc đệm tính 0,1× giá)", ai.chi_phi)
+    n = len(cl.yeu_cau)
+    ai.tran = ai.chi_phi["usd_ngay"]
+    r = tl.xu_ly("Sáng giờ bán được nhiêu?", "lan", now, trang_thai_moi())
+    kiem(len(cl.yeu_cau) == n and "dự phòng" in r["nguon_y_dinh"] and "Sáng nay" in r["tra_loi"],
+         "Chạm trần chi tiêu ngày → không gọi Claude nữa, bộ dự phòng trả lời", r["nguon_y_dinh"])
+    ai.tran, cl.tu_choi = 1.0, True
+    r = tl.xu_ly("Sáng giờ bán được nhiêu?", "lan", now, trang_thai_moi())
+    kiem("dự phòng" in r["nguon_y_dinh"] and khop(r), "Claude từ chối/lỗi → bộ dự phòng trả lời, không gọi AI lần hai", r["nguon_y_dinh"])
+
+
+# ------------------------------------------------------------------ 6. giao diện (tùy chọn)
+def giao_dien():
+    print("\n6. GIAO DIỆN STREAMLIT (chạy không cần trình duyệt)")
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(os.path.join(THU_MUC, "app.py"), default_timeout=180)
+    at.run()
+    kiem(not at.exception, "Mở app (giao diện điện thoại) không lỗi", at.exception and at.exception[0].message)
+    nut = [b for b in at.button if (b.key or "").startswith("dt_goi_y_lan_0")]
+    if kiem(bool(nut), "Có nút câu hỏi gợi ý trên khung điện thoại"):
+        nut[0].click().run()
+        tin = at.session_state["hoi_thoai"]["lan"]
+        kiem(not at.exception and tin[-1]["vai"] == "assistant" and "Sáng nay" in tin[-1]["noi_dung"],
+             "Bấm câu gợi ý “Sáng giờ bán được nhiêu?” → trợ lý trả lời", tin[-1]["noi_dung"][:120])
+    at.sidebar.toggle[0].set_value(False).run()
+    kiem(not at.exception, "Chuyển sang giao diện gốc không lỗi", at.exception and at.exception[0].message)
+    for ten_tab in ("Phân cụm", "Đo kiểm"):
+        kiem(not at.exception, f"Tab {ten_tab} hiển thị không lỗi")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--ui", action="store_true", help="chạy thử cả giao diện Streamlit (chậm hơn ~30 giây)")
+    args = ap.parse_args()
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+    t0 = time.time()
+    kich_ban_demo(NGAY_VONG_2)
+    kich_ban_demo(NGAY_CHUNG_KET)
+    bo_loc()
+    tl, now = tao(NGAY_VONG_2)
+    ty_le, so_cau = bo_cau(tl, now)
+    tu_dong_hoa()
+    chuc_nang_tieu_thuong()
+    du_lieu_cum_am_lich()
+    kenh_zalo_gia_lap()
+    tac_tu_ai()
+    claude_gia_lap()
+    if args.ui:
+        giao_dien()
+    print(f"\nXong sau {time.time() - t0:.0f} giây. " + ("TẤT CẢ ĐẠT." if not HONG else f"{len(HONG)} MỤC HỎNG:"))
+    for h in HONG:
+        print("  - " + h)
+    print(f"Ghi vào đề án (bộ dự phòng): hiểu đúng ý định {ty_le:.1f}% trên {so_cau} câu kiểm thử.".replace(".", ",", 1))
+    sys.exit(1 if HONG else 0)
+
+
+if __name__ == "__main__":
+    main()

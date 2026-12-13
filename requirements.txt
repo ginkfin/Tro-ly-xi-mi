@@ -1,0 +1,9 @@
+# Ghim dung phien ban da chay kiem thu (kiem_thu_tu_dong.py) de demo on dinh.
+streamlit==1.68.0
+google-genai==3.9.0
+anthropic==2.20.0
+scikit-learn==1.10.0
+pandas==3.1.2
+numpy==2.5.5
+altair==6.4.0
+tzdata

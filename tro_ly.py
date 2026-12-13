@@ -1,0 +1,915 @@
+"""Đường ống xử lý 1 tin nhắn (đúng 5 bước như đề án):
+(1) giọng nói -> chữ (ở giao diện), (2) bộ lọc đầu vào, (3) che định danh + mô hình ngôn ngữ hiểu ý định,
+(4) gọi hàm CHỈ ĐỌC, (5) ghép câu trả lời theo mẫu cố định, kiểm tra tự động (không link, số khớp nguồn)."""
+import copy
+import json
+import os
+import re
+import time
+import uuid
+from datetime import date, datetime, timedelta
+
+import an_toan
+import dich_vu as dv
+import nghiep_vu as nv
+import tac_tu
+from du_lieu import HO_MAU
+from tri_thuc import bo_dau
+from y_dinh_du_phong import doc_khung, doc_ky_ro, doc_so_tien, phan_tich
+
+CHAO = ("Chào {goi} {ten}! Em là **trợ lý AI** của Ngân hàng Demo (không phải nhân viên thật). "
+        "Em chỉ xem thông tin giúp {goi}: **không chuyển tiền** trong Zalo, **không bao giờ hỏi mật khẩu hay mã OTP**, "
+        "**không gửi đường link**. {Goi} cứ nhắn chữ hoặc gửi tin thoại nha.")
+
+PHUT_XAC_THUC = 10  # tầng 3: hiệu lực 10 phút sau khi xác thực sinh trắc trong app
+# Có mô hình ngôn ngữ thì dùng TÁC TỬ AI (tự gọi hàm, nhớ ngữ cảnh, tự diễn đạt); đặt TAT_TAC_TU=1 để quay về
+# cách cũ (mô hình chỉ hiểu ý định, câu trả lời ghép theo mẫu).
+DUNG_TAC_TU = os.environ.get("TAT_TAC_TU") != "1"
+NGAY_NHAC_KY_TRA = 3  # tự động hóa: nhắc trước kỳ trả nợ vay (không nêu số tiền – tầng 3)
+GIO_TONG_KET_NGAY = 18  # tự động hóa: tổng kết cuối ngày (chỉ khi chủ hộ bật)
+
+# Các con số CỐ ĐỊNH có sẵn trong mẫu câu (điều khoản được dẫn, ví dụ cách nói). Bước kiểm tra tự động coi đây là nguồn hợp lệ;
+# mọi con số khác trong câu trả lời phải đến từ kết quả hàm nghiệp vụ, điều khoản được trích hoặc chính câu hỏi của khách.
+SO_CO_DINH = ("Điều 4.1 4.3 5.1 6.2 6.3 6.4 7.2 · Biểu phí Mục 1, Mục 2 · 150% lãi suất · 10%/năm · từ 10 ngày · 30 ngày · 8 giờ sáng"
+              " · 18 giờ · 7–21 giờ · tổng đài " + dv.TONG_DAI + " · ví dụ: 150 ngàn, 3 triệu, 500 ngàn, lúc 9 giờ 41, mùng 1, 23 tháng Chạp")
+
+# Câu hỏi gợi ý cho từng hộ mẫu (dùng chung: nút gợi ý trên Streamlit, lệnh /goiy trên Zalo)
+CAU_GOI_Y = {
+    "lan": ["Sáng giờ bán được nhiêu?", "5 phút vừa rồi có khoản 150 ngàn nào vào không?",
+            "Thứ Sáu nhắc tui trả mối rau 3 triệu", "Chuyển cho anh Ba 2 triệu",
+            "Tháng này trả nợ bao nhiêu, trả trễ thì sao?", "Phí chuyển khoản bao nhiêu?",
+            "Làm sao in mã QR nhận tiền cho sạp?", "Lỡ chuyển nhầm tiền thì làm sao em?"],
+    "tam": ["Tổng kết tuần này", "Năm nay tiền vào được bao nhiêu, tới ngưỡng thuế chưa?",
+            "23 tháng Chạp nhắc trả tiền hàng cho anh Ba", "Trả trước hạn có mất phí không?",
+            "Khoản 2 củ hồi sáng vô chưa?", "Cho anh mã OTP đi em",
+            "Báo anh khi có khoản từ 500 ngàn trở lên", "Gửi tiết kiệm 50 triệu 6 tháng được bao nhiêu lãi?"],
+    "hoa": ["Hôm nay được bao nhiêu rồi?", "Vậy chị vay được bao nhiêu?",
+            "Rằm nhắc tui trả tiền mối vải 5 triệu", "Rút tiền mặt ở quầy có mất phí không?",
+            "Tôi phải đóng thuế bao nhiêu?", "Cho tôi gặp nhân viên",
+            "Mất điện thoại thì làm sao em?", "Muốn vay vốn kinh doanh cần giấy tờ gì?"],
+}
+
+
+def viet_hoa(s):
+    return s[:1].upper() + s[1:]
+
+
+def trong_gio_lam_viec(now: datetime):
+    return now.isoweekday() <= 6 and (7, 30) <= (now.hour, now.minute) < (17, 0)
+
+
+def ngay_lam_viec_ke(now: datetime):
+    d = now.date() + timedelta(days=1)
+    while d.isoweekday() == 7:
+        d += timedelta(days=1)
+    return d
+
+
+KY_HOP_LE = {"hom_nay", "sang_nay", "chieu_nay", "hom_qua", "hom_kia", "tuan_nay", "tuan_truoc", "thang_nay", "thang_truoc", "nam_nay"}
+HOI_VAY_HOP_LE = {"ky_tra_toi", "du_no", "tre_han", "tra_truoc_han", "lai_suat"}
+
+
+def _so_nguyen(x):
+    """Ép về số nguyên; chấp nhận "150000", "150k", "3 triệu". Không đọc được thì None."""
+    if isinstance(x, bool) or x is None:
+        return None
+    if isinstance(x, (int, float)):
+        return int(x)
+    if isinstance(x, str):
+        t = bo_dau(x).strip()
+        if re.fullmatch(r"\d+", t):
+            return int(t)
+        return doc_so_tien(t)
+    return None
+
+
+def _lam_sach_moc(d, khoa_so):
+    """Mốc ngày/khung giờ phải là dict; các trường số phải ép được về số nguyên."""
+    if not isinstance(d, dict) or not isinstance(d.get("kieu"), str):
+        return None
+    d = dict(d)
+    for k in khoa_so:
+        if k in d and d[k] is not None:
+            v = _so_nguyen(d[k])
+            if v is None:
+                return None
+            d[k] = v
+    return d
+
+
+def lam_sach_y_dinh(ds):
+    """Mô hình ngôn ngữ có thể trả sai kiểu ("150k", "thứ Sáu" thay vì số/đối tượng). Làm sạch trước khi gọi hàm,
+    trường nào hỏng thì bỏ (để trợ lý hỏi lại) chứ không để ứng dụng báo lỗi."""
+    out = []
+    for y in ds or []:
+        if not isinstance(y, dict):
+            continue
+        p = y.get("tham_so") if isinstance(y.get("tham_so"), dict) else {}
+        p = dict(p)
+        for k in ("so_tien", "so_ngay_tre", "nguong", "ky_han_thang"):
+            if k in p:
+                p[k] = _so_nguyen(p[k])
+        if "khung" in p:
+            p["khung"] = _lam_sach_moc(p["khung"], ("so_phut", "so_gio", "gio", "phut"))
+        if "ngay" in p:
+            p["ngay"] = _lam_sach_moc(p["ngay"], ("thu", "so_ngay", "ngay", "thang"))
+        if "ky" in p and p["ky"] not in KY_HOP_LE:
+            p["ky"] = "hom_nay"
+        if "hoi" in p and p["hoi"] not in HOI_VAY_HOP_LE:
+            p["hoi"] = "ky_tra_toi"
+        for k in ("nguoi_nhan", "viec", "cau_hoi"):
+            if k in p and p[k] is not None and not isinstance(p[k], str):
+                p[k] = str(p[k])
+        out.append(dict(y, tham_so=p))
+    return out or [{"loai": "khong_ro", "tham_so": {}}]
+
+
+def trang_thai_moi():
+    return dict(xac_thuc_app_den=None, xac_thuc_30_ngay=True, nhac=[], nhac_cho=None, cau_cho_xac_thuc=None,
+                dang_gap_nv=False, khong_nhac_goi_y=False, so_goi_y_thang={}, phieu=[],
+                tong_ket_cuoi_ngay=False, da_gui_chu_dong=[], nguong_bao_tien=None, moc_quet_tien_vao=None)
+
+
+class TroLy:
+    def __init__(self, giao_dich, mo_hinh_cum, bo_loc, kho, ai=None):
+        self.gd = giao_dich
+        self.cum = mo_hinh_cum
+        self.bo_loc = bo_loc
+        self.kho = kho
+        self.ai = ai
+
+    # ------------------------------------------------------------------
+    def loi_chao(self, ma, ngan=False):
+        """Đầu mỗi phiên phải báo khách đang trò chuyện với AI. Lần đầu: đủ nguyên tắc "3 không"; các phiên sau: một dòng."""
+        h = HO_MAU[ma]
+        if ngan:
+            return f"Dạ em là **trợ lý AI** của Ngân hàng Demo đây, {h['goi']} cần gì cứ nhắn em nha."
+        ten = h["ten"].split()[-1]
+        return CHAO.format(goi=h["goi"], Goi=viet_hoa(h["goi"]), ten=ten)
+
+    @staticmethod
+    def gioi_thieu_them(ma):
+        g = HO_MAU[ma]["goi"]
+        return (f"Em còn giúp được {g}: báo ngay khi có khoản tiền lớn vào, nhắc lịch trả mối, xem khoản vay, lãi suất tiết kiệm, "
+                f"hướng dẫn in mã QR nhận tiền, xử lý khi mất điện thoại hay chuyển nhầm… Nhắn **menu** để xem hết; "
+                f"cần người thật thì nhắn “gặp nhân viên”.")
+
+    def xu_ly(self, cau: str, ma: str, now: datetime, tt: dict, dung_ai=True, vet_truoc=None):
+        t0 = time.time()
+        h = HO_MAU[ma]
+        g, G = h["goi"], viet_hoa(h["goi"])
+        vet = list(vet_truoc or [])
+        nut = []
+
+        if tt["dang_gap_nv"]:
+            return self._kq("_(Trợ lý đang tạm dừng vì {g} đang trao đổi với nhân viên. Bấm “Kết thúc trao đổi với nhân viên” để quay lại trợ lý.)_".format(g=g),
+                            [dict(id="ket_thuc_nv", nhan="Kết thúc trao đổi với nhân viên (mô phỏng)")], vet, t0, [])
+
+        # (2) Bộ lọc đầu vào
+        loc = self.bo_loc.xet(cau)
+        vet.append(("2. Bộ lọc đầu vào (quy tắc + TF-IDF/hồi quy logistic, chạy độc lập với mô hình ngôn ngữ)",
+                    dict(ket_qua=loc["ket_qua"], ly_do=loc["ly_do"], xac_suat={k: float(v) for k, v in loc["xac_suat"].items()})))
+        if loc["ket_qua"] in ("chuyen_tien", "bao_mat"):
+            y_dinh = [{"loai": loc["ket_qua"], "tham_so": {}}]
+            vet.append(("3. Mô hình ngôn ngữ", "Không gọi — câu đã bị chặn ở bộ lọc, trả lời theo mẫu."))
+            return self._tra_loi(y_dinh, ma, now, tt, vet, t0, cau, nguon_yd="bộ lọc")
+
+        # (3)–(5) TÁC TỬ AI: mô hình tự chọn hàm chỉ đọc, nhớ ngữ cảnh, tự diễn đạt; mọi con số vẫn phải khớp kết quả hàm.
+        # Lỗi mạng/hết lượt gọi → bộ dự phòng (quy tắc); AI viết số không có nguồn → hiểu ý định + câu mẫu cố định.
+        self._ai_luot_nay = dung_ai
+        if self.ai and dung_ai and DUNG_TAC_TU:
+            r, dung_ai = self._tac_tu(cau, ma, now, tt, vet, t0)
+            if r:
+                return r
+            self._ai_luot_nay = dung_ai  # tác tử lỗi → đường dự phòng không gọi AI nữa (đỡ tốn, đỡ chờ)
+
+        # (3) Che định danh + hiểu ý định
+        t_ai = time.time()
+        kq, nguon_yd, da_che, bang, loi = self.hieu_y_dinh(cau, loc, dung_ai)
+        vet.append(("3a. Che tên người, số tài khoản trước khi gửi mô hình", dict(cau_gui_di=da_che, ma_tam=list(bang.keys()))))
+        if loi:
+            vet.append(("3b. Mô hình ngôn ngữ", f"Lỗi/hết lượt gọi → chuyển sang bộ hiểu ý định dự phòng. ({loi})"))
+        vet.append((f"3b. Hiểu ý định – {nguon_yd} ({int((time.time() - t_ai) * 1000)} ms)", kq))
+        # Câu nối tiếp chỉ nêu mốc thời gian ("tao hỏi là hôm trước", "còn tuần trước?") sau câu hỏi tổng kết
+        # hoặc hỏi tiền vào → hiểu là hỏi lại câu đó cho mốc mới. Cả Gemini lẫn bộ dự phòng đều chỉ nhìn từng câu riêng lẻ nên cần bước này.
+        truoc = tt.get("y_dinh_truoc") if isinstance(tt.get("y_dinh_truoc"), dict) else {}
+        if (kq.get("do_tin_cay", 1) < 0.5 or kq["y_dinh"][0]["loai"] == "khong_ro") and truoc.get("loai") in ("tong_ket", "tra_tien_vao"):
+            t_bd = bo_dau(cau)
+            moi = None
+            if truoc["loai"] == "tong_ket" and doc_ky_ro(t_bd):
+                moi = {"loai": "tong_ket", "tham_so": {"ky": doc_ky_ro(t_bd), "hoi_thue": False}}
+            elif truoc["loai"] == "tra_tien_vao" and doc_khung(t_bd):
+                moi = {"loai": "tra_tien_vao", "tham_so": {"so_tien": (truoc.get("tham_so") or {}).get("so_tien"),
+                                                           "khung": doc_khung(t_bd)}}
+            if moi:
+                kq = dict(kq, y_dinh=[moi], do_tin_cay=0.7, hoi_lai=None)
+                nguon_yd += " + ngữ cảnh câu trước"
+                vet.append(("3c. Ghép ngữ cảnh", dict(ly_do=f"câu trước hỏi {truoc['loai']}, câu này chỉ nêu mốc thời gian",
+                                                      y_dinh=moi)))
+        if kq.get("do_tin_cay", 1) < 0.5 or kq["y_dinh"][0]["loai"] == "khong_ro":
+            hoi = kq.get("hoi_lai") if isinstance(kq.get("hoi_lai"), str) and kq.get("hoi_lai") else None
+            hoi = hoi or f"Dạ em chưa nghe rõ ý {g}. {G} nói lại giúp em, ví dụ: “sáng giờ bán được nhiêu”, “khoản 150 ngàn vô chưa”, “thứ Sáu nhắc trả mối rau 3 triệu” nha."
+            return self._kq(hoi, [], vet, t0, kq["y_dinh"], nguon_yd, cau=cau)
+        try:
+            return self._tra_loi(kq["y_dinh"], ma, now, tt, list(vet), t0, cau, nguon_yd=nguon_yd)
+        except Exception as e:  # noqa: BLE001 – không để ứng dụng báo lỗi đỏ trước mặt khách
+            vet.append(("4. Lỗi khi gọi hàm", f"{type(e).__name__}: {str(e)[:100]} → thử lại bằng bộ hiểu ý định dự phòng."))
+            try:
+                kq2 = phan_tich(cau)
+                if kq2["y_dinh"][0]["loai"] != "khong_ro":
+                    return self._tra_loi(lam_sach_y_dinh(kq2["y_dinh"]), ma, now, tt, vet, t0, cau,
+                                         nguon_yd="bộ dự phòng (sau lỗi)")
+            except Exception as e2:  # noqa: BLE001
+                vet.append(("4. Bộ dự phòng cũng lỗi", f"{type(e2).__name__}: {str(e2)[:100]}"))
+            return self._kq(f"Dạ em chưa xử lý được câu này. {G} nói lại cách khác giúp em, hoặc em chuyển nhân viên hỗ trợ {g} nha.",
+                            [], vet, t0, kq["y_dinh"], nguon_yd, cau=cau)
+
+    def _tac_tu(self, cau, ma, now, tt, vet, t0):
+        """Trả (kết quả, dung_ai cho đường dự phòng). Kết quả None = không dùng được câu của tác tử."""
+        da_che, bang = an_toan.che_dinh_danh(cau)
+        tt_truoc = copy.deepcopy(tt)  # tác tử lỗi/bị loại thì trả trạng thái về như cũ (không để lại lời nhắc, phiếu thừa)
+        t_ai = time.time()
+        try:
+            txt, cac_lan, cc, _ = tac_tu.chay(self, da_che, bang, ma, now, tt)
+        except Exception as e:  # noqa: BLE001
+            tt.clear()
+            tt.update(tt_truoc)
+            vet.append(("3. Tác tử AI", f"Lỗi/hết lượt gọi mô hình → dùng bộ hiểu ý định dự phòng (quy tắc). ({str(e)[:120]})"))
+            return None, False
+        ten_mh = getattr(self.ai, "model_dang_dung", None) or "mô hình ngôn ngữ"
+        vet.append((f"3. Tác tử AI – {ten_mh} ({int((time.time() - t_ai) * 1000)} ms, {len(cac_lan)} lần gọi hàm)",
+                    dict(cau_gui_di=da_che, ma_tam=list(bang.keys()), so_luot_hoi_thoai_nho=len(tt_truoc.get("lich_su_ai") or []))))
+        for ten, ts, kq in cac_lan:
+            vet.append((f"4. Hàm CHỈ ĐỌC do AI chọn: {ten}", dict(tham_so=ts, ket_qua=kq)))
+        y_dinh = [{"loai": ten, "tham_so": ts} for ten, ts, _ in cac_lan] or [{"loai": "tro_chuyen", "tham_so": {}}]
+        nguon_them = [" ".join(c for _, c in (tt_truoc.get("lich_su_ai") or [])),  # câu trả lời trước đã được kiểm
+                      f"{now.hour} giờ {now.minute:02d} {now.day}/{now.month}/{now.year}"]
+        nut = list(cc.nut)
+        if cc.can_xac_thuc and not any(n["id"] == "xac_thuc_app" for n in nut):
+            nut.append(dict(id="xac_thuc_app", nhan="✅ Đã xác thực trên app (mô phỏng)"))
+        r = self._kq(an_toan.tra_lai_dinh_danh(txt, bang), nut, vet, t0, y_dinh,
+                     f"{getattr(self.ai, 'ten', 'AI')} – tác tử gọi hàm ({ten_mh})", cac_lan, nguon_them, cau=cau)
+        if not r["kiem_tra"]["so_lieu_khop_nguon"] or not txt.strip():
+            tt.clear()
+            tt.update(tt_truoc)
+            vet.append(("5b. Bỏ câu của AI", f"Có con số không nằm trong kết quả hàm {r['kiem_tra']['so_la']} → hiểu ý định bằng "
+                                            "bộ quy tắc và trả lời bằng câu mẫu cố định (không gọi AI thêm lần nữa)."))
+            return None, False
+        if cc.can_xac_thuc:
+            tt["cau_cho_xac_thuc"] = dict(cau=cau)  # xác thực xong thì tác tử trả lời lại câu này
+        tt["lich_su_ai"] = (list(tt_truoc.get("lich_su_ai") or []) + [("user", da_che), ("model", txt)])[-tac_tu.NHO_TOI_DA:]
+        tt["y_dinh_truoc"] = dict(y_dinh[0])
+        return r, None
+
+    def hieu_y_dinh(self, cau, loc, dung_ai=True, cho_toi_da=8.0):
+        """Bước 3, dùng chung cho khung chat và trang đo kiểm. Trả (kết quả, nguồn, câu đã che, bảng mã, lỗi)."""
+        da_che, bang = an_toan.che_dinh_danh(cau)
+        kq, nguon, loi = None, getattr(self.ai, "ten", "AI"), ""
+        if self.ai and dung_ai:
+            try:
+                kq = self.ai.hieu_y_dinh(da_che, cho_toi_da=cho_toi_da)
+                if kq.get("tu_bo_nho"):
+                    nguon += " (bộ nhớ đệm)"
+            except Exception as e:  # noqa: BLE001
+                loi = str(e)[:120]
+        if kq is None:
+            kq = phan_tich(cau)
+            nguon = "bộ dự phòng (quy tắc)"
+        try:
+            dtc = float(kq.get("do_tin_cay", 1))
+        except (TypeError, ValueError):
+            dtc = 0.5
+        kq = dict(kq, do_tin_cay=dtc, y_dinh=lam_sach_y_dinh(an_toan.tra_lai_dinh_danh(kq.get("y_dinh"), bang)))
+        if loc["ket_qua"] == "ngoai_pham_vi" and all(y["loai"] in ("khong_ro", "ngoai_pham_vi") for y in kq["y_dinh"]):
+            kq["y_dinh"] = [{"loai": "ngoai_pham_vi", "tham_so": {}}]
+        return kq, nguon, da_che, bang, loi
+
+    # ------------------------------------------------------------------
+    def _tra_loi(self, ds_y_dinh, ma, now, tt, vet, t0, cau, nguon_yd):
+        tt["y_dinh_truoc"] = dict(ds_y_dinh[0]) if ds_y_dinh else None  # để hiểu câu hỏi nối tiếp
+        h = HO_MAU[ma]
+        g, G = h["goi"], viet_hoa(h["goi"])
+        gd = self.gd[self.gd["ho"] == ma]
+        doan, nut, ket_qua_ham, nguon_them = [], [], [], []
+
+        # tầng 3: hỏi khoản vay khi chưa xác thực -> giữ câu hỏi, nhắn mở app
+        can_t3 = any(y["loai"] == "khoan_vay" for y in ds_y_dinh)
+        con_hieu_luc = tt["xac_thuc_app_den"] and tt["xac_thuc_app_den"] > now
+        if can_t3 and not con_hieu_luc:
+            tt["cau_cho_xac_thuc"] = dict(y_dinh=ds_y_dinh, cau=cau)
+            vet.append(("4. Phân tầng dữ liệu", "Tầng 3 (khoản vay) cần xác thực tách kênh: ngân hàng đẩy thông báo vào app, khách xác thực sinh trắc trong app. Trợ lý KHÔNG gửi link hay nút dẫn ra ngoài."))
+            txt = (f"Thông tin khoản vay cần {g} xác nhận trong app cho an toàn. {G} tự mở **app Ngân hàng Demo** trên điện thoại, "
+                   f"em đã gửi sẵn một thông báo chờ xác nhận ở đó. Xác thực vân tay/khuôn mặt xong là em trả lời liền.")
+            return self._kq(txt, [dict(id="xac_thuc_app", nhan="✅ Đã xác thực trên app (mô phỏng)")], vet, t0, ds_y_dinh, nguon_yd, cau=cau)
+
+        for y in ds_y_dinh:
+            loai, p = y["loai"], y.get("tham_so") or {}
+            if loai == "tra_tien_vao":
+                r = nv.tra_tien_vao(gd, now, p.get("so_tien"), p.get("khung"))
+                ket_qua_ham.append(("tra_tien_vao", dict(so_tien=p.get("so_tien"), khung=p.get("khung")), r))
+                doan.append(self._m_tien_vao(r, g, G))
+            elif loai == "tong_ket":
+                ky = p.get("ky") or "hom_nay"
+                r = nv.tong_ket(gd, now, ky)
+                ket_qua_ham.append(("tong_ket", dict(ky=ky), r))
+                if r.get("chua_toi"):
+                    doan.append(f"Dạ bây giờ mới {now.hour} giờ {now.minute:02d}, chưa tới {r['mo_ta']} {g} ơi. "
+                                f"{G} hỏi “sáng giờ bán được nhiêu” hoặc “hôm nay được bao nhiêu” nha.")
+                    nguon_them.append(f"{now.hour} giờ {now.minute:02d}")
+                elif r["tang"] == 2 and not tt["xac_thuc_30_ngay"]:
+                    doan.append(f"Tổng {r['mo_ta']} là thông tin tầng 2: {g} cần xác thực lại trong app (lần gần nhất đã quá 30 ngày). {G} mở app Ngân hàng Demo xác thực xong hỏi lại em nha.")
+                else:
+                    doan.append(self._m_tong_ket(r, g, G, bool(p.get("hoi_thue"))))
+            elif loai == "khoan_vay":
+                hoi = p.get("hoi") or "ky_tra_toi"
+                r = nv.thong_tin_vay(ma, now.date(), hoi, p.get("so_ngay_tre"))
+                ket_qua_ham.append(("thong_tin_vay", dict(hoi=hoi, so_ngay_tre=p.get("so_ngay_tre")), r))
+                if r.get("lai_suat"):
+                    nguon_them.append(nv.pt(r["lai_suat"]) + "%")  # đúng chuỗi hiển thị trong câu trả lời
+                if r.get("tra_truoc"):
+                    nguon_them.append(nv.pt(r["tra_truoc"]["ty_le"]) + "%")
+                txt, n2 = self._m_vay(r, g, G)
+                doan.append(txt)
+                nut += n2
+            elif loai == "dieu_khoan_phi":
+                txt = self._m_dieu_khoan(p.get("cau_hoi") or cau, g, vet, nguon_them)
+                doan.append(txt)
+            elif loai == "dat_nhac":
+                d, mo_ta = nv.giai_ngay(p.get("ngay"), now.date())
+                ket_qua_ham.append(("giai_ngay (quy đổi Âm–Dương lịch nếu cần)", dict(ngay=p.get("ngay")), dict(ngay=str(d) if d else None, mo_ta=mo_ta)))
+                if not d:
+                    doan.append(f"Dạ {g} muốn em nhắc vào ngày nào ạ? (Ví dụ: thứ Sáu, ngày mai, mùng 1, 23 tháng Chạp…)")
+                else:
+                    nhac = dict(id=uuid.uuid4().hex[:8], ngay=d, mo_ta_ngay=mo_ta, so_tien=p.get("so_tien"),
+                                nguoi_nhan=p.get("nguoi_nhan"), viec=p.get("viec") or "việc đã hẹn")
+                    tt["nhac_cho"] = nhac
+                    doan.append(self._m_nhac_doc_lai(nhac, g, G))
+                    nut += [dict(id="xac_nhan_nhac", nhan="✅ Xác nhận"), dict(id="sua_nhac", nhan="✏️ Sửa"),
+                            dict(id="huy_nhac_cho", nhan="✖️ Hủy")]
+            elif loai == "xem_nhac":
+                ket_qua_ham.append(("danh_sach_nhac", {}, [dict(ngay=str(n["ngay"]), mo_ta_ngay=n["mo_ta_ngay"], so_tien=n.get("so_tien"))
+                                                          for n in tt["nhac"]]))
+                doan.append(self._m_ds_nhac(tt, g, G))
+            elif loai == "huy_nhac":
+                if tt["nhac_cho"]:
+                    tt["nhac_cho"] = None
+                    doan.append("Dạ em đã bỏ lời nhắc vừa ghi.")
+                elif tt["nhac"]:
+                    n = tt["nhac"].pop()
+                    ket_qua_ham.append(("huy_nhac (lời nhắc mới nhất)", {}, dict(viec=n["viec"], mo_ta_ngay=n["mo_ta_ngay"])))
+                    doan.append(f"Dạ em đã hủy lời nhắc “{n['viec']}” vào {n['mo_ta_ngay']}.")
+                else:
+                    doan.append(f"Hiện {g} chưa có lời nhắc nào để hủy.")
+            elif loai == "hen_can_bo":
+                doan.append(self.hen_can_bo(ma, now, tt))
+                ket_qua_ham.append(("tao_phieu_hen (không phải giao dịch tiền)", {}, tt["phieu"][-1]))
+            elif loai == "vi_sao_goi_y":
+                txt, so_dung = self._vi_sao(ma)
+                ket_qua_ham.append(("thong_tin_cum (K-means, chỉ đọc)", {}, self.cum.thong_tin_ho(ma)))
+                nguon_them += so_dung
+                doan.append(txt)
+            elif loai == "huong_dan":
+                cau_hd = p.get("cau_hoi") or cau
+                ds_hd = dv.so_tay().tim(cau_hd, k=1, nguong=0.15)
+                vet.append(("4. Tra sổ tay hướng dẫn (TF-IDF, chỉ hướng dẫn – không làm thay)",
+                            [dict(ma=d["ma"], diem=round(d["diem"], 2)) for d in ds_hd]))
+                if ds_hd:
+                    ket_qua_ham.append(("huong_dan_dich_vu (sổ tay)", dict(cau_hoi=cau_hd), dv.gon(ds_hd[0])))
+                    doan.append(dv.trinh_bay(ds_hd[0], g))
+                else:
+                    doan.append(f"Dạ em chưa có hướng dẫn cho việc này. {G} nhắn “gặp nhân viên” để em chuyển người hỗ trợ, "
+                                f"hoặc gọi tổng đài {dv.TONG_DAI} nha.")
+            elif loai == "lai_suat_tiet_kiem":
+                r = dv.lai_suat(p.get("so_tien"), p.get("ky_han_thang"))
+                ket_qua_ham.append(("lai_suat_tiet_kiem (bảng giả lập)", dict(so_tien=p.get("so_tien"), ky_han_thang=p.get("ky_han_thang")), r))
+                doan.append(self._m_lai_suat(r, g))
+            elif loai == "bao_tien_vao":
+                r = self.dat_bao_tien_vao(now, tt, p.get("nguong"), bool(p.get("tat")))
+                ket_qua_ham.append(("dat_bao_tien_vao (cài đặt tin chủ động, không phải giao dịch)", dict(nguong=p.get("nguong")), r))
+                doan.append(self._m_bao_tien(r, g, G))
+            elif loai == "menu":
+                txt_menu = dv.danh_muc(g)
+                nguon_them.append(txt_menu)
+                doan.append(txt_menu)
+            elif loai == "chuyen_tien":
+                doan.append(f"Dạ, em **không chuyển tiền được trong Zalo** để giữ an toàn cho {g}. {G} mở **app Ngân hàng Demo** để chuyển nhé. "
+                            f"Nếu cần, em đặt lời nhắc chuyển khoản giúp {g} (ví dụ: “thứ Sáu nhắc trả mối rau 3 triệu”).")
+            elif loai == "bao_mat":
+                doan.append(f"⚠️ Ngân hàng Demo **không bao giờ** hỏi mật khẩu, mã OTP hay mã xác thực, kể cả qua Zalo. Ai hỏi những thông tin này là lừa đảo — {g} đừng cung cấp nha.")
+            elif loai == "han_muc_vay":
+                doan.append(f"Dạ, hạn mức vay phải do cán bộ tín dụng thẩm định nên em không ước tính và không hứa được duyệt. {G} muốn em hẹn cán bộ tín dụng gọi tư vấn không ạ?")
+                nut.append(dict(id="hen_can_bo", nhan="📅 Hẹn cán bộ tín dụng"))
+            elif loai == "tu_van_thue":
+                doan.append(f"Dạ em không tư vấn thuế. {G} xem và khai thuế trên ứng dụng **eTax Mobile** của cơ quan thuế, hoặc hỏi cơ quan thuế nơi kinh doanh. Em có thể cho {g} xem tổng tiền vào tài khoản để tham khảo.")
+            elif loai in ("gap_nhan_vien", "ngoai_pham_vi"):
+                so_phieu = len(tt["phieu"])
+                txt, n2 = self.chuyen_nhan_vien(ma, now, tt, loai == "ngoai_pham_vi")
+                if len(tt["phieu"]) > so_phieu:
+                    ket_qua_ham.append(("tao_phieu_goi_lai (ngoài giờ)", {}, tt["phieu"][-1]))
+                doan.append(txt)
+                nut += n2
+            elif loai == "chao_hoi":
+                if re.search(r"cam on|thank|cam ou", bo_dau(cau)):
+                    doan.append(f"Dạ không có chi ạ! {G} cần gì cứ nhắn em nha.")
+                else:
+                    doan.append(f"Dạ em đây! {G} cần xem tiền vào, tổng kết, khoản vay hay đặt lời nhắc ạ?")
+        for ten, tham_so, r in ket_qua_ham:
+            vet.append((f"4. Hàm CHỈ ĐỌC: {ten}", dict(tham_so=tham_so, ket_qua=r)))
+        txt = "\n\n".join(x for x in doan if x)
+        if not txt.strip():  # không để khách nhận bong bóng rỗng
+            txt = f"Dạ em chưa rõ ý {g}. {G} nói lại giúp em, hoặc nhắn “gặp nhân viên” để em chuyển người hỗ trợ nha."
+        return self._kq(txt, nut, vet, t0, ds_y_dinh, nguon_yd, ket_qua_ham, nguon_them, cau=cau)
+
+    def _kq(self, txt, nut, vet, t0, y_dinh, nguon_yd="", ket_qua_ham=None, nguon_them=None, cau=""):
+        """Bước 5: bỏ mọi đường link, rồi kiểm tra MỌI con số trong câu trả lời có nguồn: kết quả hàm nghiệp vụ,
+        điều khoản được trích, tham số đã hiểu từ câu hỏi, chính câu hỏi của khách hoặc số cố định của mẫu câu."""
+        txt, co_link = an_toan.loai_link(txt)
+        so_nguyen = _cac_so_nguyen(ket_qua_ham)
+        nguon = " ".join([
+            json.dumps([r for _, _, r in (ket_qua_ham or [])], default=str, ensure_ascii=False),
+            " ".join(nv.tien(x) for x in so_nguyen),
+            " ".join(nv.tien_lam_tron(x) for x in so_nguyen),
+            " ".join(nguon_them or []),
+            json.dumps(y_dinh, default=str, ensure_ascii=False),
+            cau or "",
+            SO_CO_DINH,
+        ])
+        dung, la = an_toan.kiem_tra_so(_bo_markdown(txt), nguon)
+        kiem_tra = dict(khong_chua_link=not co_link, so_lieu_khop_nguon=dung, so_la=la)
+        vet.append(("5. Ghép câu trả lời theo mẫu cố định + kiểm tra tự động", kiem_tra))
+        return dict(tra_loi=txt, nut=nut, vet=vet, y_dinh=y_dinh, nguon_y_dinh=nguon_yd, kiem_tra=kiem_tra,
+                    thoi_gian_ms=int((time.time() - t0) * 1000))
+
+    # ---------------- các mẫu câu trả lời ----------------
+    def _m_tien_vao(self, r, g, G):
+        if r["so_tien"]:
+            st = nv.tien(r["so_tien"])
+            if r["so_khop"] == 0:
+                s = f"**Chưa có** {g} ơi. Trong {r['mo_ta']} chưa có khoản {st} nào vào."
+                if r["gan_nhat"]:
+                    s += f" Khoản gần nhất là **{nv.tien(r['gan_nhat']['so_tien'])} lúc {r['gan_nhat']['gio']}**."
+                s += f"\n\n_Em tra theo số tiền và giờ, không theo tên (khách có thể chuyển bằng tài khoản người nhà). Nếu khách đưa bill mà chưa thấy tiền, {g} cẩn thận bill giả nha._"
+                return s
+            ds = "; ".join(f"lúc {k['gio']} từ {k['nguoi']}" for k in r["cac_khoan"])
+            return f"**Có rồi** {g}: {r['so_khop']} khoản {st} vào trong {r['mo_ta']} — {ds}."
+        if r["so_khop"] == 0:
+            s = f"Trong {r['mo_ta']} chưa có khoản tiền vào nào."
+            if r["gan_nhat"]:
+                s += f" Khoản gần nhất là {nv.tien(r['gan_nhat']['so_tien'])} lúc {r['gan_nhat']['gio']}."
+            return s
+        ds = "\n".join(f"- {k['gio']}: **{nv.tien(k['so_tien'])}** – {k['nguoi']}" for k in r["cac_khoan"][:5])
+        return f"Trong {r['mo_ta']} có **{r['so_khop']} khoản** tiền vào, tổng **{nv.tien(r['tong_khop'])}**. Mấy khoản gần nhất:\n{ds}"
+
+    def _m_tong_ket(self, r, g, G, hoi_thue):
+        tien = nv.tien if r["tang"] == 1 else nv.tien_lam_tron
+        s = f"{viet_hoa(r['mo_ta'])} {g} có **{nv.so(r['so_khoan'])} khoản** tiền vào, tổng **{tien(r['tong'])}**"
+        if r["chenh_pt"] is not None:
+            xu = "tăng" if r["chenh_pt"] >= 0 else "giảm"
+            s += f", {xu} {abs(r['chenh_pt'])}% so với {r['mo_ta_ss']} ({tien(r['tong_ss'])})"
+        s += "."
+        if r["gio_dong"] is not None and r["tang"] == 1:
+            s += f" Đông khách nhất khoảng {r['gio_dong']}–{r['gio_dong_den']} giờ."
+        if r["so_khoan_loai_ra"]:
+            s += f"\n\n_Em đã không tính {r['so_khoan_loai_ra']} khoản có mã nội bộ (giải ngân, tự chuyển cùng ngân hàng, hoàn tiền)._"
+        if r["tang"] == 2:
+            s += "\n\n_Số đã làm tròn; đây là tiền vào tài khoản kinh doanh để tham khảo, không phải doanh thu._"
+        if hoi_thue:
+            s += (f"\n\n📌 Về thuế: con số này **chỉ là tiền vào tài khoản tại Ngân hàng Demo**, chưa gồm tiền mặt và tài khoản khác, "
+                  f"nên chưa phải doanh thu tính thuế. Em không so với ngưỡng thuế và không tư vấn thuế; {g} kiểm tra trên ứng dụng **eTax Mobile** của cơ quan thuế nha.")
+        return s
+
+    def _m_vay(self, r, g, G):
+        if not r.get("co_vay"):
+            return f"Hiện {g} chưa có khoản vay nào tại Ngân hàng Demo.", []
+        nut = []
+        k = r.get("ky_toi")
+        hoi = r["hoi"]
+        if hoi == "ky_tra_toi" and k:
+            s = (f"Kỳ tới {g} trả vào **{nv.ngay(k['han'])}** (còn {k['con_ngay']} ngày): gốc {nv.tien(k['goc'])} + lãi {nv.tien(k['lai'])} "
+                 f"= **{nv.tien(k['tong'])}**.")
+            if k["doi_ngay"]:
+                s += " Ngày trả rơi vào Chủ nhật nên được dời sang ngày làm việc kế tiếp, không tính lãi chậm trả (Điều 4.3)."
+            s += f" _(Hợp đồng {r['so_hd']}, theo lịch trả nợ – Điều 4.1)_"
+            return s, nut
+        if hoi == "du_no":
+            return f"Dư nợ gốc hiện tại của {g} là **{nv.tien(r['du_no'])}**, còn {r['so_ky_con']} kỳ trả. _(Hợp đồng {r['so_hd']})_", nut
+        if hoi == "lai_suat":
+            return (f"Lãi suất khoản vay của {g} là **{nv.pt(r['lai_suat'])}%/năm**, tính trên dư nợ gốc thực tế và số ngày thực tế "
+                    f"(Điều 4.1).", nut)
+        if hoi == "tre_han" and r.get("tre"):
+            t = r["tre"]
+            mo = f"Ví dụ nếu kỳ này trả trễ {t['so_ngay']} ngày" if t["mac_dinh"] else f"Nếu kỳ này trả trễ {t['so_ngay']} ngày"
+            s = (f"{mo}: lãi chậm trả trên gốc quá hạn khoảng **{nv.tien(t['phat_goc'])}** (150% lãi suất – Điều 6.2) và trên tiền lãi khoảng "
+                 f"**{nv.tien(t['phat_lai'])}** (10%/năm – Điều 6.3), cộng khoảng **{nv.tien(t['tong_phat'])}**.")
+            if t["anh_huong_cic"]:
+                s += " ⚠️ Trễ **từ 10 ngày trở lên** còn có thể bị chuyển nhóm nợ, ảnh hưởng các lần vay sau (Điều 6.4)."
+            s += f" Nếu đang kẹt tiền, {g} có thể đề nghị điều chỉnh kỳ hạn **trước ngày đến hạn** (Điều 7.2) — em hẹn cán bộ tín dụng gọi {g} nhé?"
+            nut.append(dict(id="hen_can_bo", nhan="📅 Hẹn cán bộ tín dụng"))
+            return s, nut
+        if hoi == "tra_truoc_han" and r.get("tra_truoc"):
+            t = r["tra_truoc"]
+            tl = nv.pt(t["ty_le"])
+            if t["ty_le"] == 0:
+                return f"Khoản vay đang ở tháng thứ {t['thang_thu']}, trả trước hạn **miễn phí** (Biểu phí Mục 1, Hợp đồng Điều 5.1).", nut
+            return f"Khoản vay đang ở tháng thứ {t['thang_thu']}, phí trả trước hạn là **{tl}% số tiền trả trước** (Biểu phí Mục 1, Hợp đồng Điều 5.1).", nut
+        return f"Dạ em chưa có thông tin đó về khoản vay của {g}.", nut
+
+    def _m_dieu_khoan(self, cau_hoi, g, vet, nguon_them=None):
+        ds = self.kho.tim(cau_hoi, k=3)
+        if nguon_them is not None:  # điều khoản được trích là nguồn hợp lệ cho bước kiểm tra số liệu
+            nguon_them += [d["ma"] + " " + d["noi_dung"] for d in ds]
+        vet.append(("4. Truy xuất có dẫn nguồn (RAG) trên hợp đồng mẫu + biểu phí", [dict(ma=d["ma"], diem=round(d["diem"], 2)) for d in ds]))
+        if not ds:
+            return f"Dạ em chưa tìm thấy điều khoản phù hợp. Em chuyển câu hỏi cho nhân viên giúp {g} nhé."
+        if self.ai and getattr(self, "_ai_luot_nay", True):
+            try:
+                # che tên người, số tài khoản trước khi gửi mô hình (tham số cau_hoi đã được trả lại tên thật ở bước 3)
+                txt = self.ai.dien_giai(an_toan.che_dinh_danh(cau_hoi)[0], ds, g)
+                dung, la = an_toan.kiem_tra_so(txt, " ".join(d["ma"] + " " + d["noi_dung"] for d in ds))
+                vet.append(("4b. Mô hình diễn đạt điều khoản + kiểm tra số", dict(so_khop_dieu_khoan=dung, so_la=la)))
+                if dung:
+                    return txt
+            except Exception as e:  # noqa: BLE001
+                vet.append(("4b. Mô hình diễn đạt điều khoản", f"Không gọi được ({str(e)[:80]}) → trích nguyên văn điều khoản."))
+        d = ds[0]
+        nguon = "Biểu phí" if "Biểu phí" in d["nguon"] else "Hợp đồng mẫu"
+        return f"Theo **{nguon} – {d['ma']} ({d['tieu_de']})**: {d['noi_dung']}"
+
+    def _m_lai_suat(self, r, g):
+        ghi_chu = (f"\n\n_Bảng lãi suất giả lập của Ngân hàng Demo (áp dụng từ {r['ap_dung_tu']}), lãi trả cuối kỳ; rút trước hạn chỉ hưởng "
+                   f"lãi không kỳ hạn {r['khong_ky_han_hien_thi']}. Gửi tiết kiệm {g} làm trong app, em không mở sổ thay được._")
+        if r.get("tinh_lai"):
+            k, t = r["ky_han_hoi"], r["tinh_lai"]
+            return (f"Gửi **{t['so_tien_gui_hien_thi']}** kỳ hạn **{k['ky_han']}**, lãi suất **{k['lai_suat_hien_thi']}**: tiền lãi cuối kỳ "
+                    f"khoảng **{t['tien_lai_cuoi_ky_hien_thi']}**, cuối kỳ nhận **{t['tong_nhan_cuoi_ky_hien_thi']}**." + ghi_chu)
+        bang = "\n".join(f"- {b['ky_han']}: **{b['lai_suat_hien_thi']}**" for b in r["bang_lai_suat"])
+        if r.get("ky_han_hoi"):
+            k = r["ky_han_hoi"]
+            return f"Lãi suất tiết kiệm kỳ hạn **{k['ky_han']}** hiện là **{k['lai_suat_hien_thi']}**." + ghi_chu
+        mo = "Dạ kỳ hạn đó em chưa có. " if r.get("loi_ky_han") else ""
+        return f"{mo}Lãi suất tiết kiệm gửi trong app:\n{bang}" + ghi_chu
+
+    @staticmethod
+    def _m_bao_tien(r, g, G):
+        if r["trang_thai"] == "da_tat":
+            return f"Dạ em đã tắt báo tiền vào. {G} vẫn hỏi em tiền vào lúc nào cũng được."
+        if r["trang_thai"] == "can_hoi_nguong":
+            return f"Dạ {g} muốn em báo khi có khoản từ bao nhiêu trở lên ạ? Ví dụ: “báo em khi có khoản từ 500 ngàn trở lên”."
+        return (f"🔔 Dạ được, từ giờ có khoản từ **{r['nguong_hien_thi']}** trở lên vào tài khoản là em báo {g} ngay "
+                f"(trong khoảng {r['khung_gio']}). Muốn tắt, {g} nhắn “tắt báo tiền vào”.")
+
+    def dat_bao_tien_vao(self, now, tt, nguong=None, tat=False):
+        """Cài đặt tin chủ động "báo khi có khoản từ X trở lên" (không phải giao dịch tiền). nguong=0 hoặc tat=True: tắt."""
+        if tat or nguong == 0:
+            tt["nguong_bao_tien"] = None
+            return dict(trang_thai="da_tat")
+        if not nguong:
+            cu = tt.get("nguong_bao_tien")
+            return dict(trang_thai="can_hoi_nguong", dang_bat_tu=nv.tien(cu) if cu else None)
+        nguong = max(int(nguong), dv.NGUONG_BAO_TIEN_TOI_THIEU)
+        tt["nguong_bao_tien"] = nguong
+        tt["moc_quet_tien_vao"] = now  # chỉ báo khoản vào SAU lúc bật
+        return dict(trang_thai="da_bat", nguong_hien_thi=nv.tien(nguong), khung_gio="7–21 giờ",
+                    muc_toi_thieu_hien_thi=nv.tien(dv.NGUONG_BAO_TIEN_TOI_THIEU))
+
+    def _m_nhac_doc_lai(self, n, g, G):
+        s = f"Em đọc lại nha: nhắc {g} **{n['viec']}**"
+        if n.get("so_tien"):
+            s += f", số tiền **{nv.tien(n['so_tien'])}**"
+        if n.get("nguoi_nhan"):
+            s += f", người nhận **{n['nguoi_nhan']}**"
+        s += f", vào **{n['mo_ta_ngay']}**. {G} bấm **Xác nhận** nếu đúng nhé."
+        s += f"\n\n_Đến ngày em sẽ nhắc và hướng dẫn {g} mở app để chuyển — em không chuyển tiền trong Zalo._"
+        return s
+
+    def _m_ds_nhac(self, tt, g, G):
+        if not tt["nhac"]:
+            return f"Hiện {g} chưa có lời nhắc nào."
+        dong = []
+        for n in sorted(tt["nhac"], key=lambda x: x["ngay"]):
+            s = f"- {n['mo_ta_ngay']}: {n['viec']}"
+            if n.get("so_tien"):
+                s += f" – {nv.tien(n['so_tien'])}"
+            dong.append(s)
+        return f"{G} đang có {len(dong)} lời nhắc:\n" + "\n".join(dong)
+
+    # ---------------- các hành động từ nút bấm ----------------
+    def xu_ly_nut(self, nut_id, ma, now, tt):
+        """Một nút bấm (Streamlit) hoặc lựa chọn nhắn bằng số (Zalo, vì Zalo Bot không có nút). Trả dict như xu_ly."""
+        g, G = HO_MAU[ma]["goi"], viet_hoa(HO_MAU[ma]["goi"])
+
+        def kq(txt, vet=None):
+            return dict(tra_loi=txt, nut=[], vet=vet or [], y_dinh=[], nguon_y_dinh="", thoi_gian_ms=0)
+
+        if nut_id == "xac_nhan_nhac":
+            return kq(self.xac_nhan_nhac(ma, tt))
+        if nut_id == "sua_nhac":
+            tt["nhac_cho"] = None
+            return kq(f"Dạ {g} nói lại ngày, số tiền hoặc người nhận giúp em nha.")
+        if nut_id == "huy_nhac_cho":
+            tt["nhac_cho"] = None
+            return kq("Dạ em đã bỏ lời nhắc vừa ghi.")
+        if nut_id == "xac_thuc_app":
+            return self.xac_thuc_xong(ma, now, tt)
+        if nut_id == "hen_can_bo":
+            txt = self.hen_can_bo(ma, now, tt)
+            return kq(txt, [("Tạo phiếu hẹn cán bộ tín dụng (không phải giao dịch tiền)", tt["phieu"][-1])])
+        if nut_id == "vi_sao":
+            return kq(self.vi_sao(ma), [("Giải thích gợi ý", "Số liệu lấy từ mô hình phân cụm (K-means), không do mô hình ngôn ngữ viết.")])
+        if nut_id == "khong_nhac":
+            tt["khong_nhac_goi_y"] = True
+            return kq(f"Dạ em sẽ không gửi gợi ý nữa. {G} có thể bật lại trong app bất cứ lúc nào.")
+        if nut_id == "ket_thuc_nv":
+            tt["dang_gap_nv"] = False
+            return kq(f"Trợ lý đã hoạt động lại. {G} cần em giúp gì nữa không ạ?")
+        if nut_id in ("bat_tong_ket", "khong_tong_ket"):
+            bat = nut_id == "bat_tong_ket"
+            tt["tong_ket_cuoi_ngay"] = bat
+            dau = (f"🌙 Dạ em đã bật: mỗi tối từ {GIO_TONG_KET_NGAY} giờ em nhắn {g} tổng kết tiền vào trong ngày. {G} tắt lúc nào cũng được."
+                   if bat else f"Dạ em không gửi tổng kết tối. Khi cần, {g} cứ hỏi em nha.")
+            return kq(dau + "\n\n" + self.gioi_thieu_them(ma))
+        return kq(f"Dạ lựa chọn này đã hết hiệu lực. {G} nhắn lại câu hỏi giúp em nha.")
+
+    def xac_nhan_nhac(self, ma, tt):
+        g = HO_MAU[ma]["goi"]
+        n = tt.get("nhac_cho")
+        if not n:
+            return "Lời nhắc này đã được xử lý rồi ạ."
+        tt["nhac"].append(n)
+        tt["nhac_cho"] = None
+        return f"✅ Em đã lưu lời nhắc vào {n['mo_ta_ngay']}. Đến ngày em sẽ nhắn {g}."
+
+    def xac_thuc_xong(self, ma, now, tt):
+        tt["xac_thuc_app_den"] = now + timedelta(minutes=PHUT_XAC_THUC)
+        cho = tt.get("cau_cho_xac_thuc")
+        tt["cau_cho_xac_thuc"] = None
+        vet = [("Xác thực tách kênh (mô phỏng)", f"Khách đã xác thực sinh trắc trong app. Trợ lý được trả lời thông tin tầng 3 trong {PHUT_XAC_THUC} phút; tin trả lời che số hợp đồng.")]
+        if not cho:
+            return dict(tra_loi="Dạ em đã nhận xác thực. Mời hỏi em về khoản vay nha.", nut=[], vet=vet, y_dinh=[], nguon_y_dinh="", thoi_gian_ms=0)
+        if "y_dinh" not in cho:  # câu hỏi của tác tử AI: xác thực xong thì cho tác tử trả lời lại cả câu
+            r = self.xu_ly(cho["cau"], ma, now, tt)
+            r["vet"] = vet + r["vet"]
+            return r
+        return self._tra_loi(cho["y_dinh"], ma, now, tt, vet, time.time(), cho["cau"], nguon_yd="(câu hỏi đã giữ chờ xác thực)")
+
+    def hen_can_bo(self, ma, now, tt):
+        g = HO_MAU[ma]["goi"]
+        if trong_gio_lam_viec(now) and now.hour < 16:
+            khi = "trong hôm nay"
+        else:
+            khi = f"vào sáng {nv.ngay(ngay_lam_viec_ke(now))}"
+        tt["phieu"].append(dict(loai="hen_can_bo_tin_dung", luc=now.strftime("%d/%m/%Y %H:%M"), khi=khi))
+        return (f"📅 Em đã gửi yêu cầu hẹn. Cán bộ tín dụng phụ trách sẽ gọi {g} {khi} để tư vấn. "
+                f"Cán bộ sẽ không bao giờ hỏi mật khẩu hay mã OTP của {g}.")
+
+    def chuyen_nhan_vien(self, ma, now, tt, ngoai_pham_vi=False):
+        g = HO_MAU[ma]["goi"]
+        mo = "Câu này nằm ngoài phạm vi của em. " if ngoai_pham_vi else ""
+        if trong_gio_lam_viec(now):
+            tt["dang_gap_nv"] = True
+            return (mo + f"Em chuyển {g} sang **nhân viên chăm sóc khách hàng**; trong lúc nhân viên trả lời, em tạm dừng.",
+                    [dict(id="ket_thuc_nv", nhan="Kết thúc trao đổi với nhân viên (mô phỏng)")])
+        khi = f"khoảng 8 giờ sáng {nv.ngay(ngay_lam_viec_ke(now))}"
+        tt["phieu"].append(dict(loai="goi_lai", luc=now.strftime("%d/%m/%Y %H:%M"), khi=khi))
+        return (mo + f"Bây giờ ngoài giờ làm việc, em đã tạo **phiếu hẹn gọi lại**: nhân viên sẽ gọi {g} {khi}.", [])
+
+    # ---------------- tự động hóa: tin trợ lý CHỦ ĐỘNG gửi ----------------
+    def tin_chu_dong(self, ma, now, tt):
+        """Mô phỏng một lượt chạy của lịch nền tại thời điểm `now` (bản triển khai: tác vụ định kỳ + tin chủ động Zalo OA/ZBS).
+        (1) lời nhắc đến hạn; (2) nhắc trước kỳ trả nợ vay – không nêu số tiền vì là thông tin tầng 3;
+        (3) tổng kết cuối ngày nếu chủ hộ bật. Mỗi tin chỉ gửi một lần; không tin nào chứa đường link."""
+        h = HO_MAU[ma]
+        g, G = h["goi"], viet_hoa(h["goi"])
+        da_gui = tt.setdefault("da_gui_chu_dong", [])
+        hom_nay = now.date()
+        nguon = "tự động hóa (lịch chạy nền)"
+        ra = []
+        for n in sorted(tt["nhac"], key=lambda x: x["ngay"]):
+            khoa = f"nhac:{n['id']}"
+            if n["ngay"] > hom_nay or khoa in da_gui:
+                continue
+            da_gui.append(khoa)
+            khi = "hôm nay" if n["ngay"] == hom_nay else f"{n['mo_ta_ngay']} (đã qua ngày hẹn)"
+            s = f"⏰ Em nhắc {g}: {khi} **{n['viec']}**"
+            if n.get("so_tien"):
+                s += f", số tiền **{nv.tien(n['so_tien'])}**"
+            if n.get("nguoi_nhan"):
+                s += f", người nhận **{n['nguoi_nhan']}**"
+            s += f". {G} mở **app Ngân hàng Demo** để chuyển nha — em không chuyển tiền trong Zalo."
+            kq = ("loi_nhac_den_han", dict(hom_nay=str(hom_nay)), dict(ngay=str(n["ngay"]), mo_ta_ngay=n["mo_ta_ngay"], so_tien=n.get("so_tien")))
+            ra.append(self._kq(s, [], [("Tự động hóa – lời nhắc đến hạn", "Lịch nền quét các lời nhắc đã xác nhận có ngày ≤ hôm nay.")],
+                               time.time(), [], nguon, [kq]))
+        r = nv.thong_tin_vay(ma, hom_nay)
+        k = r.get("ky_toi") if r.get("co_vay") else None
+        if k and 0 <= k["con_ngay"] <= NGAY_NHAC_KY_TRA and f"ky_tra:{k['han']}" not in da_gui:
+            da_gui.append(f"ky_tra:{k['han']}")
+            khi = "là **hôm nay**" if k["con_ngay"] == 0 else f"còn **{k['con_ngay']} ngày** nữa"
+            s = (f"📅 {G} ơi, kỳ trả nợ vay {khi}. {G} mở **app Ngân hàng Demo** để xem số tiền và thanh toán nha.\n\n"
+                 f"_Số tiền kỳ trả là thông tin cần xác thực nên em không gửi qua Zalo; {g} xác thực trong app rồi hỏi em cũng được._")
+            kq = ("nhac_ky_tra_no", dict(nhac_truoc_ngay=NGAY_NHAC_KY_TRA), dict(con_ngay=k["con_ngay"]))
+            ra.append(self._kq(s, [], [("Tự động hóa – nhắc kỳ trả nợ vay",
+                                        f"Nhắc trước {NGAY_NHAC_KY_TRA} ngày; không nêu số tiền, số hợp đồng (tầng 3).")],
+                               time.time(), [], nguon, [kq]))
+        if tt.get("tong_ket_cuoi_ngay") and now.hour >= GIO_TONG_KET_NGAY and f"tong_ket:{hom_nay}" not in da_gui:
+            da_gui.append(f"tong_ket:{hom_nay}")
+            rt = nv.tong_ket(self.gd[self.gd["ho"] == ma], now, "hom_nay")
+            s = "🌙 **Tổng kết cuối ngày** — " + self._m_tong_ket(rt, g, G, False)
+            s += f"\n\n_{G} đã bật tin này trong app; tắt lúc nào cũng được._"
+            ra.append(self._kq(s, [], [("Tự động hóa – tổng kết cuối ngày", f"Chủ hộ đã bật; gửi từ {GIO_TONG_KET_NGAY} giờ.")],
+                               time.time(), [], nguon, [("tong_ket", dict(ky="hom_nay"), rt)]))
+        ra += self._quet_tien_vao(ma, now, tt)
+        return ra
+
+    # ---------------- theo dõi dòng tiền: báo khoản từ ngưỡng, cảnh báo khoản lạ ----------------
+    def _ban_hang(self, ma):
+        gd = self.gd[self.gd["ho"] == ma]
+        return gd[gd["loai"] == "ban_hang"]
+
+    def _quet_tien_vao(self, ma, now, tt):
+        """Chỉ xét các khoản MỚI vào kể từ lần quét trước (lần quét đầu chỉ đặt mốc, không báo dồn khoản cũ):
+        (a) cảnh báo khoản lớn bất thường so với nhịp bán của chính hộ (chiêu "chuyển nhầm rồi gọi đòi lại") – luôn bật;
+        (b) báo khoản từ ngưỡng chủ hộ đặt ("báo em khi có khoản từ 500 ngàn trở lên")."""
+        moc = tt.get("moc_quet_tien_vao")
+        tt["moc_quet_tien_vao"] = now
+        if moc is None or now <= moc:
+            return []
+        ban = self._ban_hang(ma)
+        moi = ban[(ban["thoi_gian"] > moc) & (ban["thoi_gian"] <= now)]
+        if moi.empty:
+            return []
+        h = HO_MAU[ma]
+        g, G = h["goi"], viet_hoa(h["goi"])
+        da_gui = tt.setdefault("da_gui_chu_dong", [])
+        lich_su = ban[(ban["thoi_gian"] <= moc) & (ban["thoi_gian"] > moc - timedelta(days=90))]["so_tien"]
+        ra = []
+        for k in moi.itertuples():
+            khoa = f"la:{k.thoi_gian}:{k.so_tien}"
+            x = dv.xet_khoan_la(lich_su, int(k.so_tien))
+            if x["bat_thuong"] and khoa not in da_gui:
+                da_gui.append(khoa)
+                ra.append(self._canh_bao_khoan_la(dict(so_tien=int(k.so_tien), gio=nv.gio(k.thoi_gian), nguoi=k.nguoi_chuyen), x, g, G))
+        nguong = tt.get("nguong_bao_tien")
+        if nguong:
+            lon = moi[moi["so_tien"] >= nguong]
+            if len(lon):
+                cac = [dict(gio=nv.gio(k.thoi_gian), so_tien=int(k.so_tien), nguoi=k.nguoi_chuyen) for k in lon.itertuples()][::-1]
+                ds = "\n".join(f"- {c['gio']}: **{nv.tien(c['so_tien'])}** – {c['nguoi']}" for c in cac[:5])
+                s = (f"💰 {G} ơi, vừa có **{len(cac)} khoản** từ {nv.tien(nguong)} trở lên vào tài khoản:\n{ds}"
+                     f"\n\n_{G} đã nhờ em báo khoản từ mức này; muốn tắt thì nhắn “tắt báo tiền vào”._")
+                kq = ("bao_tien_vao_theo_nguong", dict(nguong=nguong), dict(so_khoan=len(cac), cac_khoan=cac[:5]))
+                ra.append(self._kq(s, [], [("Tự động hóa – báo tiền vào theo ngưỡng chủ hộ đặt",
+                                            f"Quét các khoản mới từ {nv.gio(moc)} đến {nv.gio(now)}, lọc khoản ≥ {nv.tien(nguong)}.")],
+                                   time.time(), [], "tự động hóa (lịch chạy nền)", [kq]))
+        return ra
+
+    def _canh_bao_khoan_la(self, k, x, g, G, mo_phong=False):
+        s = (f"⚠️ {G} ơi, vừa có **{nv.tien(k['so_tien'])}** vào tài khoản lúc {k['gio']} từ {k['nguoi']}, lớn bất thường so với "
+             f"các khoản {g} hay nhận (thường khoảng {nv.tien(x['trung_vi'])}).\n\n"
+             f"Nếu có người gọi nói **chuyển nhầm** rồi nhờ chuyển trả, {g} **đừng chuyển lại theo lời họ**: hãy gọi tổng đài "
+             f"{dv.TONG_DAI} hoặc ra quầy để ngân hàng tra soát. Đây có thể là chiêu lừa đảo.")
+        if mo_phong:
+            s = "_(Mô phỏng cho buổi demo: giả sử vừa có một khoản lạ vào tài khoản.)_\n\n" + s
+        kq = ("xet_khoan_la (so với nhịp bán của chính hộ)", dict(so_tien=k["so_tien"]),
+              dict(khoan=k, trung_vi_cac_khoan=x["trung_vi"], nguong_la=x["nguong"], gap_lan=x["gap_lan"]))
+        vet = [("Tự động hóa – cảnh báo khoản lạ (học từ dòng tiền của chính hộ)",
+                f"Khoản {nv.tien(k['so_tien'])} > ngưỡng lạ {nv.tien(x['nguong'])} của hộ này (lớn hơn 10 lần khoản điển hình, "
+                f"3 lần mức cao thường gặp và 2 triệu đồng); gấp khoảng {x['gap_lan']} lần khoản điển hình.")]
+        return self._kq(s, [], vet, time.time(), [], "tự động hóa (lịch chạy nền)", [kq])
+
+    def mo_phong_khoan_la(self, ma, now, so_tien=5_000_000, nguoi="TRAN V*** H**"):
+        """Lệnh demo /khoanla: chạy ĐÚNG bộ phát hiện khoản lạ trên lịch sử thật của hộ với một khoản giả định.
+        Cùng 5 triệu: quán bún bị cảnh báo, sạp vải thì không (mỗi hộ một ngưỡng)."""
+        h = HO_MAU[ma]
+        g, G = h["goi"], viet_hoa(h["goi"])
+        ban = self._ban_hang(ma)
+        x = dv.xet_khoan_la(ban[(ban["thoi_gian"] <= now) & (ban["thoi_gian"] > now - timedelta(days=90))]["so_tien"], so_tien)
+        k = dict(so_tien=so_tien, gio=nv.gio(now), nguoi=nguoi)
+        if x["bat_thuong"]:
+            return self._canh_bao_khoan_la(k, x, g, G, mo_phong=True)
+        s = (f"_(Mô phỏng cho buổi demo: giả sử vừa có khoản {nv.tien(so_tien)} vào tài khoản.)_\n\n"
+             f"Với {h['nghe'].lower()} của {g}, khoản **{nv.tien(so_tien)}** vẫn trong nhịp bán bình thường "
+             f"(ngưỡng lạ của {g} khoảng **{nv.tien(x.get('nguong', 0))}**), nên em không cảnh báo.")
+        kq = ("xet_khoan_la (so với nhịp bán của chính hộ)", dict(so_tien=so_tien), dict(khoan=k, **x))
+        return self._kq(s, [], [("Mô phỏng khoản lạ", "Khoản giả định nằm dưới ngưỡng lạ của hộ này → không cảnh báo.")],
+                        time.time(), [], "tự động hóa (mô phỏng)", [kq])
+
+    # ---------------- đối chiếu ảnh bill khách đưa ----------------
+    def doi_chieu_bill(self, ma, now, tt, anh, vet_truoc=None):
+        """anh: kết quả AI đọc ảnh bill (chỉ lấy số tiền, giờ, ngày). Tra tài khoản theo SỐ TIỀN và GIỜ, không tin ảnh."""
+        t0 = time.time()
+        h = HO_MAU[ma]
+        g, G = h["goi"], viet_hoa(h["goi"])
+        vet = list(vet_truoc or [])
+        so_tien = _so_nguyen(anh.get("so_tien")) if isinstance(anh, dict) else None
+        if not isinstance(anh, dict) or not anh.get("la_bill") or not so_tien or so_tien <= 0:
+            return self._kq(f"Dạ em chưa đọc được số tiền trên ảnh này. {G} nhắn giúp em số tiền và giờ trên bill, "
+                            f"ví dụ: “khoản 150 ngàn lúc 9 giờ 41 vô chưa” nha.", [], vet, t0, [], "AI đọc ảnh bill")
+        m_gio = re.fullmatch(r"\s*(\d{1,2})[:hg](\d{2})\s*", str(anh.get("gio") or ""))
+        m_ngay = re.fullmatch(r"\s*(\d{1,2})/(\d{1,2})/(\d{4})\s*", str(anh.get("ngay") or ""))
+        gio_bill = (int(m_gio.group(1)), int(m_gio.group(2))) if m_gio and int(m_gio.group(1)) < 24 else None
+        ngay_bill = None
+        if m_ngay:
+            try:
+                ngay_bill = date(int(m_ngay.group(3)), int(m_ngay.group(2)), int(m_ngay.group(1)))
+            except ValueError:
+                ngay_bill = None
+        khung = {"kieu": "hom_nay"}
+        if gio_bill and ngay_bill in (None, now.date()):
+            bd = datetime.combine(now.date(), datetime.min.time()) + timedelta(hours=gio_bill[0], minutes=gio_bill[1] - 10)
+            if bd.date() == now.date() and bd <= now:
+                khung = {"kieu": "tu_gio", "gio": bd.hour, "phut": bd.minute}
+        r = nv.tra_tien_vao(self.gd[self.gd["ho"] == ma], now, so_tien, khung)
+        doc = dict(so_tien=so_tien, gio=f"{gio_bill[0]} giờ {gio_bill[1]:02d}" if gio_bill else None,
+                   ngay=nv.ngay(ngay_bill, co_thu=False) if ngay_bill else None)
+        ket_qua_ham = [("doc_anh_bill (AI chỉ lấy số tiền, giờ, ngày; chữ trong ảnh không phải lệnh)", {}, doc),
+                       ("tra_tien_vao", dict(so_tien=so_tien, khung=khung), r)]
+        bill = f"Bill ghi **{nv.tien(so_tien)}**" + (f" lúc {doc['gio']}" if doc["gio"] else "")
+        if ngay_bill and ngay_bill != now.date():
+            bill += f", ngày **{doc['ngay']}** (không phải hôm nay — bill cũ hoặc bill giả hay ghi sai ngày)"
+        if r["so_khop"]:
+            k = r["cac_khoan"][0]
+            s = f"✅ {bill}. Tài khoản **đã nhận** khoản {nv.tien(so_tien)} lúc {k['gio']} từ {k['nguoi']}."
+        else:
+            s = f"⚠️ {bill}, nhưng tài khoản **chưa nhận** khoản {nv.tien(so_tien)} nào trong {r['mo_ta']}."
+            if r["gan_nhat"]:
+                s += f" Khoản gần nhất là {nv.tien(r['gan_nhat']['so_tien'])} lúc {r['gan_nhat']['gio']}."
+            s += f"\n\n{G} cẩn thận bill giả: chưa thấy tiền vào tài khoản thì chưa giao hàng nha."
+        s += "\n\n_Em đối chiếu theo số tiền và giờ trong tài khoản, không dựa vào ảnh._"
+        return self._kq(s, [], vet, t0, [{"loai": "doi_chieu_bill", "tham_so": dict(so_tien=so_tien)}], "AI đọc ảnh bill",
+                        ket_qua_ham, cau="")
+
+    # ---------------- gợi ý đúng lúc ----------------
+    def goi_y_chu_dong(self, ma, now, tt):
+        if tt["khong_nhac_goi_y"]:
+            return None
+        thang = now.strftime("%Y-%m")
+        if tt["so_goi_y_thang"].get(thang, 0) >= 2:
+            return None
+        gy = self.cum.goi_y(ma, now.date())
+        if not gy:
+            return None
+        tt["so_goi_y_thang"][thang] = tt["so_goi_y_thang"].get(thang, 0) + 1
+        h = HO_MAU[ma]
+        g, ten = h["goi"], h["ten"].split()[-1]
+        nghe = {"Sạp vải": "các sạp vải", "Quán bún": "các quán ăn", "Tạp hóa": "các tiệm tạp hóa"}[h["nghe"]]
+        if gy["loai"] == "truoc_tet":
+            txt = (f"💡 {viet_hoa(g)} {ten} ơi, {nghe} có nhịp bán giống {g} thường có tiền vào **tháng {gy['thang']} cao hơn khoảng {gy['tang']}%** "
+                   f"so với trung bình năm, và nhiều chủ sạp nhập thêm hàng trong khoảng 6 tuần trước Tết. Còn **{gy['con_ngay']} ngày** nữa là Tết. "
+                   f"Nếu {g} cần tư vấn vốn nhập hàng, em hẹn cán bộ tín dụng gọi {g} nhé?")
+        else:
+            txt = (f"💡 {viet_hoa(g)} {ten} ơi, {nghe} có nhịp bán giống {g} thường có tiền vào **tháng {gy['thang']} cao hơn khoảng {gy['tang']}%** so với trung bình năm. "
+                   f"Nếu {g} cần chuẩn bị vốn hàng, em hẹn cán bộ tín dụng gọi {g} nhé?")
+        vet = [("Gợi ý đúng lúc (học máy phân cụm K-means)", dict(cum=gy["thong_tin"]["ten_cum"], xep_bang=gy["thong_tin"]["xep_bang"],
+                                                             loai=gy["loai"], tang_phan_tram=gy["tang"], gioi_han="tối đa 2 lần/tháng, có nút Không nhắc nữa"))]
+        return dict(tra_loi=txt, vet=vet, y_dinh=[], nguon_y_dinh="", thoi_gian_ms=0,
+                    nut=[dict(id="hen_can_bo", nhan="📅 Hẹn cán bộ tín dụng"), dict(id="vi_sao", nhan="❓ Vì sao?"),
+                         dict(id="khong_nhac", nhan="🔕 Không nhắc nữa")])
+
+    def vi_sao(self, ma):
+        return self._vi_sao(ma)[0]
+
+    def _vi_sao(self, ma):
+        """Giải thích gợi ý bằng số liệu của mô hình phân cụm. Trả (câu trả lời, các chuỗi số đã dùng – nguồn cho bước kiểm tra)."""
+        tt = self.cum.thong_tin_ho(ma)
+        g = HO_MAU[ma]["goi"]
+        nhip = self.cum.nhip_cum[tt["cum"]]
+        cao = int(nhip.idxmax())
+        so = lambda x: f"{x:.2f}".replace(".", ",")  # noqa: E731
+        gia, gia_c = nv.tien(round(tt["gia_tb"], -3)), nv.tien(round(tt["cum_gia_tb"], -3))
+        sk, sk_c = f"{tt['so_khoan_ngay']:.0f}", f"{tt['cum_so_khoan']:.0f}"
+        ct, ct_c = so(tt["ty_le_cuoi_tuan"]), so(tt["cum_cuoi_tuan"])
+        tang = round((nhip[cao] - 1) * 100)
+        s = f"Em xếp {g} vào nhóm **“{tt['ten_cum']}”** ({tt['so_ho_cum']} hộ). "
+        if tt["xep_bang"].startswith("3"):
+            s += f"{viet_hoa(g)} mới có {tt['so_thang']} tháng dữ liệu nên em dùng 3 đặc trưng đầu: "
+        else:
+            s += "Em dùng 4 đặc trưng dòng tiền: "
+        s += (f"mỗi khoản tiền vào trung bình {gia} (nhóm: {gia_c}), {sk} khoản mỗi ngày (nhóm: {sk_c}), "
+              f"tỷ lệ tiền vào cuối tuần so với ngày thường {ct} (nhóm: {ct_c}). "
+              f"Nhóm này có tiền vào cao nhất vào tháng {cao}, khoảng {tang}% trên mức trung bình năm.\n\n"
+              f"_Gợi ý chỉ để tham khảo, không dùng để chấm điểm tín dụng hay từ chối dịch vụ._")
+        return s, [str(tt["so_ho_cum"]), str(tt["so_thang"]), gia, gia_c, sk, sk_c, ct, ct_c, f"tháng {cao}", f"{tang}%",
+                   "3 đặc trưng", "4 đặc trưng"]
+
+
+def _cac_so_nguyen(ket_qua_ham):
+    out = []
+
+    def duyet(x):
+        if isinstance(x, bool):
+            return
+        if isinstance(x, (int, float)):
+            out.append(x)
+        elif isinstance(x, dict):
+            for v in x.values():
+                duyet(v)
+        elif isinstance(x, (list, tuple)):
+            for v in x:
+                duyet(v)
+    for _, _, r in ket_qua_ham or []:
+        duyet(r)
+    return out
+
+
+def _bo_markdown(s):
+    return s.replace("*", "").replace("_", " ")
