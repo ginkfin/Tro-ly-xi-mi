@@ -69,6 +69,38 @@ def _ten_ngau_nhien(rng, n):
     return _HO_A[i[:, 0]] + " " + _LOT_CHE[i[:, 1]] + " " + _TEN_CHE[i[:, 2]]
 
 
+# Khách quen: mỗi hộ có một nhóm người hay chuyển khoản lặp lại (đời thật: khách ăn sáng mỗi ngày, quán nhỏ lấy sỉ, tiệm may).
+# Gán SAU khi sinh giao dịch, bằng bộ số ngẫu nhiên riêng → không đổi số tiền, giờ giấc của bất kỳ giao dịch nào.
+KHACH_QUEN = {  # (số người, tỷ lệ giao dịch do khách quen chuyển)
+    "lan": (18, 0.30), "tam": (30, 0.40), "hoa": (12, 0.25),
+}
+
+
+def _nhom_khach_quen(stt, so_nguoi):
+    rng = np.random.default_rng([2026, 55, stt])
+    ten, da_co = [], set()
+    while len(ten) < so_nguoi:
+        t = che_ten(f"{HO[rng.integers(len(HO))]} {LOT[rng.integers(len(LOT))]} {TEN[rng.integers(len(TEN))]}")
+        if t not in da_co:
+            da_co.add(t)
+            ten.append(t)
+    w = 1 / np.arange(1, so_nguoi + 1) ** 0.8  # vài người chuyển rất thường xuyên, còn lại thỉnh thoảng
+    return np.array(ten, dtype=object), np.cumsum(w / w.sum())
+
+
+def _gan_khach_quen(stt, ma, names):
+    """Thay tên người chuyển của một phần giao dịch bằng khách quen. Hai bộ số ngẫu nhiên riêng, rút theo thứ tự thời gian
+    → giao dịch của một ngày giữ nguyên người chuyển dù dữ liệu kéo dài thêm ngày mới."""
+    so_nguoi, ty_le = KHACH_QUEN[ma]
+    ten, tich_luy = _nhom_khach_quen(stt, so_nguoi)
+    n = len(names)
+    co = np.random.default_rng([2026, 56, stt]).random(n) < ty_le
+    chon = np.searchsorted(tich_luy, np.random.default_rng([2026, 57, stt]).random(n))
+    out = names.copy()
+    out[co] = ten[np.minimum(chon[co], so_nguoi - 1)]
+    return out
+
+
 @lru_cache(maxsize=None)
 def _ngay_tet(nam):
     return am_sang_duong(1, 1, nam)
@@ -161,11 +193,15 @@ def giao_dich_ca_ngay(hom_nay: date) -> pd.DataFrame:
                         NGAN_HANG, "tu_chuyen"))
         rec.append((ma, datetime.combine(hom_nay - timedelta(days=9), time(14, 2)), 35_000,
                     "HOAN TIEN MA DS-88213", NGAN_HANG, "hoan_tien"))
+    ten_theo_ho = {}
+    for k in khoi:
+        ten_theo_ho.setdefault(k[0], []).append(k[3])
+    ten_theo_ho = {ma: _gan_khach_quen(list(bat_dau).index(ma), ma, np.concatenate(ds)) for ma, ds in ten_theo_ho.items()}
     ban = pd.DataFrame({
         "ho": np.concatenate([np.full(len(k[1]), k[0], dtype=object) for k in khoi]),
         "thoi_gian": np.concatenate([k[1] for k in khoi]),
         "so_tien": np.concatenate([k[2] for k in khoi]),
-        "nguoi_chuyen": np.concatenate([k[3] for k in khoi]),
+        "nguoi_chuyen": np.concatenate([ten_theo_ho[ma] for ma in dict.fromkeys(k[0] for k in khoi)]),
         "ngan_hang_gui": np.where(np.concatenate([k[4] for k in khoi]), "Ngân hàng khác", NGAN_HANG),
         "loai": "ban_hang",
     })

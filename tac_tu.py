@@ -16,6 +16,7 @@ from datetime import date, datetime, time as dtime, timedelta
 
 import an_toan
 import dich_vu as dv
+import dong_tien as dtn
 import nghiep_vu as nv
 from du_lieu import HO_MAU, KHOAN_VAY
 
@@ -23,7 +24,8 @@ SO_BUOC_TOI_DA = 4  # số vòng gọi hàm tối đa cho 1 câu hỏi
 NHO_TOI_DA = 6  # số lượt (khách + trợ lý) gần nhất mô hình được nhớ (3 cặp hỏi–đáp; ít lượt = ít token)
 THU = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ nhật"]
 KY_HOP_LE = ["hom_nay", "sang_nay", "chieu_nay", "hom_qua", "hom_kia", "tuan_nay", "tuan_truoc", "thang_nay",
-             "thang_truoc", "nam_nay"]
+             "thang_truoc", "nam_nay", "quy_nay", "quy_truoc", "nam_truoc"]
+KY_DONG_TIEN = ["hom_nay", "hom_qua", "hom_kia", "tuan_nay", "tuan_truoc", "thang_nay", "thang_truoc"]
 
 # Lời dặn CỐ ĐỊNH (giống nhau cho mọi khách, mọi lúc) → được lưu đệm cùng khai báo hàm. Phần thay đổi nằm trong BOI_CANH.
 HD_TAC_TU = """Bạn là trợ lý AI của "Ngân hàng Demo" (ngân hàng giả định, dữ liệu giả lập), trò chuyện qua Zalo với chủ hộ kinh doanh nhỏ.
@@ -48,7 +50,11 @@ NGUYÊN TẮC BẮT BUỘC
 9. Tên người trong câu hỏi có thể đã thay bằng mã như [TEN_1]: giữ nguyên mã đó khi gọi hàm và khi trả lời.
 10. Không nói về cách em hoạt động bên trong (tên hàm, JSON).
 11. Hướng dẫn dịch vụ: chỉ dựa vào kết quả huong_dan_dich_vu, giữ đúng thứ tự các bước và chép nguyên số tổng đài; luôn nói rõ em không làm thay được trong Zalo; không có trong sổ tay thì mời gặp nhân viên.
-12. Lãi suất tiết kiệm là bảng giả lập của Ngân hàng Demo: gọi lai_suat_tiet_kiem (truyền số tiền, kỳ hạn nếu khách nêu). Khách nhờ báo khi có khoản tiền từ một mức trở lên, hoặc nhờ tắt, thì gọi dat_bao_tien_vao."""
+12. Lãi suất tiết kiệm là bảng giả lập của Ngân hàng Demo: gọi lai_suat_tiet_kiem (truyền số tiền, kỳ hạn nếu khách nêu). Khách nhờ báo khi có khoản tiền từ một mức trở lên, hoặc nhờ tắt, thì gọi dat_bao_tien_vao.
+13. Hỏi LỢI NHUẬN / lời lỗ / "còn lại bao nhiêu": gọi dong_tien. Nói rõ em KHÔNG tính được lợi nhuận thật (ngân hàng không thấy tiền mặt, hàng tồn, chi phí trả tiền mặt), rồi đưa "thu − chi phí qua tài khoản": tiền bán hàng vào, chi phí kinh doanh, còn lại. Không bao giờ gọi tiền vào là lợi nhuận. Rút tiền mặt, chuyển sang tài khoản cá nhân, trả gốc vay KHÔNG phải chi phí. Hỏi tiền ra, trả mối, tiền điện… cũng gọi dong_tien (truyền loai_chi). Hỏi "doanh thu" thì nói rõ đó là tiền chuyển khoản, chưa gồm tiền mặt.
+14. Hỏi một ngày cụ thể (vd "hôm 10/12") hoặc một tháng cụ thể ("tháng 10") thì gọi tong_ket với tham số ngay hoặc thang; không lấy số của hôm nay để trả lời. Hàm báo chua_co_du_lieu thì nói tài khoản chỉ có dữ liệu từ ngày đó.
+15. SỔ NỢ KHÁCH (khách mua chịu, nợ chủ hộ): ghi thì gọi ghi_no, gạch khi khách trả thì gọi gach_no — cả hai chỉ ghi tạm, đọc lại và mời khách bấm xác nhận; xem ai còn nợ thì gọi xem_so_no. Đây không phải giao dịch tiền. "Tui nợ mối X" (chủ hộ nợ người khác) không phải sổ nợ khách: đề nghị đặt lời nhắc trả.
+16. Khách quen, ai chuyển nhiều nhất: gọi khach_quen. Mùa Tết, giáp Tết năm ngoái, Tết còn mấy ngày: gọi mua_tet."""
 
 BOI_CANH = """BỐI CẢNH: khách là {ten} – chủ {nghe} ({mo_ta}); gọi khách là "{goi}".
 Bây giờ là {gio_noi}, {thu} ngày {ngay_noi} (ngày ISO {ngay_iso}). Tình trạng xác thực: {xac_thuc}. Báo tiền vào: {bao_tien}."""
@@ -71,8 +77,32 @@ KHAI_BAO = [
          "một khoản đã vào chưa, có ai chuyển chưa, mấy khoản gần nhất, khoản gần nhất là bao nhiêu.",
          parameters={"type": "object", "properties": {"so_tien": {"type": "integer", "description": "số tiền đồng, vd 150000"},
                                                       "khung": KHUNG}}),
-    dict(name="tong_ket", description="Tổng tiền vào trong một kỳ, so với kỳ trước, giờ đông khách.",
-         parameters={"type": "object", "properties": {"ky": {"type": "string", "enum": KY_HOP_LE}}, "required": ["ky"]}),
+    dict(name="tong_ket", description="Tổng tiền vào trong một kỳ, so với kỳ trước, giờ đông khách. Một ngày cụ thể: truyền ngay; "
+         "một tháng cụ thể: truyền thang (khi đó bỏ qua ky).",
+         parameters={"type": "object", "properties": {"ky": {"type": "string", "enum": KY_HOP_LE},
+                                                      "ngay": {"type": "string", "description": "YYYY-MM-DD, một ngày đã qua"},
+                                                      "thang": {"type": "string", "description": "YYYY-MM, một tháng đã qua"}}}),
+    dict(name="dong_tien", description="Thu − chi QUA TÀI KHOẢN trong một kỳ (tối đa 60 ngày gần nhất): tiền bán hàng vào, chi phí kinh "
+         "doanh theo loại (nhập hàng/trả mối, mặt bằng, điện, nước, lãi vay), tiền ra không phải chi phí (rút tiền mặt, chuyển tài "
+         "khoản cá nhân, trả gốc vay), còn lại. Dùng khi khách hỏi lời lỗ, lợi nhuận, chi bao nhiêu, trả mối bao nhiêu, tiền điện.",
+         parameters={"type": "object", "properties": {"ky": {"type": "string", "enum": KY_DONG_TIEN},
+                                                      "ngay": {"type": "string", "description": "YYYY-MM-DD"},
+                                                      "loai_chi": {"type": "string", "enum": ["nhap_hang", "mat_bang", "dien", "nuoc",
+                                                                                              "lai_vay", "goc_vay", "rut_tien_mat",
+                                                                                              "chuyen_ca_nhan"]}}}),
+    dict(name="khach_quen", description="Khách chuyển khoản nhiều nhất trong kỳ, số khách quay lại, phần tiền từ khách quay lại.",
+         parameters={"type": "object", "properties": {"ky": {"type": "string", "enum": KY_HOP_LE}}}),
+    dict(name="mua_tet", description="Giáp Tết năm ngoái (20 ngày trước mùng 1) tiền vào bao nhiêu so với ngày thường; Tết năm nay ngày "
+         "nào, còn mấy ngày. Dùng để chuẩn bị hàng, vốn cho Tết.", parameters=RONG),
+    dict(name="xem_so_no", description="Sổ nợ khách: ai còn nợ chủ hộ bao nhiêu; gợi ý khoản tiền vào trùng số nợ (có thể là người đó trả).",
+         parameters=RONG),
+    dict(name="ghi_no", description="Ghi tạm một khoản khách nợ chủ hộ (mua chịu). Khách phải bấm xác nhận mới lưu.",
+         parameters={"type": "object", "properties": {"ten": {"type": "string", "description": "cách gọi người nợ, vd 'chị Ba'"},
+                                                      "so_tien": {"type": "integer"}, "ghi_chu": {"type": "string"}},
+                     "required": ["ten", "so_tien"]}),
+    dict(name="gach_no", description="Ghi tạm việc gạch nợ khi người nợ đã trả (bỏ so_tien = trả hết). Khách phải bấm xác nhận.",
+         parameters={"type": "object", "properties": {"ten": {"type": "string"}, "so_tien": {"type": "integer"}},
+                     "required": ["ten"]}),
     dict(name="thong_ke_tien_vao", description="Thống kê tiền vào trong khoảng ngày bất kỳ: theo từng ngày, thứ trong tuần, giờ "
          "hoặc tháng; ngày cao nhất/thấp nhất, trung bình mỗi ngày, khoản lớn nhất.",
          parameters={"type": "object", "properties": {
@@ -224,9 +254,16 @@ class CongCu:
     def _tang_2_bi_chan(self):
         return not self.tt.get("xac_thuc_30_ngay", True)
 
-    def h_tong_ket(self, ky="hom_nay"):
+    def h_tong_ket(self, ky="hom_nay", ngay=None, thang=None):
         ky = ky if ky in KY_HOP_LE else "hom_nay"
-        r = nv.tong_ket(self.gd, self.now, ky)
+        d = None
+        if ngay and _ngay_iso(ngay):
+            ky, d = "ngay", _ngay_iso(ngay)
+        elif thang and _ngay_iso(f"{str(thang).strip()[:7]}-01"):
+            ky, d = "thang_cu_the", _ngay_iso(f"{str(thang).strip()[:7]}-01")
+        r = nv.tong_ket(self.gd, self.now, ky, d)
+        if r.get("chua_co_du_lieu"):
+            return dict(chua_co_du_lieu=True, ky=r["mo_ta"], du_lieu_tu=r["du_lieu_tu"])
         if r["chua_toi"]:
             return dict(chua_toi=True, ky=r["mo_ta"], bay_gio=f"{self.now.hour} giờ {self.now.minute:02d}")
         tang2 = r["tang"] == 2
@@ -240,7 +277,50 @@ class CongCu:
                            + (" Số đã làm tròn (thông tin tầng 2)." if tang2 else ""))
         if r["gio_dong"] is not None and not tang2:
             out["gio_dong_khach_nhat"] = f"{r['gio_dong']}–{r['gio_dong_den']} giờ"
+        if r.get("du_lieu_tu"):
+            out["tai_khoan_co_du_lieu_tu"] = r["du_lieu_tu"]
         return out
+
+    # ---------- dòng tiền, khách quen, mùa Tết, sổ nợ
+    def h_dong_tien(self, ky="thang_nay", ngay=None, loai_chi=None):
+        ky = ky if ky in KY_DONG_TIEN else "thang_nay"
+        d = _ngay_iso(ngay) if ngay else None
+        if d:
+            ky = "ngay"
+        if ky in nv.TANG_2 and self._tang_2_bi_chan():
+            return dict(can_xac_thuc_lai_trong_app=True, ly_do="Thu chi theo tuần/tháng chỉ hiện khi khách đã xác thực lại trong app trong 30 ngày.")
+        return dtn.cong_khai(dtn.dong_tien(self.ma, self.tl.gd, self.now, ky, d, loai_chi))
+
+    def h_khach_quen(self, ky="thang_nay"):
+        ky = ky if ky in KY_HOP_LE else "thang_nay"
+        if ky in nv.TANG_2 and self._tang_2_bi_chan():
+            return dict(can_xac_thuc_lai_trong_app=True, ly_do="Số liệu theo tuần/tháng chỉ hiện khi khách đã xác thực lại trong app.")
+        return dtn.khach_quen(self.gd, self.now, ky)
+
+    def h_mua_tet(self):
+        return dtn.mua_tet(self.gd, self.now)
+
+    def h_xem_so_no(self):
+        return dtn.xem_no(self.tl.doc_so_no(self.ma, self.tt, self.now), self.gd, self.now)
+
+    def h_ghi_no(self, ten="", so_tien=None, ghi_chu=None):
+        txt, nut, kq = self.tl._de_xuat_so_no("ghi_no", dict(ten=ten, so_tien=_so(so_tien), ghi_chu=ghi_chu), self.ma, self.now,
+                                               self.tt, HO_MAU[self.ma]["goi"], HO_MAU[self.ma]["goi"].capitalize())
+        if not nut:
+            return {"loi": "thiếu tên hoặc số tiền, hỏi lại khách"}
+        self.nut = nut
+        return dict(kq[0][2], da_ghi_tam=True, can_khach_bam_xac_nhan=True,
+                    ghi_chu="Đọc lại tên, số tiền (và số nợ sau khi ghi nếu có); mời khách bấm xác nhận. Không phải giao dịch tiền.")
+
+    def h_gach_no(self, ten="", so_tien=None):
+        txt, nut, kq = self.tl._de_xuat_so_no("gach_no", dict(ten=ten, so_tien=_so(so_tien)), self.ma, self.now,
+                                               self.tt, HO_MAU[self.ma]["goi"], HO_MAU[self.ma]["goi"].capitalize())
+        if not nut:
+            con = [x["ten"] for x in self.tl.doc_so_no(self.ma, self.tt, self.now) if x["con_lai"] > 0]
+            return dict(khong_tim_thay=ten, so_no_dang_co=con)
+        self.nut = nut
+        return dict(kq[0][2], da_ghi_tam=True, can_khach_bam_xac_nhan=True,
+                    ghi_chu="Đọc lại: gạch bao nhiêu, còn nợ bao nhiêu; mời khách bấm xác nhận.")
 
     def h_thong_ke_tien_vao(self, tu_ngay, den_ngay, nhom_theo="ngay"):
         a, b = _ngay_iso(tu_ngay), _ngay_iso(den_ngay)

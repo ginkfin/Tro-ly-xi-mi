@@ -194,3 +194,12 @@ class MayChu:
 
     def doc_moc(self):
         return self.doc().get("demo") or {}
+
+    # ---------- sổ nợ khách của từng hộ (chủ hộ ghi/gạch qua Trợ lý Zalo; app chỉ xem)
+    def doc_so_no(self, ma_ho):
+        """None = hộ chưa từng có sổ (để nạp sổ mẫu một lần); [] = sổ trống."""
+        return (self.doc().get("so_no") or {}).get(ma_ho)
+
+    def luu_so_no(self, ma_ho, ds):
+        with self._sua() as d:
+            d.setdefault("so_no", {})[ma_ho] = ds

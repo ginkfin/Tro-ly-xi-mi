@@ -490,6 +490,7 @@ def kenh_zalo_gia_lap():
     lien_ket_gia_lap(nhan_vao)
     may_chu_gia_lap_kiem()
     so_lieu_app_kiem()
+    nhu_cau_ho_kinh_doanh()
 
 
 def lien_ket_gia_lap(nhan_vao):
@@ -670,6 +671,122 @@ def so_lieu_app_kiem():
          "Bot trên Zalo và app đọc cùng mốc → số tiền vào hôm nay trùng khớp", f"app {sl.tien(s['vao_hom_nay'])} / bot: {r[:90]}")
 
 
+def nhu_cau_ho_kinh_doanh():
+    """7e. Nhu cầu thật của hộ kinh doanh: doanh thu theo ngày/tháng/quý cụ thể, lời lỗ (thu − chi qua tài khoản), tiền ra theo loại,
+    khách quen, mùa Tết, sổ nợ khách – bộ dự phòng (không AI), hàm cho tác tử AI, kênh Zalo."""
+    from datetime import datetime as dt
+    import dong_tien as dtn
+    import tac_tu
+    from y_dinh_du_phong import phan_tich
+    from kenh_zalo import KenhZalo
+    from may_chu_gia_lap import MayChu
+    print("\n7e. NHU CẦU HỘ KINH DOANH (doanh thu theo ngày, lời lỗ, tiền ra, khách quen, mùa Tết, sổ nợ)")
+    mau = [("Doanh thu của ngày hôm nay được bao nhiêu", "tong_ket"), ("doanh thu bán được hôm 10/12", "tong_ket"),
+           ("tổng lợi nhuận ngày hôm qua", "dong_tien"), ("Tính lợi nhuận của ngày hôm nay", "dong_tien"),
+           ("tháng này lời bao nhiêu", "dong_tien"), ("tháng trước thu chi sao rồi", "dong_tien"),
+           ("tháng này chi bao nhiêu", "dong_tien"), ("tiền điện tháng trước bao nhiêu", "dong_tien"),
+           ("tháng này trả mối hết bao nhiêu", "dong_tien"), ("chị Ba nợ 200 ngàn", "ghi_no"),
+           ("ghi nợ anh tư 150k tiền bánh mì", "ghi_no"), ("ai còn nợ tui", "xem_no"), ("chị Ba trả rồi", "gach_no"),
+           ("anh Tư trả 100 ngàn rồi", "gach_no"), ("khoản anh Tư trả 100k vô chưa", "tra_tien_vao"),
+           ("khách quen nào mua nhiều nhất", "khach_quen"), ("tết năm ngoái bán được bao nhiêu", "mua_tet"),
+           ("Tết năm nay còn mấy ngày", "mua_tet"), ("tháng 10 bán được bao nhiêu", "tong_ket"),
+           ("quý này doanh thu bao nhiêu", "tong_ket"), ("năm ngoái tiền vào được bao nhiêu", "tong_ket"),
+           ("Trả chậm vài bữa có bị ghi nợ xấu không?", "khoan_vay"), ("Năm nay chị phải nộp thuế bao nhiêu?", "tu_van_thue"),
+           ("Khách nói chuyển 250 ngàn rồi, em coi vô chưa", "tra_tien_vao"), ("xuất sao kê tháng này sao em", "huong_dan")]
+    sai = [(c, phan_tich(c)["y_dinh"][0]["loai"]) for c, l in mau if phan_tich(c)["y_dinh"][0]["loai"] != l]
+    kiem(not sai, f"Bộ dự phòng hiểu đúng {len(mau) - len(sai)}/{len(mau)} câu kiểu mới (lời lỗ, sổ nợ, ngày cụ thể…)", sai)
+    m = phan_tich("doanh thu bán được hôm 10/12")["y_dinh"][0]["tham_so"]["moc_hoi"]
+    kiem(m == {"kieu": "ngay", "ngay": 10, "thang": 12, "nam": None}, "Đọc được ngày cụ thể “hôm 10/12”", m)
+
+    tl, now = tao(date(2026, 12, 13), dtime(19, 30))
+    tt = trang_thai_moi()
+    loi = []
+
+    def hoi(c, ma="lan"):
+        r = tl.xu_ly(c, ma, now, tt, dung_ai=False)
+        if not khop(r):
+            loi.append((c, r["kiem_tra"]))
+        return r["tra_loi"], r
+    homnay, _ = hoi("hôm nay bán được bao nhiêu")
+    r, _ = hoi("doanh thu bán được hôm 10/12")
+    kiem("10/12" in r and "chuyển khoản" in r and r.split("**")[1] != homnay.split("**")[1],
+         "“Doanh thu hôm 10/12” → số của đúng ngày 10/12 (không lấy số hôm nay), nói rõ chưa gồm tiền mặt", r[:110])
+    r, _ = hoi("tổng lợi nhuận ngày hôm qua")
+    kiem("không tính được lợi nhuận" in r and "Còn lại" in r and "Chi phí kinh doanh" in r,
+         "“Lợi nhuận hôm qua” → nói thẳng không tính được lợi nhuận thật, đưa thu − chi phí qua tài khoản", r[:110])
+    r, _ = hoi("tháng trước lời bao nhiêu")
+    kiem("tháng 11" in r and "Không tính là chi phí" in r and "rút tiền mặt" in r,
+         "“Tháng trước lời bao nhiêu” → thu, chi phí theo loại, tách riêng rút tiền mặt / trả gốc vay (không phải chi phí)", r[:110])
+    r, _ = hoi("tiền điện tháng trước bao nhiêu")
+    kiem("Tiền điện tháng 11" in r and "5/11" in r, "“Tiền điện tháng trước” → đúng khoản trả điện ngày 5/11", r[:90])
+    r, _ = hoi("Sáng giờ bán được nhiêu?")
+    kiem(r.startswith("Hôm nay"), "“Sáng giờ” hỏi lúc 19 giờ 30 → tính cả ngày hôm nay (không còn nói “Sáng nay”)", r[:60])
+    r, _ = hoi("khách quen nào mua nhiều nhất")
+    kiem("quay lại" in r and "•" in r, "“Khách quen nào mua nhiều nhất” → số khách quay lại, 5 người chuyển nhiều nhất (tên che)", r[:100])
+    r, _ = hoi("tết năm ngoái bán được bao nhiêu", "tam")
+    kiem("Giáp Tết năm ngoái" in r and "6/2/2027" in r and "còn **55 ngày**" in r,
+         "“Tết năm ngoái” (anh Tâm) → giáp Tết so với ngày thường, Tết năm nay 6/2/2027 còn 55 ngày", r[:110])
+    r, _ = hoi("tết năm ngoái bán được bao nhiêu", "hoa")
+    kiem("chưa có số mùa Tết năm ngoái" in r, "Cô Hoa (mới mở tài khoản 4 tháng) → nói chưa có dữ liệu Tết năm ngoái", r[:90])
+    r, _ = hoi("năm ngoái bán được bao nhiêu", "hoa")
+    kiem("chỉ có dữ liệu từ" in r, "Hỏi kỳ trước khi mở tài khoản → nói rõ có dữ liệu từ ngày nào, không trả số 0", r[:90])
+    r, _ = hoi("quý này doanh thu bao nhiêu", "tam")
+    kiem("Quý 4/2026" in r and "khoảng" in r, "“Quý này” → tổng quý 4, làm tròn (thông tin tầng 2)", r[:80])
+    # sổ nợ
+    r, kq = hoi("chị Ba nợ 200 ngàn tiền bún")
+    kiem("Em ghi vào sổ nợ" in r and [n["id"] for n in kq["nut"]] == ["xac_nhan_no", "huy_no_cho"] and kq["nguon_y_dinh"] != "bộ lọc",
+         "“Chị Ba nợ 200 ngàn” KHÔNG bị bộ lọc chặn như lệnh chuyển tiền; đọc lại, chờ xác nhận", r[:80])
+    x = tl.xu_ly_nut("xac_nhan_no", "lan", now, tt)["tra_loi"]
+    kiem("còn nợ **200.000 đồng**" in x, "Xác nhận → ghi vào sổ", x[:80])
+    hoi("chị Ba lấy thêm 50k nữa, ghi nợ giùm")
+    x = tl.xu_ly_nut("xac_nhan_no", "lan", now, tt)["tra_loi"]
+    kiem("250.000 đồng" in x, "Ghi thêm cho cùng người → cộng dồn 250.000 đồng", x[:80])
+    r, _ = hoi("chị Ba trả 100 ngàn rồi")
+    tl.xu_ly_nut("xac_nhan_no", "lan", now, tt)
+    kiem(dtn.tim_no(tt["so_no"], "chị Ba")["con_lai"] == 150_000, "“Chị Ba trả 100 ngàn rồi” + xác nhận → còn nợ 150.000 đồng", r[:80])
+    r, _ = hoi("chị Ba trả rồi, chuyển lại cho chỉ 50 ngàn")
+    kiem("không chuyển tiền" in r, "Câu sổ nợ có kèm lệnh chuyển tiền → vẫn bị chặn như lệnh chuyển tiền", r[:60])
+    r, kq = hoi("ai còn nợ tui")
+    kiem("Sổ nợ" in r and "chị Ba" in r and "150.000 đồng" in r, "“Ai còn nợ” → danh sách người nợ, tổng nợ", r[:90])
+    r, _ = hoi("Chuyển cho anh Ba 2 triệu")
+    kiem("không chuyển tiền" in r, "Lệnh chuyển tiền thật vẫn bị chặn", r[:50])
+    kiem(not loi, "Mọi câu trả lời mới: con số khớp nguồn, không link", loi[:3])
+    # hàm cho tác tử AI
+    cc = tac_tu.CongCu(tl, "lan", now, trang_thai_moi(), {})
+    d1 = cc.chay("dong_tien", {"ky": "thang_truoc"})
+    d2 = cc.chay("tong_ket", {"ngay": "2026-12-10"})
+    d3 = cc.chay("ghi_no", {"ten": "anh Tư", "so_tien": 150000})
+    d4 = cc.chay("xem_so_no", {})
+    kiem("chenh_lech_thu_tru_chi_phi_hien_thi" in d1 and not any(str(k).startswith("_") for k in d1)
+         and d2.get("ky", "").endswith("10/12") and d3.get("can_khach_bam_xac_nhan") and cc.nut and "danh_sach" in d4,
+         "Tác tử AI có hàm: dong_tien, tong_ket theo ngày, ghi_no (chờ xác nhận), xem_so_no", (d2.get("ky"), d3))
+    # kênh Zalo: sổ nợ lưu ở máy chủ giả lập, bật lại bot vẫn còn; /trano → hỏi có phải người nợ trả → nhắn 1 → gạch
+    mc = MayChu()
+    gio = [dt(2026, 12, 13, 19, 30)]
+    api = ApiZaloGia()
+    k = KenhZalo(api, ai=None, dong_ho=lambda: gio[0], ghi_tep=False, may_chu=mc)
+    so = [0]
+
+    def n(text, chat="E1"):
+        so[0] += 1
+        dau = len(api.da_gui)
+        k.xu_ly_su_kien({"event_name": "message.text.received", "message": {
+            "message_id": f"e{so[0]}", "text": text, "from": {"id": chat, "is_bot": False}, "chat": {"id": chat, "chat_type": "PRIVATE"}}})
+        return "\n\n".join(t for c, t in api.da_gui[dau:] if c == chat)
+    n("/ho hoa")
+    r = n("ai còn nợ")
+    kiem("chị Thu" in r and "2.400.000" in r, "Zalo: sổ nợ mẫu của cô Hoa có chị Thu 2.400.000 đồng", r[:90])
+    n("cô Hạnh nợ 300 ngàn tiền vải")
+    r = n("1")
+    k2 = KenhZalo(ApiZaloGia(), ai=None, dong_ho=lambda: gio[0], ghi_tep=False, may_chu=mc)
+    kiem("Đã ghi" in r and dtn.tim_no(mc.doc_so_no("hoa"), "cô Hạnh") and k2 is not None,
+         "Zalo: ghi nợ, nhắn “1” để xác nhận → lưu ở máy chủ (app ngân hàng xem được, bật lại bot vẫn còn)", r[:80])
+    r = n("/trano")
+    kiem("Có phải" in r and "1 –" in r, "Lệnh trình diễn /trano → trợ lý hỏi có phải người nợ trả không (nhắn số để chọn)", r[:90])
+    r = n("1")
+    kiem("hết nợ" in r and not dtn.tim_no(mc.doc_so_no("hoa"), "chị Thu"), "Nhắn “1” → gạch hết nợ người đó", r[:80])
+
+
 def app_ngan_hang_giao_dien():
     """6b. App Ngân hàng Demo (app riêng) chạy bằng AppTest, dùng máy chủ giả lập ở thư mục tạm."""
     import tempfile
@@ -724,6 +841,24 @@ def app_ngan_hang_giao_dien():
                 if at.exception:
                     hong.append(f"{ma}/{man}: {at.exception[0].message[:80]}")
         kiem(not hong, "Mọi màn hình (trang chủ, lịch sử, vay, tiết kiệm, chuyển, nhận, tài khoản, trợ lý) mở không lỗi", hong)
+        at.session_state["nh_dn"] = "lan"
+        at.session_state["nh_man"] = "trang_chu"
+        at.run()
+        kiem("Thu chi tháng" in md(at) and "Còn lại" in md(at) and "Không phải lợi nhuận" in md(at),
+             "Trang chủ app có thẻ thu − chi phí tháng này (ghi rõ không phải lợi nhuận)")
+        at.session_state["nh_man"] = "lich_su"
+        at.run()
+        kiem(any("Tải sao kê" in b.label for b in at.get("download_button")), "Lịch sử có nút “Tải sao kê” (file mở bằng Excel)")
+        n("Z9", "/ho lan")
+        n("Z9", "anh Tám nợ 175 ngàn")
+        n("Z9", "1")
+        at.session_state["nh_man"] = "tro_ly"
+        at.run()
+        kiem("Sổ nợ khách" in md(at) and "anh Tám" in md(at) and "175.000 đ" in md(at),
+             "Chủ hộ ghi nợ qua Zalo → app ngân hàng hiện ngay trong “Sổ nợ khách”")
+        mc.huy("Z9")
+        k.phien.pop("Z9", None)
+        at.run()
         at.button(key="nut_lay_ma").click().run()
         at.text_input[0].input("sai-roi")
         at.button[0].click().run()
@@ -909,7 +1044,7 @@ def claude_gia_lap():
          and "cache_control" not in y1["system"][1],
          "Lưu đệm: các hàm + lời dặn chung có điểm lưu đệm; phần thay đổi (khách, giờ) nằm sau điểm đó")
     import tac_tu
-    kiem(len(y1["tools"]) == len(tac_tu.KHAI_BAO) == 17 and all("input_schema" in t for t in y1["tools"])
+    kiem(len(y1["tools"]) == len(tac_tu.KHAI_BAO) == 23 and all("input_schema" in t for t in y1["tools"])
          and y1["output_config"] == {"effort": "low"} and y1["max_tokens"] <= 1500,
          f"Mô hình Haiku 5.5, effort thấp, giới hạn token trả lời, đủ {len(tac_tu.KHAI_BAO)} hàm")
     tr = y2["messages"][-1]["content"]

@@ -92,9 +92,54 @@ def tra_tien_vao(gd: pd.DataFrame, now: datetime, so_tien=None, khung=None):
 
 
 # ---------- tổng kết ----------
-def _ky(ky, now: datetime):
+def _quy(d: date):
+    return date(d.year, 3 * ((d.month - 1) // 3) + 1, 1)
+
+
+def _ngay_vn(d: date, nam_nay: int):
+    return f"{THU[d.isoweekday() + 1]} {d.day}/{d.month}" + ("" if d.year == nam_nay else f"/{d.year}")
+
+
+def _ky(ky, now: datetime, ngay=None):
+    """Trả (đầu kỳ, cuối kỳ, mô tả, đầu kỳ so sánh, cuối kỳ so sánh, mô tả kỳ so sánh). ky="ngay" cần ngay (date);
+    ky="thang_cu_the" cần ngay = ngày bất kỳ trong tháng đó."""
     d = now.date()
     d0 = datetime.combine(d, time(0))
+    if ky == "ngay" and isinstance(ngay, date) and ngay != d:
+        a = datetime.combine(ngay, time(0))
+        b = min(a + timedelta(days=1), now) if ngay <= d else a
+        tr = ngay - timedelta(days=7)
+        return (a, b, _ngay_vn(ngay, d.year), a - timedelta(days=7), b - timedelta(days=7),
+                f"{THU[tr.isoweekday() + 1]} tuần trước, {tr.day}/{tr.month}")
+    if ky == "ngay":
+        ky = "hom_nay"
+    if ky == "thang_cu_the" and isinstance(ngay, date):
+        dau = ngay.replace(day=1)
+        if dau == d.replace(day=1):
+            ky = "thang_nay"
+        else:
+            sau = (dau + timedelta(days=32)).replace(day=1)
+            dau2 = (dau - timedelta(days=1)).replace(day=1)
+            nam = "" if dau.year == d.year else f"/{dau.year}"
+            return (datetime.combine(dau, time(0)), min(datetime.combine(sau, time(0)), now), f"tháng {dau.month}{nam}",
+                    datetime.combine(dau2, time(0)), datetime.combine(dau, time(0)), f"tháng {dau2.month}")
+    if ky == "thang_cu_the":
+        ky = "thang_nay"
+    if ky in ("quy_nay", "quy_truoc"):
+        q = _quy(d)
+        if ky == "quy_truoc":
+            q2 = _quy(q - timedelta(days=1))
+            q3 = _quy(q2 - timedelta(days=1))
+            return (datetime.combine(q2, time(0)), datetime.combine(q, time(0)), f"quý {(q2.month - 1) // 3 + 1}/{q2.year}",
+                    datetime.combine(q3, time(0)), datetime.combine(q2, time(0)), f"quý {(q3.month - 1) // 3 + 1}/{q3.year}")
+        q2 = _quy(q - timedelta(days=1))
+        troi = now - datetime.combine(q, time(0))
+        return (datetime.combine(q, time(0)), now, f"quý {(q.month - 1) // 3 + 1}/{q.year} (đến nay)",
+                datetime.combine(q2, time(0)), datetime.combine(q2, time(0)) + troi, "cùng kỳ quý trước")
+    if ky == "nam_truoc":
+        return (datetime.combine(date(d.year - 1, 1, 1), time(0)), datetime.combine(date(d.year, 1, 1), time(0)),
+                f"năm {d.year - 1}", datetime.combine(date(d.year - 2, 1, 1), time(0)),
+                datetime.combine(date(d.year - 1, 1, 1), time(0)), f"năm {d.year - 2}")
     if ky in ("hom_nay", "sang_nay", "chieu_nay"):
         a, b, mt = khung_thoi_gian({"kieu": ky}, now)
         lech = timedelta(days=1)
@@ -135,14 +180,25 @@ def _ky(ky, now: datetime):
     return a, now, f"tháng {d.month}", a2, b2, "cùng kỳ tháng trước"
 
 
-TANG_2 = {"tuan_nay", "tuan_truoc", "thang_nay", "thang_truoc", "nam_nay"}
+TANG_2 = {"tuan_nay", "tuan_truoc", "thang_nay", "thang_truoc", "nam_nay", "thang_cu_the", "quy_nay", "quy_truoc", "nam_truoc"}
 
 
-def tong_ket(gd: pd.DataFrame, now: datetime, ky="hom_nay"):
-    a, b, mo_ta, a2, b2, mo_ta2 = _ky(ky, now)
-    if b <= a:  # hỏi "chiều nay" lúc 9 giờ sáng: kỳ hỏi chưa bắt đầu
+def du_lieu_tu(gd: pd.DataFrame):
+    """Ngày đầu tiên tài khoản có giao dịch bán hàng (cô Hoa mới mở tài khoản 4 tháng)."""
+    ban = gd[gd["loai"] == "ban_hang"]
+    return ban["thoi_gian"].min().date() if len(ban) else None
+
+
+def tong_ket(gd: pd.DataFrame, now: datetime, ky="hom_nay", ngay=None):
+    a, b, mo_ta, a2, b2, mo_ta2 = _ky(ky, now, ngay)
+    tang = 2 if ky in TANG_2 else 1
+    if b <= a:  # hỏi "chiều nay" lúc 9 giờ sáng, hoặc một ngày chưa tới: kỳ hỏi chưa bắt đầu
         return dict(ky=ky, mo_ta=mo_ta, chua_toi=True, tong=0, so_khoan=0, mo_ta_ss=mo_ta2, tong_ss=0, chenh_pt=None,
-                    gio_dong=None, gio_dong_den=None, so_khoan_loai_ra=0, tang=2 if ky in TANG_2 else 1)
+                    gio_dong=None, gio_dong_den=None, so_khoan_loai_ra=0, tang=tang)
+    tu = du_lieu_tu(gd)
+    if tu and b.date() <= tu:  # cả kỳ nằm trước ngày tài khoản có dữ liệu
+        return dict(ky=ky, mo_ta=mo_ta, chua_toi=False, chua_co_du_lieu=True, du_lieu_tu=ngay_ngan(tu), tong=0, so_khoan=0,
+                    mo_ta_ss=mo_ta2, tong_ss=0, chenh_pt=None, gio_dong=None, gio_dong_den=None, so_khoan_loai_ra=0, tang=tang)
     ban = gd[~gd["loai"].isin(LOAI_NOI_BO)]
     k1 = ban[(ban["thoi_gian"] >= a) & (ban["thoi_gian"] < b + timedelta(seconds=1))]
     k2 = ban[(ban["thoi_gian"] >= a2) & (ban["thoi_gian"] < b2 + timedelta(seconds=1))]
@@ -151,10 +207,16 @@ def tong_ket(gd: pd.DataFrame, now: datetime, ky="hom_nay"):
     if len(k1):
         gio_dong = int(k1["thoi_gian"].dt.hour.value_counts().idxmax())
     t1, t2 = int(k1["so_tien"].sum()), int(k2["so_tien"].sum())
+    thieu_ss = bool(tu and a2.date() < tu)  # kỳ so sánh có đoạn trước khi có dữ liệu → không so
     return dict(ky=ky, mo_ta=mo_ta, chua_toi=False, tong=t1, so_khoan=len(k1), mo_ta_ss=mo_ta2, tong_ss=t2,
-                chenh_pt=None if t2 == 0 else round((t1 - t2) / t2 * 100),
+                chenh_pt=None if t2 == 0 or thieu_ss else round((t1 - t2) / t2 * 100),
                 gio_dong=gio_dong, gio_dong_den=None if gio_dong is None else gio_dong + 1,
-                so_khoan_loai_ra=len(loai_ra), tang=2 if ky in TANG_2 else 1)
+                so_khoan_loai_ra=len(loai_ra), tang=tang,
+                du_lieu_tu=ngay_ngan(tu) if tu and a.date() < tu else None)
+
+
+def ngay_ngan(d: date):
+    return f"{d.day}/{d.month}/{d.year}"
 
 
 # ---------- khoản vay ----------

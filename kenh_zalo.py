@@ -68,9 +68,13 @@ TU_KHOA_NUT = {
     "ket_thuc_nv": ["ket thuc", "quay lai tro ly", "xong"],
     "bat_tong_ket": ["co", "co nhe", "co em", "dong y", "ok", "oke", "bat", "bat di", "nhan di", "co nhan"],
     "khong_tong_ket": ["khong", "khong can", "thoi", "khoi", "ko"],
+    "xac_nhan_no": ["dung", "dung roi", "xac nhan", "dong y", "ok", "oke", "ghi di", "gach di", "chuan roi", "u"],
+    "huy_no_cho": ["thoi", "khong", "huy", "bo di", "ko", "sai roi"],
+    "gach_no_goi_y": ["dung", "dung roi", "phai", "dung la", "gach di", "ok", "u", "uh", "co"],
+    "bo_qua_goi_y_no": ["khong", "khong phai", "ko", "ko phai", "sai", "chua"],
 }
 LENH_GACH = {"batdau": "bat_dau", "start": "bat_dau", "ho": "doi_ho", "goiy": "goi_y", "trogiup": "goi_y",
-             "help": "goi_y", "lich": "chay_lich", "menu": "menu", "khoanla": "khoan_la", "moi": "nguoi_moi",
+             "help": "goi_y", "lich": "chay_lich", "menu": "menu", "khoanla": "khoan_la", "trano": "tra_no", "moi": "nguoi_moi",
              "huylienket": "huy_lien_ket", "dangxuat": "huy_lien_ket"}  # lệnh có dấu "/" ở đầu
 LENH_CHU = {"bat dau": "bat_dau", "bat dau lai": "bat_dau", "bat dau demo": "bat_dau", "lam lai tu dau": "bat_dau",
             "doi ho": "doi_ho", "chon ho": "doi_ho", "doi ho mau": "doi_ho",
@@ -373,7 +377,8 @@ class KenhZalo:
 
     def tro_ly(self, now):
         gd = sinh_giao_dich(CauHinhDemo(now.date(), now.time(), moc_dan_dung=self.moc))
-        return TroLy(gd, self.mo_hinh_cum(now.date()), self.bo_loc, self.kho, ai=self.ai if self.dung_ai else None)
+        return TroLy(gd, self.mo_hinh_cum(now.date()), self.bo_loc, self.kho, ai=self.ai if self.dung_ai else None,
+                     so_no=self.may_chu)  # sổ nợ khách lưu ở máy chủ giả lập: bật lại bot vẫn còn, app ngân hàng xem được
 
     # ---------- phiên trò chuyện
     def _phien_moi(self, ma=None):
@@ -679,6 +684,10 @@ class KenhZalo:
             return
         if l == "menu":
             self.gui(chat_id, f"{dv.danh_muc(g)}\n\n{CACH_DUNG}")
+            return
+        if l == "tra_no":  # lệnh của người trình diễn: giả lập người nợ chuyển trả → trợ lý hỏi có phải người đó trả không
+            self.gui_ket_qua(chat_id, p, self.tro_ly(now).mo_phong_tra_no(ma, now, p["tt"]), "(mô phỏng: người nợ chuyển trả)",
+                             chu_dong=True)
             return
         if l == "khoan_la":  # lệnh của người trình diễn: chạy bộ phát hiện khoản lạ với một khoản 5 triệu giả định
             self.gui_ket_qua(chat_id, p, self.tro_ly(now).mo_phong_khoan_la(ma, now), "(mô phỏng: khoản lạ vào)", chu_dong=True)

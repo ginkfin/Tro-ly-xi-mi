@@ -66,9 +66,26 @@ def doc_khung(t: str):
 HOM_TRUOC = r"\b(hom|bua) (truoc|bua|qua)\b"
 
 
+def doc_moc_hoi(t: str):
+    """Ngày/tháng cụ thể khách hỏi về QUÁ KHỨ (t đã bỏ dấu): "hôm 10/12", "ngày 10 tháng 12", "10-12-2025" →
+    {"kieu":"ngay",...}; "tháng 10", "tháng 3/2026" → {"kieu":"thang",...}. Năm để trống: trợ lý chọn lần gần nhất đã qua."""
+    m = re.search(r"(?<![\d.,])(\d{1,2})\s*[/-]\s*(\d{1,2})(?:\s*[/-]\s*(\d{2,4}))?(?![\d.,]|\s*(?:trieu|tr|k|ngan|nghin|cu)\b)", t)
+    if m and 1 <= int(m.group(1)) <= 31 and 1 <= int(m.group(2)) <= 12:
+        return {"kieu": "ngay", "ngay": int(m.group(1)), "thang": int(m.group(2)), "nam": int(m.group(3)) if m.group(3) else None}
+    m = re.search(r"ngay (\d{1,2}) thang (\d{1,2})(?: nam (\d{4}))?", t)
+    if m and 1 <= int(m.group(1)) <= 31 and 1 <= int(m.group(2)) <= 12:
+        return {"kieu": "ngay", "ngay": int(m.group(1)), "thang": int(m.group(2)), "nam": int(m.group(3)) if m.group(3) else None}
+    m = re.search(r"\bthang (\d{1,2})(?:\s*(?:/|nam)\s*(\d{4}))?\b(?!\s*(?:/|-))", t)
+    if m and 1 <= int(m.group(1)) <= 12 and not re.search(r"\d+\s*thang\b", t[:m.start() + 1]):
+        return {"kieu": "thang", "thang": int(m.group(1)), "nam": int(m.group(2)) if m.group(2) else None}
+    return None
+
+
 def doc_ky_ro(t: str):
     """Kỳ được nói rõ trong câu (t đã bỏ dấu); không có thì None."""
-    for k, v in [("tuan truoc", "tuan_truoc"), ("tuan nay", "tuan_nay"), ("dau tuan", "tuan_nay"),
+    for k, v in [("quy truoc", "quy_truoc"), ("quy nay", "quy_nay"), ("nam ngoai", "nam_truoc"), ("nam truoc", "nam_truoc"),
+                 ("nam roi", "nam_truoc"), ("nam qua", "nam_truoc"),
+                 ("tuan truoc", "tuan_truoc"), ("tuan nay", "tuan_nay"), ("dau tuan", "tuan_nay"),
                  ("thang truoc", "thang_truoc"), ("thang nay", "thang_nay"), ("dau thang", "thang_nay"),
                  ("nam nay", "nam_nay"), ("dau nam", "nam_nay"), ("hom kia", "hom_kia"), ("hom qua", "hom_qua")]:
         if k in t:
@@ -129,7 +146,7 @@ RE_BAT_BAO = (r"\bbao\b(?! nhieu)( (em|chi|tui|toi|anh|co|minh|giup|gium|dum))?(
 # Việc cụ thể cần hướng dẫn dù không có chữ "làm sao" ("mất điện thoại rồi em ơi")
 RE_VIEC_HUONG_DAN = (r"mat (dien thoai|dt|the)|khoa (the|app|tai khoan)|loa (bao|thong bao) tien|\bma qr\b|\bin qr\b|chuyen nham|bi lua"
                      r"|quen mat khau|doi (so )?dien thoai|nop tien mat|nap tien mat|doi ten tai khoan|thau chi|huy lien ket"
-                     r"|so tong dai|gio lam viec|may gio (mo cua|lam viec|dong cua)")
+                     r"|so tong dai|gio lam viec|may gio (mo cua|lam viec|dong cua)|sao ke")
 DIEM_HUONG_DAN = 0.24  # điểm khớp tối thiểu với một chủ đề trong sổ tay (dich_vu.py) để coi là xin hướng dẫn
 
 
@@ -169,6 +186,12 @@ def phan_tich(cau: str):
         return _kq([("bao_tien_vao", {"nguong": doc_so_tien(t), "tat": False})])
     if la_xin_huong_dan(cau, t, t_loc):
         return _kq([("huong_dan", {"cau_hoi": cau})])
+    kq_no = _so_no(cau, t)
+    if kq_no:
+        return kq_no
+    if re.search(r"\btet\b", t) and re.search(r"nam (ngoai|roi|truoc|qua)|giap tet|chuan bi|hang tet|nhap hang|mua tet|ban tet|dip tet"
+                                              r"|tet nay|tet nam nay|sap tet|truoc tet|con (bao nhieu|may) ngay", t):
+        return _kq([("mua_tet", {})])
     if re.search(r"vay (duoc|toi da|bao nhieu duoc)|han muc|duyet|du dieu kien vay|cho (toi|tui|chi|em) vay|(muon|can|xin) vay|vay them", t):
         return _kq([("han_muc_vay", {})])
     if re.search(r"hen can bo|gap can bo|can bo tin dung|\bcan bo\b|\b(hen|goi|gap)\b.{0,20}\btin dung\b", t):
@@ -208,22 +231,69 @@ def phan_tich(cau: str):
             return _kq(ds[:3])
     if re.search(r"\bphi\b|dieu khoan|chu nhat thi sao", t):
         return _kq([("dieu_khoan_phi", {"cau_hoi": cau})])
+    moc_hoi = doc_moc_hoi(t)
+    tl = unicodedata.normalize("NFC", str(cau).lower())
+    if re.search(r"loi nhuan|loi lo|\bloi\b.{0,15}(bao nhieu|nhieu|duoc|khong|chua)|\blai\b (duoc )?(bao nhieu|nhieu)|lam ra (duoc )?(bao nhieu|nhieu)"
+                 r"|du ra|\blo hay loi|\bloi hay lo|bi lo|thu chi|thu va chi|thu tru chi|tru chi phi", t):
+        hoi = "loi_nhuan" if re.search(r"loi|\blai\b|\blo\b|lam ra|du ra", t) else "thu_chi"
+        return _kq([("dong_tien", {"ky": doc_ky_ro(t) or "thang_nay", "moc_hoi": moc_hoi, "hoi_dong_tien": hoi})])
+    loai_chi = None
+    for k, p in [("dien", r"tien dien"), ("nuoc", r"tien nuoc"), ("mat_bang", r"mat bang|thue (sap|quan|nha|cho)|tien (thue|sap)\b"),
+                 ("nhap_hang", r"tra moi|tien moi|moi hang|nhap hang|lay hang|tien hang"), ("rut_tien_mat", r"rut (tien|bao nhieu)|tien mat rut"),
+                 ("lai_vay", r"(tien )?lai vay")]:
+        if re.search(p, t):
+            loai_chi = k
+            break
+    if (loai_chi and not doc_so_tien(t) and re.search(r"bao nhieu|nhieu|het|tra chua|chua|may lan|la bao|tong", t)) or re.search(
+            r"tien ra|chi phi|chi tieu|khoan chi", t) or re.search(r"(?<!\w)(chi|xài|tiêu)(?!\w).{0,20}(bao nhiêu|nhiêu|hết)", tl):
+        return _kq([("dong_tien", {"ky": doc_ky_ro(t) or "thang_nay", "moc_hoi": moc_hoi, "hoi_dong_tien": "chi", "loai_chi": loai_chi})])
+    if re.search(r"khach quen|khach ruot|khach (nao|ai) (mua|chuyen|ck|lay|ghe|tra)|ai (mua|chuyen|ck|lay) (nhieu|nhat)|(mua|chuyen|ck) nhieu nhat"
+                 r"|khach quay lai|khach moi|bao nhieu (nguoi|khach) (chuyen|mua|ck)|may (nguoi|khach) (chuyen|mua|ck)", t):
+        return _kq([("khach_quen", {"ky": doc_ky_ro(t) or "thang_nay", "moc_hoi": moc_hoi})])
     so = doc_so_tien(t)
     hoi_thue = bool(re.search(r"\bthue\b", t))
-    if not so and re.search(r"ban duoc|tien vao duoc|tong ket|thu duoc|doanh so|(nam|tuan|thang) (nay|truoc).*(duoc|bao nhieu|nhieu)"
+    hoi_dt = bool(re.search(r"doanh (thu|so)", t))
+    if not so and re.search(r"ban duoc|tien vao duoc|tong ket|thu duoc|doanh so|doanh thu|(nam|tuan|thang|quy) (nay|truoc|ngoai|roi).*(duoc|bao nhieu|nhieu)"
                             r"|gio dong|dong khach|khach dong|ban (hon|it hon|nhieu hon|kem|thua)|so voi (hom qua|hom kia|tuan truoc|thang truoc)", t):
-        return _kq([("tong_ket", {"ky": doc_ky(t), "hoi_thue": hoi_thue})])
+        return _kq([("tong_ket", {"ky": doc_ky(t), "hoi_thue": hoi_thue, "moc_hoi": moc_hoi, "hoi_doanh_thu": hoi_dt})])
     if re.search(r"\b(vao|vo|ve|toi)\b.*\b(chua|khong|ko|hong)\b|co (ai|khoan|nguoi).*(chuyen|gui|vao|vo)|khoan .* (vao|vo)"
                  r"|\bai (vua |moi |da )?(chuyen|gui|ck|ban)\b", t_toi) or (
             so and re.search(r"\b(vao|vo|ve|chua)\b", t)):
         return _kq([("tra_tien_vao", {"so_tien": so, "khung": doc_khung(t)})])
-    if re.search(r"ban duoc|duoc (bao nhieu|nhieu|bn)|tong ket|tien vao|thu duoc|doanh so", t):
-        return _kq([("tong_ket", {"ky": doc_ky(t), "hoi_thue": hoi_thue})])
+    if re.search(r"ban duoc|duoc (bao nhieu|nhieu|bn)|tong ket|tien vao|thu duoc|doanh so|doanh thu", t):
+        return _kq([("tong_ket", {"ky": doc_ky(t), "hoi_thue": hoi_thue, "moc_hoi": moc_hoi, "hoi_doanh_thu": hoi_dt})])
     if re.search(r"\b(chao|cam on|thanks|alo)\b", t):
         return _kq([("chao_hoi", {})])
     if re.search(r"gia vang|vang|co phieu|chung khoan|thoi tiet|bao hiem|bitcoin|tien ao|ty gia|do la|ngoai te|so sach|xo so|gia xang", t):
         return _kq([("ngoai_pham_vi", {})])
     return dict(y_dinh=[{"loai": "khong_ro", "tham_so": {}}], do_tin_cay=0.3, hoi_lai=None)
+
+
+def _so_no(cau: str, t: str):
+    """Sổ nợ khách (khách nợ chủ hộ). Tên người phải đứng TRƯỚC chữ "nợ"/"trả" ("chị Ba nợ 200 ngàn", "chị Ba trả rồi"), để
+    "tui nợ anh Ba 2 triệu" (chủ hộ nợ mối) hay "trả nợ ngân hàng" không bị hiểu nhầm."""
+    from dong_tien import doc_ten_nguoi
+    if re.search(r"\bso no\b|\bai (con |dang )?(no|thieu|chua tra)\b|\b(khach|nguoi) (nao )?(con |dang )?(no|thieu)\b|\bxem (lai )?(so )?no\b"
+                 r"|danh sach no\b|bao nhieu (nguoi|khach) no\b|\bai mua chiu|\bai ghi no\b", t):
+        return _kq([("xem_no", {})])
+    ten = doc_ten_nguoi(cau)
+    sau = t
+    if ten:
+        i = t.find(bo_dau(ten).lower())
+        sau = t[i + len(ten):] if i >= 0 else t
+    so = doc_so_tien(t)
+    if re.search(r"gach no|xoa no|tra (het )?no (roi|xong)", t) or (
+            ten and re.search(r"^\s*(da |moi |vua )?(tra|dua|gui|chuyen tra)\b.{0,25}", sau)
+            and re.search(r"roi|het|xong|\bdu\b|\bno\b|\d", sau) and not re.search(r"(vao|vo|toi|ve) chua|\bnhac\b|co chua", t)):
+        return _kq([("gach_no", {"ten": ten, "so_tien": so})])
+    if (re.search(r"\bghi no\b|\bghi so\b|mua chiu|lay chiu|an chiu|\bghi\b.{0,30}\bno\b", t) and not re.search(r"no xau|tin dung|cic", t)) or (
+            ten and re.search(r"^\s*(con |moi |vua )?(no|thieu|mua chiu|lay chiu)\b", sau) and so):
+        ghi_chu = None
+        m = re.search(r"(?:tiền|tien)\s+(.{3,40})$", cau)
+        if m:
+            ghi_chu = m.group(1).strip(" .!?")
+        return _kq([("ghi_no", {"ten": ten, "so_tien": so, "ghi_chu": ghi_chu})])
+    return None
 
 
 def _kq(ds):

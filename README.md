@@ -72,8 +72,9 @@ kênh là **Zalo OA đã xác thực (gói Tăng trưởng) + tin mẫu ZBS** nh
 **App Ngân hàng Demo** – `app_ngan_hang.py` (app riêng, cổng 8502; web demo `app.py` giữ nguyên)
 - Đăng nhập **số điện thoại + mật khẩu** (mô phỏng): `0900 000 001` chị Lan, `0900 000 002` anh Tâm, `0900 000 003` cô Hoa,
   mật khẩu chung `Demo@2026` (chỉ lưu dạng băm). Sai 5 lần khóa 10 phút.
-- Màn hình: trang chủ (số dư ẩn mặc định, tiền vào hôm nay, chức năng nhanh, giao dịch gần đây), lịch sử (lọc vào/ra, kỳ),
-  khoản vay, tiết kiệm (lãi suất giả lập + tính lãi), nhận tiền, tài khoản. Không có chuyển tiền thật.
+- Màn hình: trang chủ (số dư ẩn mặc định, tiền vào hôm nay, thu − chi phí tháng này, chức năng nhanh, giao dịch gần đây),
+  lịch sử (lọc vào/ra, kỳ, **tải sao kê** mở bằng Excel), khoản vay, tiết kiệm (lãi suất giả lập + tính lãi), nhận tiền, tài khoản.
+  Mục Trợ lý trên Zalo có thêm **Sổ nợ khách** (chủ hộ ghi qua Zalo). Không có chuyển tiền thật.
 - **Trợ lý trên Zalo:** nhập lại mật khẩu → app cấp **mã liên kết 6 ký tự chữ + số** (vd `K7M-4QP`), hết hạn **5 phút tính từ
   lúc bấm**, dùng **một lần**; khi bot nhận mã, app tự báo ✅. Danh sách máy Zalo đang liên kết, bấm **Hủy** từng máy hoặc
   tất cả → bot ngừng trả lời máy đó ngay và báo “đã bị hủy từ app”.
@@ -111,6 +112,7 @@ kênh là **Zalo OA đã xác thực (gói Tăng trưởng) + tin mẫu ZBS** nh
 - Zalo Bot không có nút bấm: trợ lý đưa lựa chọn dạng **“Nhắn số để chọn: 1 – ✅ Xác nhận…”**; nhắn số hoặc nhắn chữ
   (“xác nhận”, “đã xác thực”, “vì sao”, “có”) đều được.
 - Lệnh: `/batdau` (làm lại từ đầu, đặt lại mốc demo), `/goiy` (câu hỏi mẫu), `/lich` (chạy ngay lịch gửi tin chủ động),
+  `/trano` (giả lập người nợ chuyển trả → trợ lý hỏi “có phải chị X trả không”), `/khoanla` (giả lập khoản lạ 5 triệu),
   “bật tổng kết cuối ngày”, “hủy liên kết”. Riêng người trình diễn: `/ho lan|tam|hoa` đổi nhanh hộ không cần mã,
   `/moi` đưa máy về như lần đầu quét QR (chưa liên kết) để tập dượt.
 - **Giọng nói:** ưu tiên bấm **micro trên bàn phím Zalo** để nói, Zalo tự chuyển thành chữ (nhanh, không phụ thuộc Gemini).
@@ -119,6 +121,21 @@ kênh là **Zalo OA đã xác thực (gói Tăng trưởng) + tin mẫu ZBS** nh
   hỏi “5 phút vừa rồi có khoản 150 ngàn…” trong vòng 1 giờ sau đó → “Chưa có… khoản gần nhất 120.000 đồng lúc [4 phút trước mốc]”.
   **Nhắn `/batdau` ngay trước khi lên trình bày.** Tập dượt cho ngày thi: `python kenh_zalo.py --ngay 17/12/2026`.
 - **Chỉ chạy MỘT bản bot cho mỗi token** (hai máy cùng chạy sẽ giành tin nhắn của nhau).
+
+**Nhu cầu thật của hộ kinh doanh (ngoài “tiền vào chưa”)** – `dong_tien.py`, dữ liệu dùng chung với App Ngân hàng Demo
+| Khách hỏi | Trợ lý trả lời |
+|---|---|
+| “doanh thu hôm 10/12”, “tháng 10 bán được bao nhiêu”, “quý này”, “năm ngoái” | đúng ngày/tháng/quý đó, so với kỳ trước; nói rõ là tiền chuyển khoản, chưa gồm tiền mặt; tài khoản mới mở thì nói có dữ liệu từ ngày nào |
+| “tháng này lời bao nhiêu”, “lợi nhuận hôm qua” | nói thẳng **không tính được lợi nhuận thật**, rồi đưa thu − chi phí QUA TÀI KHOẢN: tiền bán hàng vào, chi phí (nhập hàng/trả mối, mặt bằng, điện, nước, lãi vay), còn lại; rút tiền mặt, chuyển tài khoản cá nhân, trả gốc vay không tính là chi phí |
+| “tháng này trả mối hết bao nhiêu”, “tiền điện tháng trước” | tiền ra theo loại, kèm từng lần trả (tối đa 60 ngày gần nhất, như sao kê) |
+| “chị Ba nợ 200 ngàn”, “ai còn nợ”, “chị Ba trả rồi” | **sổ nợ khách**: ghi/gạch phải bấm xác nhận; có khoản vào đúng số nợ (không phải số tiền khách hay chuyển) thì trợ lý hỏi “có phải chị Ba trả không”; sổ lưu ở máy chủ giả lập, app ngân hàng xem được |
+| “khách quen nào mua nhiều nhất” | số người chuyển khoản, số khách quay lại, % tiền từ khách quay lại, 5 người chuyển nhiều nhất (tên che) |
+| “Tết năm ngoái bán được bao nhiêu”, “Tết còn mấy ngày” | giáp Tết năm ngoái (20 ngày trước mùng 1) so với ngày thường, Tết năm nay còn bao nhiêu ngày, gợi ý tính trước vốn nhập hàng |
+| “xuất sao kê” | hướng dẫn tải sao kê trong app (Lịch sử → Tải sao kê, mở bằng Excel) |
+
+Câu “chị Ba nợ 200 ngàn” không bị bộ lọc chặn như lệnh chuyển tiền (không có tiền nào di chuyển), nhưng câu có kèm lệnh chuyển
+(“chị Ba trả rồi, chuyển lại cho chỉ 50 ngàn”) vẫn bị chặn. Khi có khóa AI, tác tử có thêm các hàm `dong_tien`, `khach_quen`,
+`mua_tet`, `xem_so_no`, `ghi_no`, `gach_no` và `tong_ket` theo ngày/tháng cụ thể; lời dặn cấm gọi tiền vào là lợi nhuận.
 
 **Cho BGK dùng thử trên Zalo:** đưa mã QR của bot vào slide/đề án và để một máy luôn bật chạy `chay_zalo_bot.bat chi-bot`
 trong thời gian chấm (tắt bot trên máy này trước khi bật bot trên laptop demo). Mỗi giám khảo là một cuộc trò chuyện riêng;

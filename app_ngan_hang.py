@@ -16,6 +16,7 @@ from datetime import datetime
 
 import streamlit as st
 
+import dong_tien as dtn
 import lien_ket as lk
 import so_lieu_ngan_hang as sl
 from may_chu_gia_lap import MayChu
@@ -144,6 +145,29 @@ def _so_lieu(ma, phut_iso, moc_iso):
     return sl.so_lieu(ma, now, moc)
 
 
+@st.cache_data(ttl=60, max_entries=12, show_spinner=False)
+def _thu_chi_thang(ma, phut_iso, moc_iso):
+    now = datetime.fromisoformat(phut_iso)
+    moc = datetime.fromisoformat(moc_iso) if moc_iso else None
+    return dtn.cong_khai(dtn.dong_tien(ma, sl.tien_vao(now, moc), now, "thang_nay"))
+
+
+def thu_chi_thang(ma):
+    demo = may_chu().doc_moc()
+    now = sl.gio_hien_tai(demo)
+    moc = sl.moc_cua_bot(demo, now)
+    return _thu_chi_thang(ma, now.replace(second=59, microsecond=0).isoformat(), moc.isoformat() if moc else None)
+
+
+def so_no(ma):
+    """Sổ nợ khách của hộ (chủ hộ ghi/gạch qua Trợ lý Zalo; app chỉ xem). Chưa có thì nạp sổ mẫu như bot."""
+    ds = may_chu().doc_so_no(ma)
+    if ds is None:
+        ds = dtn.so_no_mau(ma, datetime.now())
+        may_chu().luu_so_no(ma, ds)
+    return [x for x in ds if x["con_lai"] > 0]
+
+
 def so_lieu_hien_tai(ma):
     demo = may_chu().doc_moc()
     now = sl.gio_hien_tai(demo)
@@ -232,6 +256,14 @@ def man_trang_chu(ma):
                 + (f"Đang liên kết với <b>{so_tb} máy Zalo</b>. Hỏi tiền vào, tổng kết bán hàng, lịch trả nợ ngay trong Zalo."
                    if so_tb else "Hỏi “sáng giờ bán được nhiêu”, “khoản 150 ngàn vô chưa” ngay trong Zalo. "
                                  "Bấm <b>Trợ lý Zalo</b> để lấy mã liên kết.") + "</span></div>", unsafe_allow_html=True)
+    tc = thu_chi_thang(ma)
+    if not tc.get("chua_toi") and not tc.get("ngoai_khoang"):
+        st.markdown(f"<div class='nh-the'><div class='nh-muc' style='margin:0 0 4px'>Thu chi {tc['ky']} (qua tài khoản)</div>"
+                    f"<div class='nh-dong'><span>Tiền bán hàng vào</span><b class='nh-vao'>{tc['tien_ban_hang_vao_hien_thi']}</b></div>"
+                    f"<div class='nh-dong'><span>Chi phí kinh doanh</span><b>{tc['chi_phi_kinh_doanh_hien_thi']}</b></div>"
+                    f"<div class='nh-dong'><span>Còn lại</span><b>{tc['chenh_lech_thu_tru_chi_phi_hien_thi']}</b></div>"
+                    "<div class='nh-ghi-chu' style='margin-top:6px'>Không phải lợi nhuận: chưa gồm tiền mặt, hàng tồn. "
+                    "Rút tiền mặt, trả gốc vay không tính là chi phí.</div></div>", unsafe_allow_html=True)
     st.markdown("<div class='nh-muc'>Giao dịch gần đây</div>", unsafe_allow_html=True)
     ve_gd(s["giao_dich"][:6])
     st.button("Xem tất cả giao dịch", key="nut_xem_het", on_click=di, args=("lich_su",))
@@ -254,6 +286,19 @@ def man_lich_su(ma):
     st.markdown(f"<div class='nh-the'><div class='nh-dong'><span>Tiền vào</span><b class='nh-vao'>+{sl.tien(vao)}</b></div>"
                 f"<div class='nh-dong'><span>Tiền ra</span><b>−{sl.tien(ra)}</b></div>"
                 f"<div class='nh-dong'><span>Số giao dịch</span><b>{len(ds)}</b></div></div>", unsafe_allow_html=True)
+    if ds:
+        import csv
+        import io
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["Ngày", "Giờ", "Nội dung", "Tiền vào", "Tiền ra"])
+        for x in reversed(ds):
+            t = x["thoi_gian"]
+            w.writerow([f"{t:%d/%m/%Y}", f"{t:%H:%M}", x["mo_ta"], x["so_tien"] if x["so_tien"] > 0 else "",
+                        -x["so_tien"] if x["so_tien"] < 0 else ""])
+        st.download_button("⬇️ Tải sao kê (mở bằng Excel)", buf.getvalue().encode("utf-8-sig"), key="nut_sao_ke",
+                           file_name=f"sao_ke_ngan_hang_demo_{ma}_{ky.replace(' ', '_')}.csv", mime="text/csv",
+                           use_container_width=True)
     ve_gd(ds[:80], theo_ngay=True)
     if len(ds) > 80:
         st.markdown(f"<div class='nh-ghi-chu'>Đang hiện 80/{len(ds)} giao dịch mới nhất.</div>", unsafe_allow_html=True)
@@ -384,6 +429,15 @@ def man_tro_ly(ma):
                     f"3. Nhắn mã liên kết ở trên (gửi chung một tin cũng được).<br>4. Trợ lý báo đã liên kết là xong, "
                     "lần sau không cần nhập lại.</div>", unsafe_allow_html=True)
         st.button("Lấy mã mới", key="nut_ma_moi", use_container_width=True, on_click=lambda: ss.update(nh_buoc_ma="mk"))
+    no = so_no(ma)
+    st.markdown(f"<div class='nh-muc'>📒 Sổ nợ khách ({len(no)} người)</div>", unsafe_allow_html=True)
+    if no:
+        st.markdown("<div class='nh-the' style='padding:4px 14px'>" + "".join(
+            f"<div class='nh-gd'><div class='nh-gd-ten'>{x['ten']}<small>ghi từ {x['ngay_ghi']}"
+            + (f" · {x['ghi_chu']}" if x.get("ghi_chu") else "") + f"</small></div><div class='nh-gd-tien'>{sl.tien(x['con_lai'])}</div></div>"
+            for x in sorted(no, key=lambda y: -y["con_lai"])) + "</div>", unsafe_allow_html=True)
+    st.markdown("<div class='nh-ghi-chu'>Ghi và gạch nợ bằng cách nhắn Trợ lý trên Zalo (“chị Ba nợ 200 ngàn”, “chị Ba trả rồi”). "
+                "Có khoản tiền vào đúng bằng số nợ, trợ lý hỏi có phải người đó trả không.</div>", unsafe_allow_html=True)
     ds = may_chu().thiet_bi(ma)
     st.markdown(f"<div class='nh-muc'>Máy Zalo đang liên kết ({len(ds)})</div>", unsafe_allow_html=True)
     if not ds:
