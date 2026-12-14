@@ -1576,6 +1576,32 @@ def bao_ve_du_lieu():
     with open(duong, encoding="utf-8") as f:
         kiem("ai còn nợ" not in f.read(), "Lịch nền mỗi ngày tự dọn: sau hơn 30 ngày, tin cũ đã bị xóa")
 
+
+# ------------------------------------------------------------------ 9d. so sánh cân kỳ
+def so_sanh_can_ky():
+    import nghiep_vu as nv
+    import tac_tu
+    print("\n9d. SO SÁNH CÂN KỲ (kỳ nào so với kỳ cùng loại, cùng độ dài)")
+    tl, now = tao(NGAY_VONG_2)
+    lech = []
+    for ky in ["hom_nay", "hom_qua", "tuan_nay", "tuan_truoc", "thang_nay", "thang_truoc", "quy_nay", "quy_truoc", "nam_nay", "nam_truoc"]:
+        a, b, _, a2, b2, mt2 = nv._ky(ky, now)
+        if abs((b - a).total_seconds() - (b2 - a2).total_seconds()) > 2 * 86400:
+            lech.append((ky, (b - a).days, (b2 - a2).days, mt2))
+    kiem(not lech, "Mọi kỳ so với một kỳ cùng độ dài (lệch tối đa 1–2 ngày do tháng 30/31, năm nhuận)", lech)
+    a, b, mt, a2, b2, mt2 = nv._ky("quy_nay", now)
+    kiem(a2.year == a.year - 1 and a2.month == a.month and (b2 - a2) == (b - a) and "quý 4/2025" in mt2,
+         "Quý đang dở → so CÙNG QUÝ NĂM TRƯỚC, đúng số ngày đã qua (không so quý liền trước, không so cả năm)", mt2)
+    a, b, mt, a2, b2, mt2 = nv._ky("quy_truoc", now)
+    kiem(a2.year == a.year - 1 and a2.month == a.month and mt == "quý 3/2026" and mt2 == "quý 3/2025",
+         "Quý trước → so quý đó của năm trước", (mt, mt2))
+    r = tl.xu_ly("quý này bán được bao nhiêu", "lan", now, trang_thai_moi())
+    kiem("quý 4/2025" in r["tra_loi"] and khop(r), "Bộ quy tắc trả lời quý này kèm so sánh với cùng kỳ quý 4/2025", r["tra_loi"][:200])
+    r = nv.tong_ket(tl.gd[tl.gd["ho"] == "hoa"], now, "quy_nay")
+    kiem(r["chenh_pt"] is None, "Cô Hoa mở tài khoản chưa đủ 1 năm → không có cùng quý năm trước, không đưa % so sánh", r["mo_ta_ss"])
+    kiem("CÙNG ĐỘ DÀI" in tac_tu.HD_TAC_TU and "quý với cùng quý năm trước" in tac_tu.HD_TAC_TU,
+         "Lời dặn AI: chỉ so hai kỳ cùng loại, cùng độ dài; không tính tăng/giảm quý với cả năm")
+
 def giao_dien():
     print("\n6. GIAO DIỆN STREAMLIT (chạy không cần trình duyệt)")
     from streamlit.testing.v1 import AppTest
@@ -1628,6 +1654,7 @@ def main():
     claude_gia_lap()
     gemini_cau_hinh()
     bao_ve_du_lieu()
+    so_sanh_can_ky()
     if args.ui:
         giao_dien()
         app_ngan_hang_giao_dien()

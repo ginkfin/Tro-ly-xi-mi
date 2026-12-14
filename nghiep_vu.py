@@ -126,16 +126,20 @@ def _ky(ky, now: datetime, ngay=None):
     if ky == "thang_cu_the":
         ky = "thang_nay"
     if ky in ("quy_nay", "quy_truoc"):
+        # So sánh CÂN KỲ: quý so với CÙNG QUÝ năm trước (cùng mùa vụ, cùng độ dài) – không so quý với quý liền trước hay với cả năm.
         q = _quy(d)
+        so_q = lambda x: (x.month - 1) // 3 + 1  # noqa: E731
         if ky == "quy_truoc":
             q2 = _quy(q - timedelta(days=1))
-            q3 = _quy(q2 - timedelta(days=1))
-            return (datetime.combine(q2, time(0)), datetime.combine(q, time(0)), f"quý {(q2.month - 1) // 3 + 1}/{q2.year}",
-                    datetime.combine(q3, time(0)), datetime.combine(q2, time(0)), f"quý {(q3.month - 1) // 3 + 1}/{q3.year}")
-        q2 = _quy(q - timedelta(days=1))
-        troi = now - datetime.combine(q, time(0))
-        return (datetime.combine(q, time(0)), now, f"quý {(q.month - 1) // 3 + 1}/{q.year} (đến nay)",
-                datetime.combine(q2, time(0)), datetime.combine(q2, time(0)) + troi, "cùng kỳ quý trước")
+            q2_nt = q2.replace(year=q2.year - 1)
+            return (datetime.combine(q2, time(0)), datetime.combine(q, time(0)), f"quý {so_q(q2)}/{q2.year}",
+                    datetime.combine(q2_nt, time(0)), datetime.combine(q.replace(year=q.year - 1), time(0)),
+                    f"quý {so_q(q2)}/{q2_nt.year}")
+        q_nt = q.replace(year=q.year - 1)
+        troi = now - datetime.combine(q, time(0))  # quý đang dở: so đúng số ngày đã qua của cùng quý năm trước
+        return (datetime.combine(q, time(0)), now, f"quý {so_q(q)}/{q.year} (đến nay)",
+                datetime.combine(q_nt, time(0)), datetime.combine(q_nt, time(0)) + troi,
+                f"cùng kỳ quý {so_q(q)}/{q_nt.year}")
     if ky == "nam_truoc":
         return (datetime.combine(date(d.year - 1, 1, 1), time(0)), datetime.combine(date(d.year, 1, 1), time(0)),
                 f"năm {d.year - 1}", datetime.combine(date(d.year - 2, 1, 1), time(0)),

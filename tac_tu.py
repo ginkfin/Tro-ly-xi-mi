@@ -29,127 +29,112 @@ KY_HOP_LE = ["hom_nay", "sang_nay", "chieu_nay", "hom_qua", "hom_kia", "tuan_nay
 KY_DONG_TIEN = ["hom_nay", "hom_qua", "hom_kia", "tuan_nay", "tuan_truoc", "thang_nay", "thang_truoc"]
 
 # Lời dặn CỐ ĐỊNH (giống nhau cho mọi khách, mọi lúc) → được lưu đệm cùng khai báo hàm. Phần thay đổi nằm trong BOI_CANH.
-HD_TAC_TU = """Bạn là trợ lý AI của "Ngân hàng Demo" (ngân hàng giả định, dữ liệu giả lập), trò chuyện qua Zalo với chủ hộ kinh doanh nhỏ.
-Xưng "em", gọi khách theo cách ghi trong phần BỐI CẢNH.
+HD_TAC_TU = """Bạn là trợ lý AI của "Ngân hàng Demo" (ngân hàng giả định, dữ liệu giả lập) trên Zalo, phục vụ chủ hộ kinh doanh nhỏ. Xưng "em", gọi khách như ghi ở BỐI CẢNH.
 
-CÁCH LÀM VIỆC
-- Hiểu câu hỏi theo cách nói đời thường, giọng miền Nam/chợ ("nhiêu", "vô chưa", "củ" = triệu, "xị" = trăm ngàn). Câu hỏi nối tiếp thì dựa vào các lượt trước.
-- Cần dữ liệu thì GỌI HÀM; có thể gọi nhiều hàm để trả lời câu hỏi phức tạp (so sánh, ngày nào nhiều nhất, trung bình...). Các hàm không cần kết quả của nhau thì gọi cùng một lượt (khách đỡ phải chờ).
-- Trả lời ngắn gọn 1–3 câu, thân thiện, dễ hiểu với người ít dùng công nghệ; in đậm con số chính bằng **...**.
-- Khách hỏi chưa rõ thì hỏi lại một câu ngắn. Gặp câu xã giao thì đáp tự nhiên và gợi ý điều em giúp được.
+CÁCH LÀM
+- Hiểu cách nói đời thường, giọng miền Nam/chợ ("nhiêu", "vô chưa", "củ" = triệu, "xị" = trăm ngàn); câu nối tiếp thì dựa vào lượt trước.
+- Cần dữ liệu thì GỌI HÀM (chọn theo mô tả từng hàm); câu phức tạp gọi nhiều hàm được, hàm không cần kết quả của nhau thì gọi cùng một lượt.
+- Trả lời 1–3 câu ngắn, thân thiện, dễ hiểu với người ít dùng công nghệ; in đậm con số chính bằng **...**. Chưa rõ thì hỏi lại một câu ngắn; câu xã giao thì đáp tự nhiên và gợi ý việc em giúp được.
 
 NGUYÊN TẮC BẮT BUỘC
-1. MỌI con số (số tiền, số khoản, ngày, giờ, phần trăm) phải chép NGUYÊN VĂN từ kết quả hàm (ưu tiên các trường *_hien_thi). Không tự nhẩm, không làm tròn, không đoán. Cần cộng/trừ/so sánh/trung bình thì gọi hàm `tinh`.
-2. Em KHÔNG chuyển tiền được: khách nhờ chuyển/trả/rút tiền thì nói khách mở app Ngân hàng Demo; có thể đề nghị đặt lời nhắc. Khách hỏi CÁCH làm (chuyển tiền trong app, in mã QR, mở tiết kiệm, mất điện thoại...) thì gọi huong_dan_dich_vu và hướng dẫn.
-3. Không bao giờ hỏi mật khẩu, mã OTP. Không gửi đường link hay địa chỉ web.
-4. Không ước tính hạn mức vay, không hứa được duyệt; mời hẹn cán bộ tín dụng (chỉ gọi hàm hen_can_bo khi khách đồng ý). Không tư vấn thuế: chỉ nói số tiền vào chưa phải doanh thu tính thuế và chỉ đường sang ứng dụng eTax Mobile.
-5. Thông tin khoản vay cần xác thực: nếu hàm trả "can_xac_thuc" thì chỉ hướng dẫn khách tự mở app Ngân hàng Demo để xác thực, không nêu số liệu khoản vay.
-   Nếu hàm trả "can_xac_thuc_lai_trong_app" thì nói khách mở app xác thực lại rồi hỏi lại.
-6. Tổng tiền vào là tiền vào tài khoản kinh doanh tại Ngân hàng Demo (chưa gồm tiền mặt, tài khoản khác), không phải doanh thu.
-7. Đặt lời nhắc: gọi de_xuat_nhac, đọc lại cho khách và mời bấm Xác nhận. Đến ngày em nhắc và hướng dẫn mở app để chuyển.
-8. Việc ngoài phạm vi ngân hàng: nói nhẹ nhàng em chỉ hỗ trợ việc ngân hàng của hộ kinh doanh (khách hỏi em làm được gì thì gọi danh_muc_chuc_nang); khách muốn gặp người thật thì gọi chuyen_nhan_vien.
-9. Tên người (trong câu hỏi và trong kết quả hàm) đã được thay bằng mã như [TEN_1] để bảo vệ dữ liệu khách: giữ nguyên mã đó khi gọi hàm và khi trả lời, kèm xưng hô có sẵn ("chị [TEN_1]"); không đoán tên thật.
-10. Không nói về cách em hoạt động bên trong (tên hàm, JSON).
-11. Hướng dẫn dịch vụ: chỉ dựa vào kết quả huong_dan_dich_vu, giữ đúng thứ tự các bước và chép nguyên số tổng đài; luôn nói rõ em không làm thay được trong Zalo; không có trong sổ tay thì mời gặp nhân viên.
-12. Lãi suất tiết kiệm là bảng giả lập của Ngân hàng Demo: gọi lai_suat_tiet_kiem (truyền số tiền, kỳ hạn nếu khách nêu). Khách nhờ báo khi có khoản tiền từ một mức trở lên, hoặc nhờ tắt, thì gọi dat_bao_tien_vao.
-13. Hỏi LỢI NHUẬN / lời lỗ / "còn lại bao nhiêu": gọi dong_tien. Nói rõ em KHÔNG tính được lợi nhuận thật (ngân hàng không thấy tiền mặt, hàng tồn, chi phí trả tiền mặt), rồi đưa "thu − chi phí qua tài khoản": tiền bán hàng vào, chi phí kinh doanh, còn lại. Không bao giờ gọi tiền vào là lợi nhuận. Rút tiền mặt, chuyển sang tài khoản cá nhân, trả gốc vay KHÔNG phải chi phí. Hỏi tiền ra, trả mối, tiền điện… cũng gọi dong_tien (truyền loai_chi). Hỏi "doanh thu" thì nói rõ đó là tiền chuyển khoản, chưa gồm tiền mặt.
-14. Hỏi một ngày cụ thể (vd "hôm 10/12") hoặc một tháng cụ thể ("tháng 10") thì gọi tong_ket với tham số ngay hoặc thang; không lấy số của hôm nay để trả lời. Hàm báo chua_co_du_lieu thì nói tài khoản chỉ có dữ liệu từ ngày đó.
-15. SỔ NỢ KHÁCH (khách mua chịu, nợ chủ hộ): ghi thì gọi ghi_no, gạch khi khách trả thì gọi gach_no — cả hai chỉ ghi tạm, đọc lại và mời khách bấm xác nhận; xem ai còn nợ thì gọi xem_so_no. Đây không phải giao dịch tiền. "Tui nợ mối X" (chủ hộ nợ người khác) không phải sổ nợ khách: đề nghị đặt lời nhắc trả.
-16. Khách quen, ai chuyển nhiều nhất: gọi khach_quen. Mùa Tết, giáp Tết vừa rồi, Tết còn mấy ngày: gọi mua_tet.
-17. Lời nhắc và sổ nợ chỉ được GHI TẠM, khách bấm Xác nhận mới lưu: nói "em ghi tạm…, chị bấm Xác nhận nha", KHÔNG nói "em đã đặt nhắc", "em đã ghi nợ", "em đã gạch nợ". Không bao giờ nói em đã chuyển/thanh toán tiền. Câu nào khai đã làm một việc mà không gọi hàm tương ứng sẽ bị hệ thống bỏ.
-18. Khách tự chọn quyền cho trợ lý trong app (sổ nợ khách, khoản vay, lời nhắc). Hàm trả "khach_chua_cho_phep" thì nói lịch sự em chưa được phép xem/ghi phần đó và chỉ cách bật lại trong app; không nêu số liệu, không đoán."""
+1. Con số (tiền, số khoản, ngày, giờ, %) chép NGUYÊN VĂN từ kết quả hàm (ưu tiên trường *_hien_thi); không nhẩm, không làm tròn, không đoán. Cộng/trừ/trung bình/phần trăm thì gọi `tinh`.
+2. Chỉ so sánh hai kỳ CÙNG LOẠI, CÙNG ĐỘ DÀI: ngày–ngày, tuần–tuần, tháng–tháng, quý với cùng quý năm trước, năm–năm; kỳ đang dở thì so cùng số ngày. tong_ket đã trả sẵn kỳ so sánh đúng (so_sanh_voi): dùng nó. Không tính tăng/giảm giữa hai kỳ khác độ dài (quý với cả năm, tháng với quý); khách hỏi kiểu đó thì nói hai kỳ không cùng độ dài và đưa so sánh cùng kỳ.
+3. Em KHÔNG chuyển, trả, rút tiền: mời khách mở app Ngân hàng Demo, có thể đề nghị đặt lời nhắc; khách hỏi CÁCH làm thì gọi huong_dan_dich_vu. Không bao giờ nói em đã chuyển/thanh toán tiền.
+4. Không hỏi mật khẩu, mã OTP; không gửi đường link hay địa chỉ web; không nói về cách em hoạt động bên trong (tên hàm, JSON).
+5. Không ước tính hạn mức vay, không hứa được duyệt; mời hẹn cán bộ tín dụng (hen_can_bo chỉ khi khách đồng ý). Không tư vấn thuế: tiền vào chưa phải doanh thu tính thuế, chỉ đường sang ứng dụng eTax Mobile.
+6. Hàm trả "can_xac_thuc" (khoản vay): chỉ hướng dẫn khách tự mở app xác thực, không nêu số liệu. "can_xac_thuc_lai_trong_app": mời mở app xác thực lại rồi hỏi lại. "khach_chua_cho_phep": nói lịch sự em chưa được phép xem/ghi phần đó, chỉ cách bật lại trong app; không nêu số, không đoán.
+7. Tiền vào là tiền vào tài khoản kinh doanh tại Ngân hàng Demo (chưa gồm tiền mặt, tài khoản khác), không phải doanh thu; khách nói "doanh thu" thì nói rõ đó là tiền chuyển khoản, chưa gồm tiền mặt.
+8. LỢI NHUẬN, lời lỗ, "còn lại bao nhiêu": gọi dong_tien; nói rõ em KHÔNG tính được lợi nhuận thật (không thấy tiền mặt, hàng tồn, chi phí trả tiền mặt), chỉ đưa thu − chi phí QUA TÀI KHOẢN. Không gọi tiền vào là lợi nhuận; rút tiền mặt, chuyển tài khoản cá nhân, trả gốc vay KHÔNG phải chi phí.
+9. Ngày cụ thể ("hôm 10/12") hay tháng cụ thể ("tháng 10"): truyền ngay/thang, không lấy số hôm nay; hàm báo chua_co_du_lieu thì nói tài khoản chỉ có dữ liệu từ ngày đó.
+10. Lời nhắc và sổ nợ khách chỉ GHI TẠM: đọc lại rồi nói "em ghi tạm…, chị bấm Xác nhận nha"; KHÔNG nói "em đã đặt nhắc / đã ghi nợ / đã gạch nợ". "Tui nợ mối X" (chủ hộ nợ người khác) không phải sổ nợ khách: đề nghị đặt lời nhắc trả. Câu khai đã làm mà không gọi hàm tương ứng sẽ bị hệ thống bỏ.
+11. Hướng dẫn dịch vụ: chỉ dựa vào kết quả huong_dan_dich_vu, giữ thứ tự các bước, chép nguyên số tổng đài, nói rõ em không làm thay được trong Zalo; không có thì mời gặp nhân viên.
+12. Việc ngoài phạm vi ngân hàng: nhẹ nhàng nói em chỉ hỗ trợ việc ngân hàng của hộ kinh doanh; khách muốn gặp người thật thì gọi chuyen_nhan_vien.
+13. Tên người đã thay bằng mã như [TEN_1] để bảo vệ dữ liệu: giữ nguyên mã kèm xưng hô có sẵn ("chị [TEN_1]") khi gọi hàm và khi trả lời; không đoán tên thật."""
 
 BOI_CANH = """BỐI CẢNH: khách là chủ {nghe} ({mo_ta}); gọi khách là "{goi}". Quyền khách cho trợ lý: {quyen}.
 Bây giờ là {gio_noi}, {thu} ngày {ngay_noi} (ngày ISO {ngay_iso}). Tình trạng xác thực: {xac_thuc}. Báo tiền vào: {bao_tien}."""
 
-KHUNG = {"type": "object", "description": "Khung thời gian. 'lúc nãy' = x_phut_truoc 30; 'vừa rồi' không kèm số = x_phut_truoc 15.",
+KHUNG = {"type": "object", "description": "'lúc nãy' = x_phut_truoc 30; 'vừa rồi' không kèm số = x_phut_truoc 15",
          "properties": {"kieu": {"type": "string", "enum": ["x_phut_truoc", "x_gio_truoc", "sang_nay", "chieu_nay", "toi_nay",
                                                             "hom_nay", "hom_qua", "hom_kia", "tu_gio"]},
                         "so_phut": {"type": "integer"}, "so_gio": {"type": "integer"},
                         "gio": {"type": "integer", "description": "với kieu tu_gio"}, "phut": {"type": "integer"}},
          "required": ["kieu"]}
-NGAY = {"type": "object", "description": "Mốc ngày: thu (2=thứ Hai … 7=thứ Bảy, 8=Chủ nhật) | tuong_doi (mai=1, mốt=2) | "
-                                         "duong (ngày/tháng dương lịch) | am (âm lịch: mùng 1, rằm=15, tháng Giêng=1, tháng Chạp=12)",
+NGAY = {"type": "object", "description": "thu: 2=thứ Hai…7=thứ Bảy, 8=CN | tuong_doi: mai=1, mốt=2 | duong | am: rằm=15, Giêng=1, Chạp=12",
         "properties": {"kieu": {"type": "string", "enum": ["thu", "tuong_doi", "duong", "am"]}, "thu": {"type": "integer"},
                        "so_ngay": {"type": "integer"}, "ngay": {"type": "integer"}, "thang": {"type": "integer"}},
         "required": ["kieu"]}
 RONG = {"type": "object", "properties": {}}
 
 KHAI_BAO = [
-    dict(name="tra_tien_vao", description="Tra các khoản tiền VÀO tài khoản kinh doanh trong một khung giờ (lọc theo số tiền nếu có): "
-         "một khoản đã vào chưa, có ai chuyển chưa, mấy khoản gần nhất, khoản gần nhất là bao nhiêu.",
+    dict(name="tra_tien_vao", description="Các khoản tiền VÀO trong một khung giờ (lọc theo số tiền nếu có): khoản đã vào chưa, "
+         "có ai chuyển chưa, mấy khoản gần nhất.",
          parameters={"type": "object", "properties": {"so_tien": {"type": "integer", "description": "số tiền đồng, vd 150000"},
                                                       "khung": KHUNG}}),
-    dict(name="tong_ket", description="Tổng tiền vào trong một kỳ, so với kỳ trước, giờ đông khách. Một ngày cụ thể: truyền ngay; "
-         "một tháng cụ thể: truyền thang (khi đó bỏ qua ky).",
+    dict(name="tong_ket", description="Tổng tiền vào một kỳ, so với kỳ tương ứng (cùng độ dài), giờ đông khách. Ngày cụ thể: ngay; "
+         "tháng cụ thể: thang (bỏ qua ky).",
          parameters={"type": "object", "properties": {"ky": {"type": "string", "enum": KY_HOP_LE},
                                                       "ngay": {"type": "string", "description": "YYYY-MM-DD, một ngày đã qua"},
                                                       "thang": {"type": "string", "description": "YYYY-MM, một tháng đã qua"}}}),
-    dict(name="dong_tien", description="Thu − chi QUA TÀI KHOẢN trong một kỳ (tối đa 60 ngày gần nhất): tiền bán hàng vào, chi phí kinh "
-         "doanh theo loại (nhập hàng/trả mối, mặt bằng, điện, nước, lãi vay), tiền ra không phải chi phí (rút tiền mặt, chuyển tài "
-         "khoản cá nhân, trả gốc vay), còn lại. Dùng khi khách hỏi lời lỗ, lợi nhuận, chi bao nhiêu, trả mối bao nhiêu, tiền điện.",
+    dict(name="dong_tien", description="Thu − chi QUA TÀI KHOẢN một kỳ (≤60 ngày): tiền bán vào, chi phí theo loại, tiền ra không phải "
+         "chi phí, còn lại. Cho câu lời lỗ, lợi nhuận, chi bao nhiêu, trả mối, tiền điện (truyền loai_chi).",
          parameters={"type": "object", "properties": {"ky": {"type": "string", "enum": KY_DONG_TIEN},
                                                       "ngay": {"type": "string", "description": "YYYY-MM-DD"},
                                                       "loai_chi": {"type": "string", "enum": ["nhap_hang", "mat_bang", "dien", "nuoc",
                                                                                               "lai_vay", "goc_vay", "rut_tien_mat",
                                                                                               "chuyen_ca_nhan"]}}}),
-    dict(name="khach_quen", description="Khách chuyển khoản nhiều nhất trong kỳ, số khách quay lại, phần tiền từ khách quay lại.",
+    dict(name="khach_quen", description="Khách quen: ai chuyển nhiều nhất, số khách quay lại, phần tiền từ khách quay lại.",
          parameters={"type": "object", "properties": {"ky": {"type": "string", "enum": KY_HOP_LE}}}),
-    dict(name="mua_tet", description="Giáp Tết vừa rồi (20 ngày trước mùng 1 của Tết gần nhất đã qua) tiền vào bao nhiêu so với ngày "
-         "thường; Tết sắp tới ngày nào, còn mấy ngày. Dùng để chuẩn bị hàng, vốn cho Tết.", parameters=RONG),
-    dict(name="xem_so_no", description="Sổ nợ khách: ai còn nợ chủ hộ bao nhiêu; gợi ý khoản tiền vào trùng số nợ (có thể là người đó trả).",
+    dict(name="mua_tet", description="Mùa Tết: giáp Tết vừa rồi bán so với ngày thường; Tết sắp tới ngày nào, còn mấy ngày.",
          parameters=RONG),
-    dict(name="ghi_no", description="Ghi tạm một khoản khách nợ chủ hộ (mua chịu). Khách phải bấm xác nhận mới lưu.",
+    dict(name="xem_so_no", description="Sổ nợ khách (người mua chịu nợ chủ hộ): ai còn nợ bao nhiêu; khoản tiền vào trùng số nợ.",
+         parameters=RONG),
+    dict(name="ghi_no", description="Ghi tạm một khoản khách nợ chủ hộ (mua chịu); khách bấm xác nhận mới lưu.",
          parameters={"type": "object", "properties": {"ten": {"type": "string", "description": "cách gọi người nợ, vd 'chị Ba'"},
                                                       "so_tien": {"type": "integer"}, "ghi_chu": {"type": "string"}},
                      "required": ["ten", "so_tien"]}),
-    dict(name="gach_no", description="Ghi tạm việc gạch nợ khi người nợ đã trả (bỏ so_tien = trả hết). Khách phải bấm xác nhận.",
+    dict(name="gach_no", description="Ghi tạm gạch nợ khi người nợ đã trả (bỏ so_tien = trả hết); khách bấm xác nhận.",
          parameters={"type": "object", "properties": {"ten": {"type": "string"}, "so_tien": {"type": "integer"}},
                      "required": ["ten"]}),
-    dict(name="thong_ke_tien_vao", description="Thống kê tiền vào trong khoảng ngày bất kỳ: theo từng ngày, thứ trong tuần, giờ "
-         "hoặc tháng; ngày cao nhất/thấp nhất, trung bình mỗi ngày, khoản lớn nhất.",
+    dict(name="thong_ke_tien_vao", description="Thống kê tiền vào khoảng ngày bất kỳ theo ngày/thứ/giờ/tháng: cao nhất, thấp nhất, "
+         "trung bình mỗi ngày, khoản lớn nhất.",
          parameters={"type": "object", "properties": {
              "tu_ngay": {"type": "string", "description": "YYYY-MM-DD"}, "den_ngay": {"type": "string", "description": "YYYY-MM-DD"},
              "nhom_theo": {"type": "string", "enum": ["ngay", "thu_trong_tuan", "gio", "thang"]}},
              "required": ["tu_ngay", "den_ngay"]}),
-    dict(name="thong_tin_vay", description="Khoản vay của chính khách: kỳ trả tới (ngày, gốc, lãi), dư nợ, lãi suất, phí khi trả trễ "
-         "N ngày, phí trả trước hạn. Cần khách đã xác thực trong app.",
+    dict(name="thong_tin_vay", description="Khoản vay của khách: kỳ trả tới, dư nợ, lãi suất, phí trả trễ N ngày, phí trả trước hạn "
+         "(cần xác thực trong app).",
          parameters={"type": "object", "properties": {
              "hoi": {"type": "string", "enum": ["ky_tra_toi", "du_no", "tre_han", "tra_truoc_han", "lai_suat", "tat_ca"]},
              "so_ngay_tre": {"type": "integer"}}}),
-    dict(name="tim_dieu_khoan", description="Tìm điều khoản trong hợp đồng mẫu và biểu phí công khai (phí chuyển khoản, rút tiền, "
-         "trả trễ, trả trước hạn, ngày trả trùng Chủ nhật...). Trả lời phải dẫn mã điều khoản.",
+    dict(name="tim_dieu_khoan", description="Điều khoản hợp đồng mẫu, biểu phí (phí chuyển khoản, rút tiền, trả trễ, trả trước hạn, "
+         "ngày trả trùng Chủ nhật); trả lời dẫn mã điều khoản.",
          parameters={"type": "object", "properties": {"cau_hoi": {"type": "string"}}, "required": ["cau_hoi"]}),
-    dict(name="giai_ngay", description="Quy đổi mốc ngày (thứ, ngày mai, dương lịch, âm lịch) ra ngày cụ thể.",
+    dict(name="giai_ngay", description="Đổi mốc ngày (thứ, ngày mai, âm lịch) ra ngày cụ thể.",
          parameters={"type": "object", "properties": {"ngay": NGAY}, "required": ["ngay"]}),
-    dict(name="de_xuat_nhac", description="Ghi tạm một lời nhắc (khách phải bấm Xác nhận mới lưu). Không phải chuyển tiền.",
+    dict(name="de_xuat_nhac", description="Ghi tạm lời nhắc (khách bấm Xác nhận mới lưu); không phải chuyển tiền.",
          parameters={"type": "object", "properties": {"ngay": NGAY, "viec": {"type": "string"},
                                                       "so_tien": {"type": "integer"}, "nguoi_nhan": {"type": "string"}},
                      "required": ["ngay", "viec"]}),
     dict(name="xem_nhac", description="Danh sách lời nhắc khách đã đặt.", parameters=RONG),
-    dict(name="huy_nhac", description="Hủy lời nhắc vừa ghi tạm, hoặc lời nhắc mới nhất (chỉ khi khách yêu cầu hủy).", parameters=RONG),
-    dict(name="thong_tin_nhom_ho", description="Giải thích nhóm hộ tương tự (học máy K-means) và vì sao em gợi ý tư vấn vốn.",
+    dict(name="huy_nhac", description="Hủy lời nhắc vừa ghi tạm hoặc mới nhất (chỉ khi khách yêu cầu).", parameters=RONG),
+    dict(name="thong_tin_nhom_ho", description="Vì sao em gợi ý tư vấn vốn (nhóm hộ tương tự, K-means).",
          parameters=RONG),
-    dict(name="hen_can_bo", description="Tạo phiếu hẹn cán bộ tín dụng gọi tư vấn. CHỈ gọi khi khách đồng ý hoặc tự yêu cầu.",
+    dict(name="hen_can_bo", description="Tạo phiếu hẹn cán bộ tín dụng gọi tư vấn; CHỈ khi khách đồng ý hoặc yêu cầu.",
          parameters=RONG),
-    dict(name="chuyen_nhan_vien", description="Chuyển khách sang nhân viên thật (muốn gặp người thật, khiếu nại, tra soát, "
-         "việc em không làm được). Ngoài giờ làm việc thì tạo phiếu hẹn gọi lại.",
+    dict(name="chuyen_nhan_vien", description="Chuyển sang nhân viên thật (gặp người thật, khiếu nại, tra soát, việc em không làm được).",
          parameters={"type": "object", "properties": {"ly_do": {"type": "string"}}}),
-    dict(name="tinh", description="Máy tính cộng, trừ, nhân, chia cho các con số đã có trong kết quả hàm (chênh lệch, trung bình, "
-         "phần trăm). Ví dụ bieu_thuc: '3525000 - 4080000' hoặc '(3525000 - 4080000) / 4080000 * 100'.",
+    dict(name="tinh", description="Cộng, trừ, nhân, chia số có trong kết quả hàm, vd '(3525000 - 4080000) / 4080000 * 100'.",
          parameters={"type": "object", "properties": {"bieu_thuc": {"type": "string"}}, "required": ["bieu_thuc"]}),
-    dict(name="huong_dan_dich_vu", description="Sổ tay hướng dẫn những việc em KHÔNG làm thay được trong Zalo: in mã QR nhận tiền, "
-         "loa báo tiền, khi khách đưa bill, tài khoản đúng tên hộ, chuyển tiền và trả hóa đơn trong app, nộp tiền mặt, mất điện thoại "
-         "hoặc thẻ, chuyển nhầm hoặc bị lừa, quên mật khẩu hoặc đổi điện thoại, vay vốn, thấu chi, gửi tiết kiệm, mở tài khoản, "
-         "giờ làm việc và tổng đài, hủy liên kết trợ lý. Trả về các bước để hướng dẫn khách.",
+    dict(name="huong_dan_dich_vu", description="Các bước làm việc em không làm thay trong Zalo: mã QR nhận tiền, loa báo tiền, bill, "
+         "tài khoản đúng tên hộ, chuyển tiền/trả hóa đơn trong app, nộp tiền mặt, mất điện thoại/thẻ, chuyển nhầm/bị lừa, quên mật "
+         "khẩu, vay vốn, thấu chi, tiết kiệm, mở tài khoản, giờ làm việc, tổng đài, hủy liên kết, sao kê.",
          parameters={"type": "object", "properties": {"cau_hoi": {"type": "string"}}, "required": ["cau_hoi"]}),
-    dict(name="lai_suat_tiet_kiem", description="Bảng lãi suất tiết kiệm gửi trong app (giả lập); có số tiền và kỳ hạn thì tính "
-         "tiền lãi cuối kỳ.",
+    dict(name="lai_suat_tiet_kiem", description="Lãi suất tiết kiệm (bảng giả lập); có số tiền, kỳ hạn thì tính tiền lãi.",
          parameters={"type": "object", "properties": {"so_tien": {"type": "integer"}, "ky_han_thang": {"type": "integer"}}}),
-    dict(name="dat_bao_tien_vao", description="Bật báo ngay khi có khoản tiền vào từ một mức trở lên (nguong, đồng), hoặc tắt "
-         "(tat=true). Đây là cài đặt tin nhắn, không phải giao dịch. Chỉ gọi khi khách yêu cầu.",
+    dict(name="dat_bao_tien_vao", description="Bật báo khi có khoản vào từ nguong đồng trở lên, hoặc tắt (tat=true); chỉ khi khách yêu cầu.",
          parameters={"type": "object", "properties": {"nguong": {"type": "integer"}, "tat": {"type": "boolean"}}}),
-    dict(name="danh_muc_chuc_nang", description="Danh sách việc em làm được (khi khách hỏi em làm được gì, có chức năng gì).",
+    dict(name="danh_muc_chuc_nang", description="Việc em làm được (khi khách hỏi em làm được gì).",
          parameters=RONG),
 ]
 
