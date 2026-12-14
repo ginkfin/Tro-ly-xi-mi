@@ -1281,6 +1281,148 @@ def claude_gia_lap():
 
 
 # ------------------------------------------------------------------ 6. giao diện (tùy chọn)
+# ------------------------------------------------------------------ 9b. Gemini: mức suy nghĩ, thời gian từng lượt (client giả)
+class _MoHinhGeminiGia:
+    """Thay client.models của google-genai: ghi lại (mô hình, cấu hình) mỗi lần gọi, trả lời theo kịch bản."""
+    def __init__(self, kich_ban):
+        self.goi, self.kich_ban = [], kich_ban
+
+    def generate_content(self, model, contents, config):
+        self.goi.append((model, config))
+        return self.kich_ban(model, contents, config, len(self.goi))
+
+
+def _phan_hoi_gia(ham=None, chu=None, nghi=0):
+    from google.genai import types as t
+    phan = [t.Part.from_function_call(name=ham[0], args=ham[1])] if ham else [t.Part.from_text(text=chu)]
+    return t.GenerateContentResponse(candidates=[t.Candidate(content=t.Content(role="model", parts=phan))],
+                                     usage_metadata=t.GenerateContentResponseUsageMetadata(thoughts_token_count=nghi,
+                                                                                           prompt_token_count=4000))
+
+
+def gemini_cau_hinh():
+    import threading as th
+    import importlib.util
+    try:
+        import ai_gemini as ag
+        if importlib.util.find_spec("google.genai") is None:
+            raise ImportError("google-genai")
+    except ImportError:
+        print("\n9b. GEMINI – bỏ qua (máy kiểm thử chưa cài google-genai)")
+        return
+    print("\n9b. GEMINI – MỨC SUY NGHĨ ĐÚNG KIỂU GEMINI 3, GHI THỜI GIAN TỪNG LƯỢT (client giả, không tốn lượt gọi)")
+    muc = lambda cfg: (cfg.thinking_config.thinking_level.value if cfg.thinking_config and cfg.thinking_config.thinking_level  # noqa: E731
+                       else None)
+
+    def tao_ai(kich_ban, model="gemini-3.6-flash"):
+        ai = ag.GeminiAI("khoa-gia-de-kiem-thu", model)
+        ai.cac_model = [model]
+        ai.client = type("C", (), {})()
+        ai.client.models = _MoHinhGeminiGia(kich_ban)
+        return ai
+
+    def kb_hai_luot(model, contents, config, n):  # lượt 1 gọi hàm, lượt 2 viết câu trả lời
+        return _phan_hoi_gia(ham=("tong_ket", {"ky": "hom_nay"}), nghi=180) if n % 2 == 1 else _phan_hoi_gia(chu="Dạ xong.", nghi=20)
+    ai = tao_ai(kb_hai_luot)
+    chu, cac_lan = ai.tro_chuyen_cong_cu([("user", "hôm nay bán nhiêu")], "lời dặn", [
+        dict(name="tong_ket", description="x", parameters={"type": "object", "properties": {"ky": {"type": "string"}}})],
+        lambda ten, ts: {"tong_hien_thi": "1.000 đồng"})
+    cfg = [c for _, c in ai.client.models.goi]
+    kiem(chu == "Dạ xong." and [muc(c) for c in cfg] == ["MEDIUM", "LOW"],
+         "Gemini 3.6: lượt đầu (hiểu câu, chọn hàm) gửi thinking_level MEDIUM, lượt viết câu trả lời gửi LOW", [muc(c) for c in cfg])
+    kiem(all(c.thinking_config.thinking_budget is None and c.temperature is None for c in cfg),
+         "Gemini 3 không còn gửi thinking_budget (Google bỏ tham số này) và không đặt temperature (Google khuyên giữ mặc định)",
+         [(c.thinking_config.thinking_budget, c.temperature) for c in cfg])
+    l = ai.luot_cuoi
+    kiem(len(l) == 2 and [x["muc_suy_nghi"] for x in l] == ["medium", "low"] and l[0]["token_suy_nghi"] == 180
+         and all(x["ket_qua"] == "ok" and isinstance(x["ms"], int) for x in l),
+         "Ghi lại từng lần gọi: mô hình, mức suy nghĩ, ms, số token suy nghĩ", l)
+
+    def kb_tu_choi(model, contents, config, n):  # mô hình không nhận cấu hình suy nghĩ
+        if config.thinking_config is not None:
+            raise RuntimeError("400 INVALID_ARGUMENT. thinking_level is not supported for this model.")
+        return _phan_hoi_gia(chu='{"y_dinh":[{"loai":"chao_hoi","tham_so":{}}],"do_tin_cay":0.9,"hoi_lai":null}')
+    ai = tao_ai(kb_tu_choi, "gemini-3.1-flash-lite")
+    ai.hieu_y_dinh("chào em")
+    ai.hieu_y_dinh("cảm ơn em")
+    ai.hieu_y_dinh("ok em")
+    kiem(len(ai.client.models.goi) == 4 and "gemini-3.1-flash-lite" in ai.khong_nhan_suy_nghi,
+         "Mô hình từ chối cấu hình suy nghĩ: chỉ mất 1 lượt hỏng ở lần đầu, các câu sau gửi thẳng (trước đây mất 1 lượt MỖI lần gọi)",
+         len(ai.client.models.goi))
+
+    def kb_loi_chung(model, contents, config, n):  # INVALID_ARGUMENT không nói rõ lý do: gửi lại không suy nghĩ được → mới nhớ
+        if config.thinking_config is not None:
+            raise RuntimeError("400 INVALID_ARGUMENT. Request contains an invalid argument.")
+        return _phan_hoi_gia(chu='{"y_dinh":[{"loai":"chao_hoi","tham_so":{}}],"do_tin_cay":0.9,"hoi_lai":null}')
+    ai = tao_ai(kb_loi_chung)
+    ai.hieu_y_dinh("chào em")
+    ai.hieu_y_dinh("cảm ơn em")
+    kiem(len(ai.client.models.goi) == 3, "Lỗi INVALID_ARGUMENT chung: gửi lại không cấu hình suy nghĩ được thì nhớ, câu sau không lặp lỗi",
+         len(ai.client.models.goi))
+
+    def kb_loi_khac(model, contents, config, n):  # lỗi tham số KHÔNG do suy nghĩ → không giấu, báo lỗi để dùng bộ dự phòng
+        raise RuntimeError("400 INVALID_ARGUMENT. Request contains an invalid argument.")
+    ai = tao_ai(kb_loi_khac)
+    try:
+        ai.hieu_y_dinh("chào em")
+        loi = None
+    except ag.LoiAI as e:
+        loi = str(e)
+    kiem(loi and len(ai.client.models.goi) == 2 and "gemini-3.6-flash" not in ai.khong_nhan_suy_nghi,
+         "Lỗi tham số không phải do suy nghĩ: thử lại đúng 1 lần rồi báo lỗi (bộ dự phòng trả lời), không nhớ nhầm mô hình", loi)
+
+    ai = tao_ai(kb_hai_luot, "gemini-2.5-flash")
+    ai.tro_chuyen_cong_cu([("user", "x")], "lời dặn", [
+        dict(name="tong_ket", description="x", parameters={"type": "object", "properties": {}})], lambda ten, ts: {})
+    cfg = [c for _, c in ai.client.models.goi]
+    kiem([c.thinking_config.thinking_budget for c in cfg] == [2048, 512] and all(c.temperature == 0.3 for c in cfg),
+         "Gemini 2.x vẫn dùng thinking_budget + temperature như cũ", [(c.thinking_config.thinking_budget, c.temperature) for c in cfg])
+
+    ai = tao_ai(lambda m, c, cfg, n: _phan_hoi_gia(chu='{"y_dinh":[],"do_tin_cay":0.5}'))
+    ai.luot_cuoi = [{"mo_hinh": "luồng chính"}]
+    khac = []
+    lu = th.Thread(target=lambda: (ai.hieu_y_dinh("câu ở luồng khác"), khac.append(ai.luot_cuoi)))
+    lu.start()
+    lu.join()
+    kiem(ai.luot_cuoi == [{"mo_hinh": "luồng chính"}] and len(khac[0]) == 1 and khac[0][0]["mo_hinh"] == "gemini-3.6-flash",
+         "Hai máy Zalo trả lời song song: thời gian từng lượt của máy này không lẫn sang máy kia", khac)
+
+    # cả đường trợ lý: tác tử Gemini (giả) trả lời "sáng giờ bán nhiêu" → vết có từng lần gọi, số khớp nguồn, đối chiếu chéo khớp
+    def kb_that(model, contents, config, n):
+        cuoi = contents[-1].parts[0] if contents and getattr(contents[-1], "parts", None) else None
+        if cuoi is not None and getattr(cuoi, "function_response", None):
+            kq = cuoi.function_response.response["ket_qua"]
+            return _phan_hoi_gia(chu=f"Sáng nay chị có **{kq['so_khoan']} khoản** tiền vào, tổng **{kq['tong_hien_thi']}** nha.")
+        return _phan_hoi_gia(ham=("tong_ket", {"ky": "sang_nay"}))
+    tl, now = tao(NGAY_VONG_2)
+    tl.ai = tao_ai(kb_that)
+    r = tl.xu_ly("Sáng giờ bán được nhiêu?", "lan", now, trang_thai_moi())
+    luot = next((v for b, v in r["vet"] if b == "3. Tác tử AI – từng lần gọi mô hình"), None)
+    kiem("tác tử" in r["nguon_y_dinh"] and khop(r) and luot and [x["muc_suy_nghi"] for x in luot] == ["medium", "low"]
+         and any(b.startswith("5c. Đối chiếu chéo với bộ quy tắc") for b, _ in r["vet"]),
+         "Trợ lý + Gemini (giả): trả lời đúng số, vết ghi từng lần gọi mô hình (mức suy nghĩ, ms)", (r["tra_loi"], luot))
+
+    # Zalo: trả lời lâu thì gửi lại dấu "đang soạn" tới khi có câu trả lời, rồi thôi
+    import kenh_zalo as kz
+    cu = kz.GIU_DANG_SOAN_GIAY
+    kz.GIU_DANG_SOAN_GIAY = 0.05
+    try:
+        api = ApiZaloGia()
+        soan = []
+        api.dang_soan = lambda chat_id: soan.append(time.time())
+        kenh = kz.KenhZalo(api, ai=None, ghi_tep=False)
+        xong = kenh._giu_dang_soan("Z")
+        time.sleep(0.23)
+        kenh.gui("Z", "Dạ đây ạ")
+        n_luc_gui = len(soan)
+        time.sleep(0.2)
+        kenh._het_dang_soan("Z", xong)
+        kiem(3 <= n_luc_gui <= 6 and len(soan) == n_luc_gui and "Z" not in kenh._dang_soan,
+             "Zalo: AI trả lời lâu → gửi lại “đang soạn” định kỳ; gửi câu trả lời xong là thôi, không gửi thêm", (n_luc_gui, len(soan)))
+    finally:
+        kz.GIU_DANG_SOAN_GIAY = cu
+
+
 def giao_dien():
     print("\n6. GIAO DIỆN STREAMLIT (chạy không cần trình duyệt)")
     from streamlit.testing.v1 import AppTest
@@ -1331,6 +1473,7 @@ def main():
     may_chu_an_toan()
     tac_tu_ai()
     claude_gia_lap()
+    gemini_cau_hinh()
     if args.ui:
         giao_dien()
         app_ngan_hang_giao_dien()

@@ -7,6 +7,7 @@ hàm nào, có bị hệ thống bỏ câu không, rồi viết báo cáo.
     python kiem_thu_gemini.py --tat-ca     # toàn bộ ~170 câu (gói miễn phí không đủ lượt trong 1 ngày → dùng --tiep nhiều ngày)
     python kiem_thu_gemini.py --so-cau 8   # chỉ chạy 8 câu đầu
     python kiem_thu_gemini.py --cho 10     # nghỉ 10 giây giữa các câu (mặc định 6, tránh giới hạn lượt/phút)
+    python kiem_thu_gemini.py --muc-hieu low   # thử mức suy nghĩ lượt đầu khác (mặc định medium) để so độ đúng và thời gian
 
 LƯU Ý LƯỢT GỌI: gói miễn phí của Google giới hạn lượt gọi mỗi ngày cho từng mô hình (đội đo 13/12: 20 lượt/ngày/mô hình), mỗi câu
 tốn 1–3 lượt. Bot Zalo dùng CHUNG số lượt này → đừng chạy ngay trước buổi demo, và tắt bot khi chạy. Hết lượt thì script tự dừng,
@@ -114,11 +115,30 @@ def danh_gia(r, mong_doi):
     return "ĐẠT", "", ham
 
 
-def viet_bao_cao(ds, duong_dan, ten_mo_hinh):
+def tung_lan_goi(vet):
+    """Danh sách các lần gọi mô hình (mô hình, mức suy nghĩ, ms, token) trong vết của một câu."""
+    for b, v in vet:
+        if b.startswith("3. Tác tử AI – từng lần gọi mô hình") and isinstance(v, list):
+            return v
+    return []
+
+
+def thong_ke_thoi_gian(ds):
+    ms = sorted(d["ms"] for d in ds if "tác tử" in (d.get("nguon") or ""))
+    if not ms:
+        return "chưa có câu nào qua tác tử AI"
+    tb, giua = sum(ms) / len(ms), ms[len(ms) // 2]
+    lan = [len(d.get("lan_goi_mo_hinh") or []) for d in ds if "tác tử" in (d.get("nguon") or "")]
+    return (f"{len(ms)} câu qua tác tử AI: trung bình **{tb / 1000:.1f} giây**, trung vị {giua / 1000:.1f} giây, chậm nhất "
+            f"{ms[-1] / 1000:.1f} giây; trung bình {sum(lan) / len(lan):.1f} lần gọi mô hình mỗi câu")
+
+
+def viet_bao_cao(ds, duong_dan, ten_mo_hinh, muc=""):
     from collections import Counter
     dem = Counter(d["ket_luan"] for d in ds)
     dong = [f"# Báo cáo kiểm thử Gemini thật – {datetime.now():%d/%m/%Y %H:%M}", "",
-            f"Mô hình: {ten_mo_hinh or '?'} · Đã chạy {len(ds)} câu", "",
+            f"Mô hình: {ten_mo_hinh or '?'} · Mức suy nghĩ: {muc or '?'} · Đã chạy {len(ds)} câu", "",
+            f"Thời gian: {thong_ke_thoi_gian(ds)}", "",
             "| Kết luận | Số câu |", "|---|---|"] + [f"| {k} | {v} |" for k, v in dem.most_common()] + [
         "", "- **ĐẠT**: Gemini gọi đúng loại hàm, con số khớp nguồn.",
         "- **AI CHỌN SAI HÀM / AI BỊA SỐ / AI KHAI LÀM SAI (đã chặn)**: Gemini sai (gọi sai hàm, viết số không có nguồn, nói đã làm "
@@ -130,7 +150,9 @@ def viet_bao_cao(ds, duong_dan, ten_mo_hinh):
         if d["ket_luan"] == "ĐẠT":
             continue
         dong += [f"## {d['stt']}. [{d['ket_luan']}] {d['ho']}: “{d['cau']}”",
-                 f"- Mong đợi: `{d['mong_doi']}` · AI gọi: `{', '.join(d['ham_da_goi']) or 'không hàm nào'}` · {d['ms']} ms",
+                 f"- Mong đợi: `{d['mong_doi']}` · AI gọi: `{', '.join(d['ham_da_goi']) or 'không hàm nào'}` · {d['ms']} ms"
+                 + (" (" + ", ".join(f"{x.get('muc_suy_nghi')}: {x.get('ms')} ms" for x in d.get("lan_goi_mo_hinh") or []) + ")"
+                    if d.get("lan_goi_mo_hinh") else ""),
                  f"- Lý do: {d['ly_do']}", "", "> " + d["tra_loi"].replace("\n", "\n> "), ""]
     dong += ["## Các câu ĐẠT", ""] + [f"- {d['stt']}. {d['ho']}: “{d['cau']}” → `{', '.join(d['ham_da_goi']) or '-'}` "
                                       f"({d['ms']} ms)" for d in ds if d["ket_luan"] == "ĐẠT"]
@@ -145,6 +167,9 @@ def main():
     ap.add_argument("--so-cau", type=int, default=None, help="chỉ chạy N câu")
     ap.add_argument("--cho", type=float, default=6.0, help="số giây nghỉ giữa các câu (mặc định 6)")
     ap.add_argument("--gio", default="19:30", help="giờ giả định trong ngày hôm nay, HH:MM (mặc định 19:30 để có đủ số liệu)")
+    muc = ["minimal", "low", "medium", "high"]
+    ap.add_argument("--muc-hieu", choices=muc, help="mức suy nghĩ lượt đầu của tác tử (mặc định medium)")
+    ap.add_argument("--muc-viet", choices=muc, help="mức suy nghĩ các lượt viết câu trả lời (mặc định low)")
     a = ap.parse_args()
 
     from kenh_zalo import doc_bi_mat
@@ -158,6 +183,12 @@ def main():
     if ai is None:
         print("Không khởi tạo được Gemini (thiếu thư viện google-genai?).")
         return 2
+    if a.muc_hieu:
+        ai.muc_hieu = a.muc_hieu
+    if a.muc_viet:
+        ai.muc_viet = a.muc_viet
+    muc = f"hiểu {getattr(ai, 'muc_hieu', '?')} / viết {getattr(ai, 'muc_viet', '?')}"
+    print(f"Mức suy nghĩ: {muc}", flush=True)
     print("Đang dựng dữ liệu giả lập…", flush=True)
     from kiem_thu_tu_dong import BO_LOC, KHO
     from du_lieu import CauHinhDemo, giao_dich_ca_ngay, sinh_giao_dich, sinh_ho_tong_hop
@@ -200,14 +231,15 @@ def main():
             t0 = time.time()
             r = tl.xu_ly(d["cau"], d["ho"], now, tt)
             kl, ly_do, ham = danh_gia(r, d["mong_doi"])
-            ban_ghi = dict(d, ket_luan=kl, ly_do=ly_do, ham_da_goi=ham, tra_loi=r["tra_loi"], kiem_tra=r["kiem_tra"],
+            ban_ghi = dict(d, ket_luan=kl, ly_do=ly_do, ham_da_goi=ham, tra_loi=r["tra_loi"], kiem_tra=r["kiem_tra"], muc=muc,
+                           lan_goi_mo_hinh=json.loads(json.dumps(tung_lan_goi(r["vet"]), ensure_ascii=False, default=str)),
                            nguon=r.get("nguon_y_dinh"), ms=int((time.time() - t0) * 1000), luc=datetime.now().isoformat(timespec="seconds"),
                            vet=[[b, v if isinstance(v, (str, int, float)) else json.loads(json.dumps(v, ensure_ascii=False, default=str))]
                                 for b, v in r["vet"]])
             ket.append(ban_ghi)
             with open(tep_kq, "a", encoding="utf-8") as f:
                 f.write(json.dumps(ban_ghi, ensure_ascii=False, default=str) + "\n")
-            viet_bao_cao(ket, tep_bc, getattr(ai, "model_dang_dung", None))
+            viet_bao_cao(ket, tep_bc, getattr(ai, "model_dang_dung", None), muc)
             print(f"[{i + 1}/{len(ds)}] {kl:<26} {d['ho']}: {d['cau'][:60]}  → {', '.join(ham) or '-'} ({ban_ghi['ms']} ms)", flush=True)
             het_luot_lien = het_luot_lien + 1 if kl == "LỖI/HẾT LƯỢT" else 0
             con = [m for m in getattr(ai, "cac_model", []) if getattr(ai, "het_luot_den", {}).get(m, 0) <= time.time()]
@@ -218,9 +250,10 @@ def main():
                 time.sleep(a.cho)
     except KeyboardInterrupt:
         print("\nĐã dừng theo yêu cầu. Chạy tiếp: python kiem_thu_gemini.py --tiep")
-    viet_bao_cao(ket, tep_bc, getattr(ai, "model_dang_dung", None))
+    viet_bao_cao(ket, tep_bc, getattr(ai, "model_dang_dung", None), muc)
     from collections import Counter
     print("\nKẾT QUẢ:", ", ".join(f"{k}: {v}" for k, v in Counter(x["ket_luan"] for x in ket).most_common()))
+    print("Thời gian:", thong_ke_thoi_gian(ket).replace("**", ""))
     print(f"Báo cáo: {tep_bc}")
     return 0
 

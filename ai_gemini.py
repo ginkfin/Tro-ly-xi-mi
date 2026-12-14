@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import threading
 import time
 
 Y_DINH_HOP_LE = [
@@ -18,6 +19,20 @@ TAM_NGHI_GIAY = 60  # 2 lần liền Gemini quá tải/quá giờ → dùng th�
 # Đo ngày 13/12/2026 với khóa của đội: 3.6 Flash thường ~1 giây; 3.7/3.8 Flash có lúc 35–50 giây. "gemini-flash-latest" đã bị bỏ.
 # Gói miễn phí: mỗi mô hình 20 lượt/ngày (theo thông báo 429 của Google, 13/12/2026) → để nhiều mô hình để còn lượt dự phòng.
 MO_HINH_MAC_DINH = ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.7-flash"]
+
+# MỨC SUY NGHĨ. Từ Gemini 3, Google bỏ tham số số thinking_budget, thay bằng thinking_level (minimal/low/medium/high); không đặt thì
+# 3.5/3.6 Flash tự suy nghĩ ở mức MEDIUM. Trước 14/12 bot gửi thinking_budget=0 ("tắt suy nghĩ") → với Gemini 3 không có tác dụng:
+# mô hình vẫn suy nghĩ MEDIUM ở MỌI lượt gọi (và nếu Google từ chối tham số đó thì bot còn mất thêm một lượt gửi lại mỗi lần).
+# Nay đặt rõ theo việc – ưu tiên hiểu đúng hơn trả lời nhanh:
+MUC_HIEU = "medium"  # lượt đầu của tác tử: hiểu câu khách, chọn hàm, đổi "hôm 10/12", "thứ Sáu" ra ngày → GIỮ mức đã chạy đúng (nhật ký 14/12)
+MUC_VIET = "low"  # các lượt sau khi đã có kết quả hàm: viết câu trả lời từ số liệu (Google: low hợp cho làm theo chỉ dẫn, tác tử ít bước)
+MUC_PHU = "low"  # chép lời ghi âm, diễn giải điều khoản
+_NGAN_SACH_CU = {"minimal": 0, "low": 512, "medium": 2048, "high": -1}  # Gemini 1.x/2.x chỉ hiểu thinking_budget (số token)
+
+
+def la_dong_cu(m: str) -> bool:
+    """Gemini 1.x/2.x (thinking_budget, chỉnh temperature được). Tên khác (3.x, tên lạ) coi là dòng mới (thinking_level)."""
+    return bool(re.match(r"gemini-[12](\.|-)", m or ""))
 
 HD_Y_DINH = """Bạn là bộ phận HIỂU Ý ĐỊNH của trợ lý ngân hàng cho chủ hộ kinh doanh nhỏ (tiểu thương) ở Việt Nam.
 Bạn KHÔNG trả lời khách. Bạn chỉ đọc câu của khách và xuất JSON đúng mẫu. Không tự tính toán con số.
@@ -110,22 +125,47 @@ class GeminiAI:
         self.het_luot_den = {}  # mô hình hết lượt trong ngày → bỏ qua tới thời điểm này
         self.da_tim_model = False
         self.loi_theo_model = {}
-        self.cach_suy_nghi = [dict(thinking_budget=0), dict(thinking_level="low"), None]  # thử lần lượt
+        self.muc_hieu, self.muc_viet = MUC_HIEU, MUC_VIET  # kiem_thu_gemini.py --muc-hieu đổi được để so sánh
+        self.khong_nhan_suy_nghi = set()  # mô hình đã từ chối cấu hình suy nghĩ → nhớ, lần sau gửi thẳng không cấu hình (khỏi mất 1 lượt)
+        self.thu_vien_co_suy_nghi = True  # thư viện google-genai quá cũ không có ThinkingConfig(thinking_level=...) → False
+        self._luong = threading.local()  # bot trả lời nhiều máy Zalo song song → mỗi luồng giữ danh sách lượt gọi của riêng nó
         self.bo_nho = {}
         self.model_dang_dung = None
 
-    def _cau_hinh(self, he_thong, json_mode, **them):
-        kw = dict(system_instruction=he_thong, temperature=0)
+    def _cau_hinh(self, he_thong, json_mode, m, muc=None, nhiet=0.0, **them):
+        """Cấu hình cho mô hình `m`. Gemini 3: thinking_level, KHÔNG đặt temperature (Google khuyên giữ mặc định 1.0 – đặt thấp hơn
+        có thể làm mô hình lặp/kém đi; bản 3.5 trở đi bỏ qua tham số này). Gemini 1.x/2.x: thinking_budget + temperature như cũ."""
+        cu = la_dong_cu(m)
+        kw = dict(system_instruction=he_thong)
+        if cu:
+            kw["temperature"] = nhiet
         if json_mode:
             kw["response_mime_type"] = "application/json"
-        while self.cach_suy_nghi[0] is not None:
+        if muc and self.thu_vien_co_suy_nghi and m not in self.khong_nhan_suy_nghi:
             try:
-                kw["thinking_config"] = self.types.ThinkingConfig(**self.cach_suy_nghi[0])
-                break
+                kw["thinking_config"] = (self.types.ThinkingConfig(thinking_budget=_NGAN_SACH_CU.get(muc, 0)) if cu
+                                         else self.types.ThinkingConfig(thinking_level=muc.upper()))
             except Exception:  # noqa: BLE001 – bản thư viện không có tham số này
-                self.cach_suy_nghi.pop(0)
-        kw.update(them)  # sau cùng: cho phép ghi đè (vd. thinking_config=None với mô hình không nhận cấu hình suy nghĩ)
+                self.thu_vien_co_suy_nghi = False
+        kw.update(them)  # sau cùng: cho phép ghi đè (vd. thinking_config=None khi thử lại không cấu hình suy nghĩ)
         return self.types.GenerateContentConfig(**kw)
+
+    def muc_da_gui(self, m, muc, bo):
+        if bo or not muc or not self.thu_vien_co_suy_nghi or m in self.khong_nhan_suy_nghi:
+            return "mặc định của mô hình"
+        return f"budget {_NGAN_SACH_CU.get(muc, 0)}" if la_dong_cu(m) else muc
+
+    @property
+    def luot_cuoi(self):
+        """Từng lần gọi mô hình của câu gần nhất trong luồng này (mô hình, mức suy nghĩ, ms, token) → vết + nhật ký."""
+        return getattr(self._luong, "ds", [])
+
+    @luot_cuoi.setter
+    def luot_cuoi(self, ds):
+        self._luong.ds = list(ds)
+
+    def _ghi_luot(self, **d):
+        self.luot_cuoi = (self.luot_cuoi + [d])[-12:]
 
     def tim_model(self):
         """Hỏi Google danh sách mô hình đang mở cho khóa này, ưu tiên bản Flash mới nhất (không phải lite)."""
@@ -148,14 +188,15 @@ class GeminiAI:
             return (re.search(r"preview|exp", t) is None, float(v.group(1)) if v else 0.0, "lite" not in t, "latest" not in t)
         return sorted(set(ds), key=khoa, reverse=True)
 
-    def _goi(self, noi_dung, he_thong, json_mode=True, cho_toi_da=8.0, them=None, tho=False):
+    def _goi(self, noi_dung, he_thong, json_mode=True, cho_toi_da=8.0, them=None, tho=False, muc=None, nhiet=0.0):
         """Gọi mô hình trong tối đa `cho_toi_da` giây. Mô hình bận/chậm thì chuyển mô hình khác; vẫn không được thì báo lỗi
         để trợ lý dùng bộ dự phòng. 2 lần lỗi liền thì tạm nghỉ gọi Gemini 60 giây (khách không phải chờ mỗi câu).
-        them: tham số cấu hình thêm (vd. tools); tho=True: trả nguyên phản hồi (có thể là lệnh gọi hàm, không có chữ)."""
+        them: tham số cấu hình thêm (vd. tools); tho=True: trả nguyên phản hồi (có thể là lệnh gọi hàm, không có chữ);
+        muc: mức suy nghĩ (minimal/low/medium/high); nhiet: temperature – chỉ dùng cho Gemini 1.x/2.x."""
         if time.time() < self.tam_nghi_den:
             raise LoiAI(f"Gemini vừa quá tải/chậm liên tiếp → tạm dùng bộ dự phòng thêm {int(self.tam_nghi_den - time.time())} giây")
         try:
-            kq = self._goi_mo_rong(noi_dung, he_thong, json_mode, cho_toi_da, them, tho)
+            kq = self._goi_mo_rong(noi_dung, he_thong, json_mode, cho_toi_da, them, tho, muc, nhiet)
         except LoiAI:
             self.loi_lien_tiep += 1
             if self.loi_lien_tiep >= 2:
@@ -164,10 +205,10 @@ class GeminiAI:
         self.loi_lien_tiep = 0
         return kq
 
-    def _goi_mo_rong(self, noi_dung, he_thong, json_mode, cho_toi_da, them, tho):
+    def _goi_mo_rong(self, noi_dung, he_thong, json_mode, cho_toi_da, them, tho, muc=None, nhiet=0.0):
         """Như _goi_ds; nếu mọi tên mô hình đều không còn (404) thì hỏi Google danh sách mô hình hiện có."""
         try:
-            return self._goi_ds(noi_dung, he_thong, json_mode, cho_toi_da, them, tho)
+            return self._goi_ds(noi_dung, he_thong, json_mode, cho_toi_da, them, tho, muc, nhiet)
         except LoiAI as e:
             if self.da_tim_model or "không dùng được" not in str(e):
                 raise
@@ -176,9 +217,9 @@ class GeminiAI:
             if not moi:
                 raise
             self.cac_model = moi[:4]
-            return self._goi_ds(noi_dung, he_thong, json_mode, cho_toi_da, them, tho)
+            return self._goi_ds(noi_dung, he_thong, json_mode, cho_toi_da, them, tho, muc, nhiet)
 
-    def _goi_ds(self, noi_dung, he_thong, json_mode=True, cho_toi_da=8.0, them=None, tho=False):
+    def _goi_ds(self, noi_dung, he_thong, json_mode=True, cho_toi_da=8.0, them=None, tho=False, muc=None, nhiet=0.0):
         loi_cuoi = None
         bat_dau = time.time()
         chi_404 = True
@@ -196,24 +237,37 @@ class GeminiAI:
                 kw["http_options"] = self.types.HttpOptions(timeout=MOT_LAN_TOI_DA_MS)
                 if bo_suy_nghi:
                     kw["thinking_config"] = None
+                t_goi = time.time()
+                muc_gui = self.muc_da_gui(m, muc, bo_suy_nghi)
                 try:
-                    r = self.client.models.generate_content(model=m, contents=noi_dung,
-                                                            config=self._cau_hinh(he_thong, json_mode, **kw))
+                    r = self.client.models.generate_content(
+                        model=m, contents=noi_dung, config=self._cau_hinh(he_thong, json_mode, m, muc, nhiet, **kw))
                     if tho:
                         if not r.candidates or r.candidates[0].content is None:
                             raise LoiAI("Mô hình không trả nội dung")
                     elif not r.text:
                         raise LoiAI("Mô hình không trả nội dung")
+                    if bo_suy_nghi:  # gửi lại không cấu hình suy nghĩ thì được → nhớ cho mô hình này, lần sau khỏi gửi hỏng trước
+                        self.khong_nhan_suy_nghi.add(m)
+                    um = getattr(r, "usage_metadata", None)
+                    self._ghi_luot(mo_hinh=m, muc_suy_nghi=muc_gui, ms=int((time.time() - t_goi) * 1000), ket_qua="ok",
+                                   token_suy_nghi=getattr(um, "thoughts_token_count", None),
+                                   token_vao=getattr(um, "prompt_token_count", None))
                     self.model_dang_dung = m
                     self.cac_model = [m] + [x for x in self.cac_model if x != m]
                     return r if tho else r.text
                 except LoiAI:
+                    self._ghi_luot(mo_hinh=m, muc_suy_nghi=muc_gui, ms=int((time.time() - t_goi) * 1000), ket_qua="không có nội dung")
                     raise
                 except Exception as e:  # noqa: BLE001
                     msg = str(e)
                     loi_cuoi = f"{m}: {msg[:120]}"
-                    if not bo_suy_nghi and re.search(r"thinking|budget|level|INVALID_ARGUMENT", msg, re.I):
+                    self._ghi_luot(mo_hinh=m, muc_suy_nghi=muc_gui, ms=int((time.time() - t_goi) * 1000), ket_qua="lỗi: " + msg[:90])
+                    if (not bo_suy_nghi and muc_gui != "mặc định của mô hình"
+                            and re.search(r"thinking|budget|level|INVALID_ARGUMENT", msg, re.I)):
                         bo_suy_nghi = True  # mô hình này không nhận cấu hình suy nghĩ → thử lại không có
+                        if re.search(r"thinking|budget|level", msg, re.I):
+                            self.khong_nhan_suy_nghi.add(m)  # lỗi nói rõ về suy nghĩ → nhớ luôn, các lần sau không gửi hỏng nữa
                         continue
                     if re.search(r"404|NOT_FOUND|not found|is not supported|no longer available", msg, re.I):
                         self.loi_theo_model[m] = msg[:150]
@@ -252,7 +306,7 @@ class GeminiAI:
         if khoa in self.bo_nho:
             return dict(self.bo_nho[khoa], tu_bo_nho=True)
         phan = self.types.Part.from_bytes(data=du_lieu, mime_type=mime)
-        kq = doc_json(self._goi([phan, "Chép lại lời nói trong đoạn ghi âm này."], HD_CHEP_LOI, True, cho_toi_da))
+        kq = doc_json(self._goi([phan, "Chép lại lời nói trong đoạn ghi âm này."], HD_CHEP_LOI, True, cho_toi_da, muc=MUC_PHU))
         kq = dict(van_ban=str(kq.get("van_ban", "")).strip(), nghe_ro=bool(kq.get("nghe_ro", True)))
         self.bo_nho[khoa] = kq
         return kq
@@ -261,7 +315,7 @@ class GeminiAI:
         khoa = ("yd", cau_da_che.strip().lower())
         if khoa in self.bo_nho:
             return dict(self.bo_nho[khoa], tu_bo_nho=True)
-        kq = doc_json(self._goi(cau_da_che, HD_Y_DINH, True, cho_toi_da))
+        kq = doc_json(self._goi(cau_da_che, HD_Y_DINH, True, cho_toi_da, muc=self.muc_hieu))
         ds = [y for y in kq.get("y_dinh", []) if isinstance(y, dict) and y.get("loai") in Y_DINH_HOP_LE][:3]
         try:
             dtc = float(kq.get("do_tin_cay") if kq.get("do_tin_cay") is not None else 0.5)
@@ -283,14 +337,16 @@ class GeminiAI:
         cong_cu = t.Tool(function_declarations=[
             t.FunctionDeclaration(name=k["name"], description=k["description"], parameters_json_schema=k["parameters"])
             for k in khai_bao])
-        them = dict(tools=[cong_cu], temperature=0.3,
-                    automatic_function_calling=t.AutomaticFunctionCallingConfig(disable=True))
+        them = dict(tools=[cong_cu], automatic_function_calling=t.AutomaticFunctionCallingConfig(disable=True))
         cac_lan, bat_dau = [], time.time()
-        for _ in range(so_buoc):
+        self.luot_cuoi = []
+        for buoc in range(so_buoc):
             con_lai = cho_toi_da - (time.time() - bat_dau)
             if con_lai <= 2:
                 raise LoiAI("Tác tử AI quá thời gian chờ")
-            r = self._goi(noi_dung, he_thong, False, con_lai, them=them, tho=True)
+            # lượt đầu hiểu câu + chọn hàm (MUC_HIEU); đã có kết quả hàm thì chủ yếu là viết câu trả lời (MUC_VIET)
+            r = self._goi(noi_dung, he_thong, False, con_lai, them=them, tho=True,
+                          muc=self.muc_hieu if buoc == 0 else self.muc_viet, nhiet=0.3)
             goi = list(r.function_calls or [])
             if not goi:
                 chu = "".join(p.text for p in (r.candidates[0].content.parts or []) if getattr(p, "text", None)
@@ -311,4 +367,4 @@ class GeminiAI:
     def dien_giai(self, cau_hoi, dieu_khoan: list, goi: str, cho_toi_da=8.0):
         nguon = "\n".join(f"[{d['ma']} – {d['nguon']}] {d['tieu_de']}: {d['noi_dung']}" for d in dieu_khoan)
         return self._goi(f"Điều khoản:\n{nguon}\n\nCâu hỏi của khách: {cau_hoi}",
-                         HD_DIEN_GIAI.format(goi=goi), False, cho_toi_da).strip()
+                         HD_DIEN_GIAI.format(goi=goi), False, cho_toi_da, muc=MUC_PHU).strip()

@@ -52,6 +52,7 @@ THU_MUC_DL = os.path.join(THU_MUC, "du_lieu_zalo")  # bản đồ máy → hộ 
 GIO_SOM_NHAT = dtime(7, 0)  # trước 7 giờ sáng: coi như 7 giờ (giờ thi chắc chắn sau 7 giờ)
 GIO_GUI_CHU_DONG = (7, 21)  # tin chủ động chỉ gửi trong khung giờ này, không làm phiền ban đêm
 TOI_DA_KY_TU = 2000  # giới hạn của sendMessage
+GIU_DANG_SOAN_GIAY, GIU_DANG_SOAN_TOI_DA = 4, 8  # gửi lại dấu "đang soạn" mỗi 4 giây, tối đa 8 lần (~32 giây)
 CHAO_LAI_SAU = timedelta(hours=6)  # im lặng lâu thì chào lại (đầu mỗi phiên phải báo đang nói chuyện với AI)
 MA_HO = list(HO_MAU)  # ["lan", "tam", "hoa"] – thứ tự trong menu
 
@@ -335,6 +336,7 @@ class KenhZalo:
         self.ma_da_dung = set()  # (hộ, khung 5 phút) của mã theo giờ đã dùng → mỗi mã chỉ dùng một lần
         self.sai_theo_sdt = {}  # sdt -> [số lần sai, khóa đến] (chặn dò mã bằng nhiều tài khoản Zalo)
         self._khoa, self._khoa_chung = {}, threading.Lock()
+        self._dang_soan = {}  # chat_id -> Event: đang xử lý tin của máy này (để gửi lại dấu "đang soạn")
         self.da_nhan = []  # message_id đã xử lý (chống xử lý trùng)
         if ghi_tep:
             os.makedirs(thu_muc, exist_ok=True)
@@ -397,6 +399,9 @@ class KenhZalo:
 
     # ---------- gửi tin
     def gui(self, chat_id, txt):
+        xong = self._dang_soan.get(chat_id)
+        if xong is not None:
+            xong.set()  # sắp có tin trả lời → thôi gửi lại dấu "đang soạn"
         for doan in chia_doan(dinh_dang_zalo(txt)):
             try:
                 self.api.gui_chu(chat_id, doan, parse_mode="markdown")
@@ -454,35 +459,65 @@ class KenhZalo:
             if mid:
                 self.da_nhan = (self.da_nhan + [mid])[-500:]
         with self._khoa_may(chat_id):
+            xong = self._giu_dang_soan(chat_id)
             try:
-                self.api.dang_soan(chat_id)
+                self._xu_ly_mot_tin(chat_id, msg, ten_sk)
+            finally:
+                self._het_dang_soan(chat_id, xong)
+
+    # ---------- "đang soạn tin…": trả lời có AI mất vài giây → giữ dấu đang soạn tới khi gửi được câu trả lời
+    def _giu_dang_soan(self, chat_id):
+        xong = threading.Event()
+        with self._khoa_chung:
+            self._dang_soan[chat_id] = xong
+        try:
+            self.api.dang_soan(chat_id)
+        except Exception:  # noqa: BLE001
+            return xong
+
+        def giu():
+            for _ in range(GIU_DANG_SOAN_TOI_DA):
+                if xong.wait(GIU_DANG_SOAN_GIAY):
+                    return
+                try:
+                    self.api.dang_soan(chat_id)
+                except Exception:  # noqa: BLE001
+                    return
+        threading.Thread(target=giu, daemon=True, name="dang-soan").start()
+        return xong
+
+    def _het_dang_soan(self, chat_id, xong):
+        xong.set()
+        with self._khoa_chung:
+            if self._dang_soan.get(chat_id) is xong:
+                del self._dang_soan[chat_id]
+
+    def _xu_ly_mot_tin(self, chat_id, msg, ten_sk):
+        now = self.gio()
+        p = self.phien.setdefault(chat_id, self._phien_moi())
+        if self._da_bi_huy_tu_app(chat_id, p):
+            return
+        try:
+            url_anh = tim_url_anh(msg)
+            if msg.get("text") and ("text" in ten_sk or not ten_sk):
+                self._xu_ly_chu(chat_id, p, str(msg["text"]), now)
+            elif msg.get("voice_url"):
+                self._xu_ly_thoai(chat_id, p, msg["voice_url"], now)
+            elif url_anh or "image" in ten_sk or "photo" in ten_sk:
+                self._xu_ly_anh(chat_id, p, url_anh, now, ten_sk, msg)
+            elif "unsupported" in ten_sk:
+                print(f"[{self.dong_ho():%H:%M:%S}] tin không đọc được (tài khoản thuộc nhóm đặc biệt của Zalo)", flush=True)
+            else:
+                self.gui(chat_id, "Dạ em đọc được **tin chữ**, **tin thoại** và **ảnh bill**. Nhắn **menu** để xem việc em làm được nha.")
+        except Exception as e:  # noqa: BLE001 – không để khách nhận im lặng
+            traceback.print_exc()
+            g = HO_MAU[p["ho"]]["goi"] if p.get("ho") else "bạn"
+            try:
+                self.gui(chat_id, f"Dạ em đang gặp trục trặc nhỏ, {g} nhắn lại giúp em hoặc nhắn “gặp nhân viên” nha.")
             except Exception:  # noqa: BLE001
                 pass
-            now = self.gio()
-            p = self.phien.setdefault(chat_id, self._phien_moi())
-            if self._da_bi_huy_tu_app(chat_id, p):
-                return
-            try:
-                url_anh = tim_url_anh(msg)
-                if msg.get("text") and ("text" in ten_sk or not ten_sk):
-                    self._xu_ly_chu(chat_id, p, str(msg["text"]), now)
-                elif msg.get("voice_url"):
-                    self._xu_ly_thoai(chat_id, p, msg["voice_url"], now)
-                elif url_anh or "image" in ten_sk or "photo" in ten_sk:
-                    self._xu_ly_anh(chat_id, p, url_anh, now, ten_sk, msg)
-                elif "unsupported" in ten_sk:
-                    print(f"[{self.dong_ho():%H:%M:%S}] tin không đọc được (tài khoản thuộc nhóm đặc biệt của Zalo)", flush=True)
-                else:
-                    self.gui(chat_id, "Dạ em đọc được **tin chữ**, **tin thoại** và **ảnh bill**. Nhắn **menu** để xem việc em làm được nha.")
-            except Exception as e:  # noqa: BLE001 – không để khách nhận im lặng
-                traceback.print_exc()
-                g = HO_MAU[p["ho"]]["goi"] if p.get("ho") else "bạn"
-                try:
-                    self.gui(chat_id, f"Dạ em đang gặp trục trặc nhỏ, {g} nhắn lại giúp em hoặc nhắn “gặp nhân viên” nha.")
-                except Exception:  # noqa: BLE001
-                    pass
-                self._ghi_nhat_ky(chat_id, p.get("ho"), str(msg.get("text") or "(tin thoại)"),
-                                  dict(tra_loi="(lỗi)", vet=[("Lỗi", f"{type(e).__name__}: {str(e)[:200]}")]), 0)
+            self._ghi_nhat_ky(chat_id, p.get("ho"), str(msg.get("text") or "(tin thoại)"),
+                              dict(tra_loi="(lỗi)", vet=[("Lỗi", f"{type(e).__name__}: {str(e)[:200]}")]), 0)
 
     # ---------- liên kết Zalo ↔ tài khoản (số điện thoại + mã liên kết trợ lý)
     def _da_bi_huy_tu_app(self, chat_id, p):

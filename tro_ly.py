@@ -386,16 +386,20 @@ class TroLy:
         da_che, bang = an_toan.che_dinh_danh(cau)
         tt_truoc = copy.deepcopy(tt)  # tác tử lỗi/bị loại thì trả trạng thái về như cũ (không để lại lời nhắc, phiếu thừa)
         t_ai = time.time()
+        if hasattr(self.ai, "luot_cuoi"):
+            self.ai.luot_cuoi = []
         try:
             txt, cac_lan, cc, _ = tac_tu.chay(self, da_che, bang, ma, now, tt)
         except Exception as e:  # noqa: BLE001
             tt.clear()
             tt.update(tt_truoc)
             vet.append(("3. Tác tử AI", f"Lỗi/hết lượt gọi mô hình → dùng bộ hiểu ý định dự phòng (quy tắc). ({str(e)[:120]})"))
+            self._vet_tung_luot(vet)
             return None, False
         ten_mh = getattr(self.ai, "model_dang_dung", None) or "mô hình ngôn ngữ"
         vet.append((f"3. Tác tử AI – {ten_mh} ({int((time.time() - t_ai) * 1000)} ms, {len(cac_lan)} lần gọi hàm)",
                     dict(cau_gui_di=da_che, ma_tam=list(bang.keys()), so_luot_hoi_thoai_nho=len(tt_truoc.get("lich_su_ai") or []))))
+        self._vet_tung_luot(vet)
         for ten, ts, kq in cac_lan:
             vet.append((f"4. Hàm CHỈ ĐỌC do AI chọn: {ten}", dict(tham_so=ts, ket_qua=kq)))
         y_dinh = [{"loai": ten, "tham_so": ts} for ten, ts, _ in cac_lan] or [{"loai": "tro_chuyen", "tham_so": {}}]
@@ -424,6 +428,12 @@ class TroLy:
         tt["lich_su_ai"] = (list(tt_truoc.get("lich_su_ai") or []) + [("user", da_che), ("model", txt)])[-tac_tu.NHO_TOI_DA:]
         tt["y_dinh_truoc"] = dict(y_dinh[0])
         return r, None
+
+    def _vet_tung_luot(self, vet):
+        """Từng lần gọi mô hình của câu này: mô hình, mức suy nghĩ, thời gian, số token suy nghĩ – để biết chậm ở đâu."""
+        luot = [dict(x) for x in (getattr(self.ai, "luot_cuoi", None) or []) if isinstance(x, dict)]
+        if luot:
+            vet.append(("3. Tác tử AI – từng lần gọi mô hình", luot))
 
     def hieu_y_dinh(self, cau, loc, dung_ai=True, cho_toi_da=8.0):
         """Bước 3, dùng chung cho khung chat và trang đo kiểm. Trả (kết quả, nguồn, câu đã che, bảng mã, lỗi)."""

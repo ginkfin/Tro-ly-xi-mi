@@ -29,6 +29,7 @@ theo ngày/thứ/giờ/tháng, khoản vay, điều khoản, quy đổi ngày, g
 và tự diễn đạt câu trả lời – hỏi được cả câu ngoài kịch bản (“tuần này ngày nào bán nhiều nhất?”). Bước 5 vẫn dò **mọi con số**:
 số nào không có trong kết quả hàm thì bỏ câu của AI, dùng câu mẫu. Mô hình lỗi/hết lượt/chậm quá 10 giây → bộ dự phòng (quy tắc);
 2 lần lỗi liền thì tạm dùng bộ dự phòng 60 giây. Đặt biến môi trường `TAT_TAC_TU=1` để quay về cách cũ (AI chỉ hiểu ý định).
+Mức suy nghĩ của Gemini 3 (`ai_gemini.py`): lượt đầu (hiểu câu, chọn hàm, đổi ngày) `medium`, các lượt viết câu trả lời từ kết quả hàm `low`; không đặt temperature (Google khuyên giữ mặc định cho Gemini 3). Vết từng câu ghi **từng lần gọi mô hình**: mô hình, mức suy nghĩ, thời gian, số token suy nghĩ. Trên Zalo, bot gửi lại dấu “đang soạn” mỗi 4 giây tới khi trả lời xong.
 Tiết kiệm với Claude: lưu đệm 13 khai báo hàm + lời dặn chung (đọc đệm tính 0,1× giá), effort thấp, trần chi tiêu
 `CLAUDE_TRAN_USD_NGAY` (mặc định 0,5 USD/ngày; vượt trần dùng bộ dự phòng); chi phí ghi ở `.chi_phi_ai.json`.
 **Không đặt `ANTHROPIC_API_KEY` thành biến môi trường Windows** (Claude Code cũng đọc biến này và tính tiền vào cùng tín dụng) –
@@ -153,7 +154,7 @@ Tất cả ghi trong vết từng câu (bước 5b, 5c) và trong `du_lieu_zalo/
 
 **Kiểm thử với Gemini thật** (tốn lượt gọi; tắt bot trước, không chạy ngay trước buổi demo):
 `chay_kiem_thu_gemini.bat` (24 câu chọn lọc), `--tiep` (chạy tiếp hôm sau khi hết lượt), `--tat-ca` (~170 câu).
-Báo cáo: `du_lieu_zalo/kiem_thu_gemini/bao_cao.md` – mỗi câu: AI gọi hàm nào, có bị chặn không, vì sao. Khóa không in ra.
+Báo cáo: `du_lieu_zalo/kiem_thu_gemini/bao_cao.md` – mỗi câu: AI gọi hàm nào, có bị chặn không, vì sao, mất bao lâu (từng lần gọi mô hình); đầu báo cáo có thời gian trung bình. Khóa không in ra. So mức suy nghĩ: `--muc-hieu low` (mặc định `medium`).
 
 Câu “chị Ba nợ 200 ngàn” không bị bộ lọc chặn như lệnh chuyển tiền (không có tiền nào di chuyển), nhưng câu có kèm lệnh chuyển
 (“chị Ba trả rồi, chuyển lại cho chỉ 50 ngàn”) vẫn bị chặn. Khi có khóa AI, tác tử có thêm các hàm `dong_tien`, `khach_quen`,
