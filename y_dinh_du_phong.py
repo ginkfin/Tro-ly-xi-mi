@@ -88,8 +88,29 @@ def doc_moc_hoi(t: str):
     return None
 
 
+RE_SO_VOI = r"\bso (voi|vs|sanh voi)\b"
+
+
 def doc_ky_ro(t: str):
-    """Kỳ được nói rõ trong câu (t đã bỏ dấu); không có thì None."""
+    """Kỳ được nói rõ trong câu (t đã bỏ dấu); không có thì None. "A so với B": kỳ hỏi là A (B là kỳ khách muốn so)."""
+    m = re.search(RE_SO_VOI, t)
+    if m:
+        k = _doc_ky_mot(t[:m.start()])
+        if k:
+            return k
+    return _doc_ky_mot(t)
+
+
+def doc_ky_so_voi(t: str):
+    """Kỳ khách muốn so trong "A so với B" (t đã bỏ dấu); "cả năm" không kèm năm nào hiểu là năm nay."""
+    m = re.search(RE_SO_VOI, t)
+    if not m:
+        return None
+    sau = t[m.end():]
+    return _doc_ky_mot(sau) or ("nam_nay" if re.search(r"\bca nam\b", sau) else None)
+
+
+def _doc_ky_mot(t: str):
     for k, v in [("quy truoc", "quy_truoc"), ("quy nay", "quy_nay"), ("nam ngoai", "nam_truoc"), ("nam truoc", "nam_truoc"),
                  ("nam roi", "nam_truoc"), ("nam qua", "nam_truoc"),
                  ("tuan truoc", "tuan_truoc"), ("tuan nay", "tuan_nay"), ("dau tuan", "tuan_nay"),
@@ -261,9 +282,13 @@ def phan_tich(cau: str):
     so = doc_so_tien(t)
     hoi_thue = bool(re.search(r"\bthue\b", t))
     hoi_dt = bool(re.search(r"doanh (thu|so)", t))
+    m_sv = re.search(RE_SO_VOI, t)
+    ky_ngam = bool(m_sv and not _doc_ky_mot(t[:m_sv.start()]) and not moc_hoi)  # "so với cả ngày hôm qua thì sao": kỳ hỏi nằm ở câu trước
     if not so and re.search(r"ban duoc|tien vao duoc|tong ket|thu duoc|doanh so|doanh thu|(nam|tuan|thang|quy) (nay|truoc|ngoai|roi).*(duoc|bao nhieu|nhieu)"
-                            r"|gio dong|dong khach|khach dong|ban (hon|it hon|nhieu hon|kem|thua)|so voi (hom qua|hom kia|tuan truoc|thang truoc)", t):
-        return _kq([("tong_ket", {"ky": doc_ky(t), "hoi_thue": hoi_thue, "moc_hoi": moc_hoi, "hoi_doanh_thu": hoi_dt})])
+                            r"|gio dong|dong khach|khach dong|ban (hon|it hon|nhieu hon|kem|thua)"
+                            r"|so (voi|vs|sanh voi) (ca )?(ngay )?(hom qua|hom kia|tuan truoc|thang truoc|quy truoc|nam ngoai|nam truoc|nam roi|nam qua|nam)", t):
+        return _kq([("tong_ket", {"ky": "hom_nay" if ky_ngam else doc_ky(t), "ky_ngam": ky_ngam, "hoi_thue": hoi_thue,
+                                  "moc_hoi": moc_hoi, "hoi_doanh_thu": hoi_dt})])
     if re.search(r"\b(vao|vo|ve|toi)\b.*\b(chua|khong|ko|hong)\b|co (ai|khoan|nguoi).*(chuyen|gui|vao|vo)|khoan .* (vao|vo)"
                  r"|\bai (vua |moi |da )?(chuyen|gui|ck|ban)\b", t_toi) or (
             so and re.search(r"\b(vao|vo|ve|chua)\b", t)):

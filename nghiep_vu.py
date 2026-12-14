@@ -146,8 +146,9 @@ def _ky(ky, now: datetime, ngay=None):
                 datetime.combine(date(d.year - 1, 1, 1), time(0)), f"năm {d.year - 2}")
     if ky in ("hom_nay", "sang_nay", "chieu_nay"):
         a, b, mt = khung_thoi_gian({"kieu": ky}, now)
-        lech = timedelta(days=1)
-        return a, b, mt, a - lech, b - lech, "cùng giờ hôm qua"
+        lech = timedelta(days=1)  # kỳ đang dở: so ĐÚNG khung giờ đó của hôm qua, không so với cả ngày hôm qua
+        gio = lambda t: f"{t.hour}:{t.minute:02d}"  # noqa: E731
+        return a, b, mt, a - lech, b - lech, f"cùng giờ hôm qua, từ {gio(a)} đến {gio(b)}"
     if ky == "hom_qua":
         hq = d - timedelta(days=1)
         return (d0 - timedelta(days=1), d0, f"hôm qua ({hq.day}/{hq.month})",
@@ -213,6 +214,7 @@ def tong_ket(gd: pd.DataFrame, now: datetime, ky="hom_nay", ngay=None):
     t1, t2 = int(k1["so_tien"].sum()), int(k2["so_tien"].sum())
     thieu_ss = bool(tu and a2.date() < tu)  # kỳ so sánh có đoạn trước khi có dữ liệu → không so
     return dict(ky=ky, mo_ta=mo_ta, chua_toi=False, tong=t1, so_khoan=len(k1), mo_ta_ss=mo_ta2, tong_ss=t2,
+                khoang=(a, b), khoang_ss=(a2, b2),
                 chenh_pt=None if t2 == 0 or thieu_ss else round((t1 - t2) / t2 * 100),
                 gio_dong=gio_dong, gio_dong_den=None if gio_dong is None else gio_dong + 1,
                 so_khoan_loai_ra=len(loai_ra), tang=tang,

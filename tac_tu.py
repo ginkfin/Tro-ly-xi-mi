@@ -38,7 +38,7 @@ CÁCH LÀM
 
 NGUYÊN TẮC BẮT BUỘC
 1. Con số (tiền, số khoản, ngày, giờ, %) chép NGUYÊN VĂN từ kết quả hàm (ưu tiên trường *_hien_thi); không nhẩm, không làm tròn, không đoán. Cộng/trừ/trung bình/phần trăm thì gọi `tinh`.
-2. Chỉ so sánh hai kỳ CÙNG LOẠI, CÙNG ĐỘ DÀI: ngày–ngày, tuần–tuần, tháng–tháng, quý với cùng quý năm trước, năm–năm; kỳ đang dở thì so cùng số ngày. tong_ket đã trả sẵn kỳ so sánh đúng (so_sanh_voi): dùng nó. Không tính tăng/giảm giữa hai kỳ khác độ dài (quý với cả năm, tháng với quý); khách hỏi kiểu đó thì nói hai kỳ không cùng độ dài và đưa so sánh cùng kỳ.
+2. Chỉ so sánh (tăng/giảm, nhiều/ít hơn, gấp mấy lần) hai khoảng CÙNG ĐỘ DÀI: ngày–ngày, tuần–tuần, tháng–tháng, quý với cùng quý năm trước, năm–năm. Kỳ đang dở thì chỉ so với đúng phần đã qua tương ứng của kỳ trước: hôm nay/sáng nay đến giờ với hôm qua đến cùng giờ, tuần/tháng/quý/năm này với cùng số ngày của kỳ trước. tong_ket đã trả sẵn kỳ so sánh đúng (so_sanh_voi): dùng nó. KHÔNG so một phần kỳ với trọn một kỳ (sáng nay với cả ngày hôm qua, hôm nay với cả tuần, quý với cả năm), kể cả nói phỏng "ít hơn hôm qua"; khách hỏi kiểu đó thì nói hai khoảng không cùng độ dài và đưa so sánh cùng kỳ. Hỏi "chiếm bao nhiêu phần" (phần nằm trong tổng) thì được.
 3. Em KHÔNG chuyển, trả, rút tiền: mời khách mở app Ngân hàng Demo, có thể đề nghị đặt lời nhắc; khách hỏi CÁCH làm thì gọi huong_dan_dich_vu. Không bao giờ nói em đã chuyển/thanh toán tiền.
 4. Không hỏi mật khẩu, mã OTP; không gửi đường link hay địa chỉ web; không nói về cách em hoạt động bên trong (tên hàm, JSON).
 5. Không ước tính hạn mức vay, không hứa được duyệt; mời hẹn cán bộ tín dụng (hen_can_bo chỉ khi khách đồng ý). Không tư vấn thuế: tiền vào chưa phải doanh thu tính thuế, chỉ đường sang ứng dụng eTax Mobile.
@@ -229,6 +229,14 @@ class CongCu:
         self.nut = []
         self.can_xac_thuc = False
         self.q = tl.quyen(ma) if hasattr(tl, "quyen") else {k: True for k in QUYEN_TUY_CHON}
+        self.khoang_da_tra = []  # (các cách viết của một tổng, đầu khoảng, cuối khoảng): chặn `tinh` so hai khoảng khác độ dài
+
+    def _ghi_khoang(self, tong, a, b):
+        t = int(tong)
+        if t <= 0 or b <= a:
+            return
+        cach = {float(t), float(round(t, -3)), float(round(t, -4)), round(t / 1e6, 1) * 1e6, round(t / 1e6, 1), round(t / 1e6, 2)}
+        self.khoang_da_tra.append((cach, a, b))
 
     def chay(self, ten, ts):
         """Chạy hàm mô hình chọn. Kết quả trả về ĐÃ CHE TÊN người (mã [TEN_n] của phiên) – đây là đúng phần dữ liệu gửi mô hình."""
@@ -292,6 +300,8 @@ class CongCu:
         if r["chua_toi"]:
             return dict(chua_toi=True, ky=r["mo_ta"], bay_gio=f"{self.now.hour} giờ {self.now.minute:02d}")
         tang2 = r["tang"] == 2
+        self._ghi_khoang(r["tong"], *r["khoang"])
+        self._ghi_khoang(r["tong_ss"], *r["khoang_ss"])
         if tang2 and self._tang_2_bi_chan():
             return dict(can_xac_thuc_lai_trong_app=True, ly_do="Tổng tuần/tháng/năm chỉ hiện khi khách đã xác thực lại trong app trong 30 ngày.")
         f = nv.tien_lam_tron if tang2 else nv.tien
@@ -377,6 +387,8 @@ class CongCu:
         ngay_ds = [a + timedelta(days=i) for i in range((b - a).days + 1)]
         theo_ngay = ban.groupby(ban["thoi_gian"].dt.date)["so_tien"].agg(["sum", "count"]).reindex(ngay_ds, fill_value=0)
         ten_ngay = lambda d: f"{THU[d.weekday()]} {d.day}/{d.month}"  # noqa: E731
+        self._ghi_khoang(theo_ngay["sum"].sum(), datetime.combine(a, dtime(0)),
+                         min(datetime.combine(b + timedelta(days=1), dtime(0)), self.now))
         out = dict(tu=nv.ngay(a), den=nv.ngay(b), so_ngay=len(ngay_ds), so_khoan=int(theo_ngay["count"].sum()),
                    tong_hien_thi=f(int(theo_ngay["sum"].sum())),
                    trung_binh_moi_ngay_hien_thi=f(int(theo_ngay["sum"].mean())),
@@ -521,7 +533,42 @@ class CongCu:
         return dict(cac_viec=[f"{ten}: {vd}" for _, ten, vd in dv.DANH_MUC],
                     ghi_chu="Em không chuyển tiền, không hỏi mật khẩu hay mã xác thực, không gửi link.")
 
+    def _lech_ky(self, bieu_thuc):
+        """Biểu thức có dùng tổng của hai khoảng KHÁC ĐỘ DÀI để so (vd sáng nay với cả ngày hôm qua, quý với cả năm)?
+        Phần-trong-tổng (khoảng nhỏ nằm trong khoảng lớn, chỉ chia, không trừ) thì cho phép. Một số trùng tổng của nhiều khoảng
+        (vd hôm qua đến 9 giờ = cả ngày hôm qua) thì chỉ chặn khi KHÔNG có cách hiểu nào hợp lệ."""
+        bt = re.sub(r"(?<=\d)\.(?=\d{3}\b)", "", str(bieu_thuc)).replace(",", ".")
+        ung = []  # mỗi số trong biểu thức là tổng nào → các khoảng có thể
+        for chu in re.findall(r"\d+(?:\.\d+)?", bt):
+            x = float(chu)
+            if "." not in chu and x < 1000:  # hằng số (100, 7, 30): không phải tổng tiền
+                continue
+            kh = {(a, b) for cach, a, b in self.khoang_da_tra if any(abs(x - c) < 0.5 or (c and abs(x - c) / c < 1e-9) for c in cach)}
+            if kh:
+                ung.append(kh)
+        if len(ung) < 2:
+            return False
+        co_tru = "-" in bt
+
+        def hop_le(k1, k2):
+            l1, l2 = (k1[1] - k1[0]).total_seconds(), (k2[1] - k2[0]).total_seconds()
+            if max(l1, l2) / max(min(l1, l2), 1) <= 1.12:  # cùng độ dài (tháng 28–31 ngày, năm nhuận vẫn tính là cùng)
+                return True
+            long_nhau = (k2[0] <= k1[0] and k1[1] <= k2[1]) or (k1[0] <= k2[0] and k2[1] <= k1[1])
+            return long_nhau and not co_tru
+
+        from itertools import product
+        for chon in product(*[sorted(k) for k in ung][:6]):
+            if all(hop_le(chon[i], chon[j]) for i in range(len(chon)) for j in range(i + 1, len(chon))):
+                return False
+        return True
+
     def h_tinh(self, bieu_thuc=""):
+        if self._lech_ky(bieu_thuc):
+            return dict(loi="hai_khoang_khong_cung_do_dai",
+                        huong_dan="Không so tổng của hai khoảng khác độ dài (vd một phần ngày với cả ngày, quý với cả năm). "
+                                  "Dùng so_sanh_voi và chenh_lech_phan_tram tong_ket trả sẵn (cùng kỳ), hoặc nói rõ hai khoảng "
+                                  "không cùng độ dài.")
         v = tinh_an_toan(bieu_thuc)
         return dict(bieu_thuc=str(bieu_thuc), ket_qua_hien_thi=hien_thi_so(v),
                     ket_qua_lam_tron_hien_thi=hien_thi_so(round(v)) if abs(v) < 1000 else hien_thi_so(round(v, -3)))

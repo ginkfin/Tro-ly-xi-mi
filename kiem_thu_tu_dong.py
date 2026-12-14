@@ -1584,11 +1584,24 @@ def so_sanh_can_ky():
     print("\n9d. SO SÁNH CÂN KỲ (kỳ nào so với kỳ cùng loại, cùng độ dài)")
     tl, now = tao(NGAY_VONG_2)
     lech = []
-    for ky in ["hom_nay", "hom_qua", "tuan_nay", "tuan_truoc", "thang_nay", "thang_truoc", "quy_nay", "quy_truoc", "nam_nay", "nam_truoc"]:
-        a, b, _, a2, b2, mt2 = nv._ky(ky, now)
-        if abs((b - a).total_seconds() - (b2 - a2).total_seconds()) > 2 * 86400:
-            lech.append((ky, (b - a).days, (b2 - a2).days, mt2))
-    kiem(not lech, "Mọi kỳ so với một kỳ cùng độ dài (lệch tối đa 1–2 ngày do tháng 30/31, năm nhuận)", lech)
+    dang_do = ["hom_nay", "sang_nay", "tuan_nay", "thang_nay", "quy_nay", "nam_nay"]
+    tron = ["hom_qua", "tuan_truoc", "thang_truoc", "quy_truoc", "nam_truoc"]
+    for gio in (9, 15, 20):
+        t = now.replace(hour=gio, minute=7)
+        for ky in dang_do + tron:
+            a, b, _, a2, b2, mt2 = nv._ky(ky, t)
+            l1, l2 = (b - a).total_seconds(), (b2 - a2).total_seconds()
+            if l1 <= 0:
+                continue
+            # kỳ đang dở: đúng bằng phần đã qua (chênh tối đa 1 ngày do tháng 30/31, năm nhuận); trọn kỳ: tối đa 3 ngày (tháng 28–31)
+            cho_phep = 86400 if ky in dang_do else 3 * 86400
+            if ky in ("hom_nay", "sang_nay"):
+                cho_phep = 60
+            if abs(l1 - l2) > cho_phep:
+                lech.append((gio, ky, round(l1 / 3600, 1), round(l2 / 3600, 1), mt2))
+    kiem(not lech, "Mọi kỳ so với khoảng cùng độ dài; kỳ đang dở chỉ so với phần đã qua tương ứng (hôm nay 9h ↔ hôm qua đến 9h)", lech)
+    a, b, mt, a2, b2, mt2 = nv._ky("hom_nay", now)
+    kiem(b2 - a2 == b - a and "từ 0:00 đến" in mt2, "Hôm nay so với hôm qua ĐẾN CÙNG GIỜ, ghi rõ khung giờ", mt2)
     a, b, mt, a2, b2, mt2 = nv._ky("quy_nay", now)
     kiem(a2.year == a.year - 1 and a2.month == a.month and (b2 - a2) == (b - a) and "quý 4/2025" in mt2,
          "Quý đang dở → so CÙNG QUÝ NĂM TRƯỚC, đúng số ngày đã qua (không so quý liền trước, không so cả năm)", mt2)
@@ -1599,8 +1612,41 @@ def so_sanh_can_ky():
     kiem("quý 4/2025" in r["tra_loi"] and khop(r), "Bộ quy tắc trả lời quý này kèm so sánh với cùng kỳ quý 4/2025", r["tra_loi"][:200])
     r = nv.tong_ket(tl.gd[tl.gd["ho"] == "hoa"], now, "quy_nay")
     kiem(r["chenh_pt"] is None, "Cô Hoa mở tài khoản chưa đủ 1 năm → không có cùng quý năm trước, không đưa % so sánh", r["mo_ta_ss"])
-    kiem("CÙNG ĐỘ DÀI" in tac_tu.HD_TAC_TU and "quý với cùng quý năm trước" in tac_tu.HD_TAC_TU,
-         "Lời dặn AI: chỉ so hai kỳ cùng loại, cùng độ dài; không tính tăng/giảm quý với cả năm")
+    kiem("CÙNG ĐỘ DÀI" in tac_tu.HD_TAC_TU and "sáng nay với cả ngày hôm qua" in tac_tu.HD_TAC_TU,
+         "Lời dặn AI: chỉ so hai khoảng cùng độ dài; không so một phần kỳ với trọn kỳ (sáng nay ↔ cả ngày hôm qua, quý ↔ cả năm)")
+
+    # Chốt ở hàm `tinh`: AI tự lấy tổng hai khoảng khác độ dài ra trừ/chia → bị từ chối; phần-trong-tổng, trung bình vẫn được
+    cc = tac_tu.CongCu(tl, "tam", now, trang_thai_moi(), {})
+    for ky in ["hom_nay", "hom_qua", "sang_nay", "tuan_nay", "thang_truoc", "quy_nay", "nam_truoc", "nam_nay"]:
+        cc.chay("tong_ket", {"ky": ky})
+    R = {ky: nv.tong_ket(cc.gd, now, ky) for ky in ["hom_nay", "hom_qua", "tuan_nay", "thang_truoc", "quy_nay", "nam_truoc", "nam_nay"]}
+    t = lambda ky, k="tong": R[ky][k]  # noqa: E731
+    chan = [f"({t('hom_nay')} - {t('hom_qua')}) / {t('hom_qua')} * 100", f"{t('tuan_nay')} - {t('thang_truoc')}",
+            f"({round(t('quy_nay') / 1e6, 1)} - {round(t('nam_truoc') / 1e6, 1)}) / {round(t('nam_truoc') / 1e6, 1)} * 100"]
+    cho = [f"({t('hom_nay')} - {t('hom_nay', 'tong_ss')}) / {t('hom_nay', 'tong_ss')} * 100", f"{t('hom_qua')} - {t('hom_qua', 'tong_ss')}",
+           f"{t('quy_nay')} / {t('nam_nay')} * 100", f"{t('quy_nay')} / 77"]
+    kq_chan = [cc.chay("tinh", {"bieu_thuc": x}).get("loi") for x in chan]
+    kq_cho = [cc.chay("tinh", {"bieu_thuc": x}).get("loi") for x in cho]
+    kiem(all(x == "hai_khoang_khong_cung_do_dai" for x in kq_chan),
+         "Hàm tinh từ chối so hôm nay (dở) ↔ cả hôm qua, tuần ↔ tháng, quý ↔ cả năm ngoái (kể cả số làm tròn)", kq_chan)
+    kiem(not any(kq_cho), "Hàm tinh vẫn cho: hôm nay ↔ cùng giờ hôm qua, hôm qua ↔ hôm kia, quý chiếm % năm, trung bình ngày", kq_cho)
+
+    # Bộ quy tắc: "A so với B" lấy A làm kỳ hỏi; B khác loại/khác độ dài → không so, nói rõ, đưa so sánh cùng kỳ
+    tt = trang_thai_moi()
+    r = tl.xu_ly("sáng giờ so với cả ngày hôm qua thì sao", "tam", now, tt)
+    kiem(r["tra_loi"].startswith("Sáng nay") and "không cùng độ dài" in r["tra_loi"] and "cùng giờ hôm qua" in r["tra_loi"] and khop(r),
+         "“Sáng giờ so với cả ngày hôm qua” → trả sáng nay, so cùng giờ hôm qua, nói rõ không so với cả ngày", r["tra_loi"][:160])
+    r = tl.xu_ly("quý này so với cả năm ngoái", "tam", now, trang_thai_moi())
+    kiem(r["tra_loi"].startswith("Quý 4/2026") and "không cùng độ dài" in r["tra_loi"] and "quý 4/2025" in r["tra_loi"],
+         "“Quý này so với cả năm ngoái” → so cùng kỳ quý 4/2025, nói rõ không so với cả năm", r["tra_loi"][:160])
+    r = tl.xu_ly("tháng này so với tháng trước", "tam", now, trang_thai_moi())
+    kiem(r["tra_loi"].startswith("Tháng 12") and "cùng kỳ tháng trước" in r["tra_loi"] and "không cùng độ dài" not in r["tra_loi"],
+         "“Tháng này so với tháng trước” → tháng này đến nay ↔ cùng kỳ tháng trước (không còn trả nhầm tháng trước)", r["tra_loi"][:160])
+    tt = trang_thai_moi()
+    tl.xu_ly("sáng giờ bán được nhiêu", "tam", now, tt)
+    r = tl.xu_ly("so với cả ngày hôm qua thì sao", "tam", now, tt)
+    kiem(r["tra_loi"].startswith("Sáng nay") and "không cùng độ dài" in r["tra_loi"],
+         "Câu nối tiếp “so với cả ngày hôm qua thì sao” → vẫn là sáng nay, không đổi sang hỏi hôm qua", r["tra_loi"][:160])
 
 def giao_dien():
     print("\n6. GIAO DIỆN STREAMLIT (chạy không cần trình duyệt)")

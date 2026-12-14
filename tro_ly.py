@@ -19,7 +19,7 @@ from du_lieu import HO_MAU
 from may_chu_gia_lap import QUYEN_TUY_CHON
 from tri_thuc import bo_dau
 from y_dinh_du_phong import _so_no as cau_so_no
-from y_dinh_du_phong import doc_khung, doc_ky_ro, doc_moc_hoi, doc_so_tien, phan_tich
+from y_dinh_du_phong import doc_khung, doc_ky_ro, doc_ky_so_voi, doc_moc_hoi, doc_so_tien, phan_tich
 
 CHAO = ("Chào {goi} {ten}! Em là **trợ lý AI** của Ngân hàng Demo (không phải nhân viên thật). "
         "Em chỉ xem thông tin giúp {goi}: **không chuyển tiền** trong Zalo, **không bao giờ hỏi mật khẩu hay mã OTP**, "
@@ -371,6 +371,15 @@ class TroLy:
         # Câu nối tiếp chỉ nêu mốc thời gian ("tao hỏi là hôm trước", "còn tuần trước?") sau câu hỏi tổng kết
         # hoặc hỏi tiền vào → hiểu là hỏi lại câu đó cho mốc mới. Cả Gemini lẫn bộ dự phòng đều chỉ nhìn từng câu riêng lẻ nên cần bước này.
         truoc = tt.get("y_dinh_truoc") if isinstance(tt.get("y_dinh_truoc"), dict) else {}
+        y0 = kq["y_dinh"][0] if kq.get("y_dinh") else {}
+        if (y0.get("loai") == "tong_ket" and (y0.get("tham_so") or {}).get("ky_ngam") and truoc.get("loai") == "tong_ket"
+                and (truoc.get("tham_so") or {}).get("ky")):
+            # "so với cả ngày hôm qua thì sao" ngay sau câu hỏi sáng nay: kỳ hỏi vẫn là kỳ của câu trước
+            moi = {"loai": "tong_ket", "tham_so": dict(y0["tham_so"], ky=truoc["tham_so"]["ky"],
+                                                       moc_hoi=truoc["tham_so"].get("moc_hoi"), ky_ngam=False)}
+            kq = dict(kq, y_dinh=[moi] + kq["y_dinh"][1:])
+            nguon_yd += " + ngữ cảnh câu trước"
+            vet.append(("3c. Ghép ngữ cảnh", dict(ly_do="câu này chỉ nêu kỳ muốn so, kỳ hỏi lấy từ câu trước", y_dinh=moi)))
         if (kq.get("do_tin_cay", 1) < 0.5 or kq["y_dinh"][0]["loai"] == "khong_ro") and truoc.get("loai") in (
                 "tong_ket", "tra_tien_vao", "dong_tien", "khach_quen"):
             t_bd = bo_dau(cau)
@@ -558,7 +567,8 @@ class TroLy:
                     doan.append(f"Tổng {r['mo_ta']} là thông tin tầng 2: {g} cần xác thực lại trong app (lần gần nhất đã quá 30 ngày). {G} mở app Ngân hàng Demo xác thực xong hỏi lại em nha.")
                 else:
                     doan.append(self._m_tong_ket(r, g, G, bool(p.get("hoi_thue")),
-                                                 bool(p.get("hoi_doanh_thu") or re.search(r"doanh (thu|so)", bo_dau(cau)))))
+                                                 bool(p.get("hoi_doanh_thu") or re.search(r"doanh (thu|so)", bo_dau(cau))),
+                                                 ky_so_voi=doc_ky_so_voi(bo_dau(cau)), now=now, cau_kt=bo_dau(cau)))
             elif loai == "dong_tien":
                 hoi = p.get("hoi_dong_tien") or "thu_chi"
                 ky, ngay_hoi = giai_moc_hoi(p.get("moc_hoi"), p.get("ky") or "thang_nay", now)
@@ -751,15 +761,29 @@ class TroLy:
         ds = "\n".join(f"- {k['gio']}: **{nv.tien(k['so_tien'])}** – {k['nguoi']}" for k in r["cac_khoan"][:5])
         return f"Trong {r['mo_ta']} có **{r['so_khop']} khoản** tiền vào, tổng **{nv.tien(r['tong_khop'])}**. Mấy khoản gần nhất:\n{ds}"
 
-    def _m_tong_ket(self, r, g, G, hoi_thue, hoi_doanh_thu=False):
+    def _m_tong_ket(self, r, g, G, hoi_thue, hoi_doanh_thu=False, ky_so_voi=None, now=None, cau_kt=None):
         tien = nv.tien if r["tang"] == 1 else nv.tien_lam_tron
         s = f"{viet_hoa(r['mo_ta'])} {g} có **{nv.so(r['so_khoan'])} khoản** tiền vào, tổng **{tien(r['tong'])}**"
         if r["chenh_pt"] is not None:
             xu = "tăng" if r["chenh_pt"] >= 0 else "giảm"
             s += f", {xu} {abs(r['chenh_pt'])}% so với {r['mo_ta_ss']} ({tien(r['tong_ss'])})"
         s += "."
+        # Khách muốn so với một kỳ KHÁC LOẠI/KHÁC ĐỘ DÀI (sáng nay với cả ngày hôm qua, tuần với tháng, quý với cả năm): không so,
+        # nói rõ vì sao. "Hôm nay so với hôm qua", "tháng này so với tháng trước" là cách nói thường → đã so cùng kỳ, không cần ghi chú.
+        ghi_lech = ""
+        if ky_so_voi and now is not None and r.get("khoang") and ky_so_voi != r.get("ky"):
+            loai = lambda k: ("ngay" if k in ("sang_nay", "chieu_nay") or k.startswith("hom") else k.split("_")[0])  # noqa: E731
+            a2, b2, mo_ta2 = nv._ky(ky_so_voi, now)[:3]
+            l1 = (r["khoang"][1] - r["khoang"][0]).total_seconds()
+            l2 = (min(b2, now) - a2).total_seconds()
+            noi_ca = bool(re.search(r"\bca (ngay|tuan|thang|quy|nam)\b", cau_kt or ""))
+            if l1 > 0 and l2 > 0 and max(l1, l2) / min(l1, l2) > 1.12 and (noi_ca or loai(ky_so_voi) != loai(r.get("ky") or "")):
+                ghi_lech = (f"\n\n_{G} muốn so với {('cả ngày ' if ky_so_voi.startswith('hom') else 'cả ') if noi_ca else ''}{mo_ta2}: hai khoảng không cùng "
+                            f"độ dài nên em không so (so vậy dễ hiểu nhầm là bán kém/bán hơn)."
+                            + (f" Em so với {r['mo_ta_ss']} cho cân._" if r["chenh_pt"] is not None else "_"))
         if r["gio_dong"] is not None and r["tang"] == 1:
             s += f" Đông khách nhất khoảng {r['gio_dong']}–{r['gio_dong_den']} giờ."
+        s += ghi_lech
         if r["so_khoan_loai_ra"]:
             s += f"\n\n_Em đã không tính {r['so_khoan_loai_ra']} khoản có mã nội bộ (giải ngân, tự chuyển cùng ngân hàng, hoàn tiền)._"
         if r.get("du_lieu_tu"):
