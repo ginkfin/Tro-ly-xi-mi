@@ -130,6 +130,8 @@ def ve_gd(ds, theo_ngay=False, hom_nay=None):
 
 
 def di(man):
+    if ss.get("nh_man") != man:
+        ss.nh_cuon_len = True  # sang màn khác: cuộn về đầu như app thật (không giữ vị trí cuộn của màn trước)
     ss.nh_man = man
 
 
@@ -321,28 +323,75 @@ def man_nhan_tien(ma):
 
 
 def _o_ma(ma, han):
-    """Ô mã liên kết: đếm ngược tới hết hạn; khi bot dùng mã thì báo đã liên kết."""
+    """Ô mã liên kết: đếm ngược tới hết hạn. Bot dùng mã → vẽ lại cả trang (màn thành công); hết hạn → tự dọn mã."""
     con = max(0, int(han - _time.time()))
     tt = may_chu().trang_thai_ma(ma) or {}
     if tt.get("dung_luc"):
-        st.markdown(f"<div class='nh-the'><div class='nh-ma' style='opacity:.35'>{lk.hien_ma(ma)}</div>"
-                    f"<div class='nh-ok'>{gd.icon('khien', '#0F5E44', 16)} Đã liên kết: một máy Zalo (•••{tt.get('may') or ''}) vừa dùng mã này. "
-                    "Mã không dùng được nữa.</div></div>", unsafe_allow_html=True)
         if not ss.get("nh_da_bao_" + ma):
             ss["nh_da_bao_" + ma] = True
-            st.rerun()  # vẽ lại cả trang để danh sách thiết bị cập nhật
+            st.rerun()  # vẽ lại cả trang: màn thành công + danh sách máy Zalo cập nhật
         return
     if con <= 0:
-        st.markdown(f"<div class='nh-the'><div class='nh-ma' style='opacity:.35'>{lk.hien_ma(ma)}</div>"
-                    "<div class='nh-dem'>Mã đã hết hạn. Bấm “Lấy mã mới”.</div></div>", unsafe_allow_html=True)
-        return
+        _don_ma_het_han()
+        st.rerun()
     st.markdown(f"<div class='nh-the ma-khung'>{gd.vong_dem(con, lk.CHU_KY_GIAY)}<div class='ben'>"
                 f"<div class='nh-dem'>Mã liên kết trợ lý</div><div class='nh-ma'>{lk.hien_ma(ma)}</div>"
                 f"<div class='nh-dem'>Hết hạn sau <b>{con // 60}:{con % 60:02d}</b> · chỉ dùng <b>một lần</b></div></div></div>",
                 unsafe_allow_html=True)
 
 
+def _nut_sao_chep(ma_hien):
+    st.iframe(f"""<button id="b" style="width:100%;height:38px;border-radius:14px;border:1px solid #D5DAE6;background:#fff;
+    color:{NAVY};font:600 14px 'Be Vietnam Pro',system-ui,sans-serif;cursor:pointer">Sao chép mã {ma_hien}</button>
+    <script>
+    const b=document.getElementById('b'), m={ma_hien!r};
+    function xong(){{b.textContent='Đã chép mã – dán vào Zalo nha';b.style.color='#0F5E44';b.style.borderColor='#9FD5BC';
+      setTimeout(()=>{{b.textContent='Sao chép mã '+m;b.style.color='{NAVY}';b.style.borderColor='#D5DAE6'}},2500)}}
+    function cu(){{const t=document.createElement('textarea');t.value=m;document.body.appendChild(t);t.select();
+      try{{document.execCommand('copy');xong()}}catch(e){{}}t.remove()}}
+    b.onclick=()=>{{navigator.clipboard&&navigator.clipboard.writeText?navigator.clipboard.writeText(m).then(xong,cu):cu()}};
+    </script>""", height=44)
+
+
+def _don_ma_het_han():
+    """Mã hết hạn mà chưa máy Zalo nào dùng: bỏ mã khỏi màn hình (không để mã chết nằm đó), báo nhẹ ở mục Trợ lý."""
+    ss.nh_ma, ss.nh_buoc_ma, ss.nh_ma_het = None, None, True
+
+
+def _ma_dang_cho():
+    """Mã đang hiện và còn chờ máy Zalo dùng: (mã, hạn) – không có thì None."""
+    m = ss.get("nh_ma")
+    return m if m and ss.get("nh_buoc_ma") == "hien" else None
+
+
+def _dai_ma():
+    """Dải nhắc trên cùng khi khách rời mục Trợ lý mà mã còn hạn (giống thanh "đang trong cuộc gọi"): bấm để quay lại xem mã.
+    Liên kết xong thì đổi sang dải xanh báo thành công vài giây rồi tự tắt; hết hạn thì tự dọn."""
+    m = _ma_dang_cho()
+    if not m:
+        return
+    ma, han = m
+    tt = may_chu().trang_thai_ma(ma) or {}
+    with st.container(key="nh_dai_ma"):
+        if tt.get("dung_luc"):
+            if _time.time() - tt["dung_luc"] > 12:
+                ss.nh_dai_tat = ma
+                st.rerun()
+            st.markdown(f"<div class='nh-dai xong'>{gd.icon('khien', '#0F5E44', 16)} Đã liên kết Trợ lý trên Zalo "
+                        f"(máy •••{tt.get('may') or ''})</div>", unsafe_allow_html=True)
+            return
+        con = int(han - _time.time())
+        if con <= 0:
+            _don_ma_het_han()
+            st.rerun()
+        if st.button(f"Mã liên kết Zalo  {lk.hien_ma(ma)}  ·  còn {con // 60}:{con % 60:02d}", key="nut_dai_ma",
+                     use_container_width=True):
+            ss.nh_man, ss.nh_cuon_len = "tro_ly", True
+            st.rerun()
+
+
 _o_ma_tu_dong = _MANH(run_every=1)(_o_ma) if _MANH else _o_ma
+_dai_ma_tu_dong = _MANH(run_every=1)(_dai_ma) if _MANH else _dai_ma
 
 
 MO_TA_QUYEN = {  # mục tùy chọn → (tên hiện, trợ lý được làm gì)
@@ -434,6 +483,9 @@ def man_tro_ly(ma):
     q = may_chu().quyen(ma)
     da_dong_y = q.get("dong_y") and q.get("phien_ban") == PHIEN_BAN_DIEU_KHOAN
     if buoc is None:
+        if ss.pop("nh_ma_het", None):
+            st.markdown("<div class='nh-ghi-chu nh-het'>Mã lúc nãy đã hết hạn mà chưa máy Zalo nào dùng nên em đã xóa khỏi màn hình. "
+                        "Cần liên kết thì lấy mã mới nha.</div>", unsafe_allow_html=True)
         st.button("Lấy mã liên kết Zalo", key="nut_lay_ma", type="primary", use_container_width=True,
                   on_click=lambda: ss.update(nh_buoc_ma="mk" if da_dong_y else "dong_y"))
     elif buoc in ("dong_y", "dong_y_chi"):
@@ -459,9 +511,21 @@ def man_tro_ly(ma):
             else:
                 ss.nh_dn = None
                 st.rerun()
+    elif (may_chu().trang_thai_ma(ss.nh_ma[0]) or {}).get("dung_luc"):  # liên kết xong: màn thành công, khách tự chọn đi đâu tiếp
+        tt = may_chu().trang_thai_ma(ss.nh_ma[0])
+        st.markdown(f"<div class='nh-the nh-xong'><div class='vong'>{gd.icon('khien', '#0F5E44', 30)}</div>"
+                    f"<b>Đã liên kết Trợ lý trên Zalo</b><div class='nh-dem'>Máy Zalo •••{tt.get('may') or ''} liên kết lúc "
+                    f"{datetime.fromtimestamp(tt['dung_luc']):%H:%M}. Từ giờ "
+                    "hỏi trợ lý ngay trong Zalo, không cần nhập lại mã. Mã vừa rồi không dùng được nữa.</div></div>",
+                    unsafe_allow_html=True)
+        st.button("Về trang chủ", key="nut_ve_trang_chu", type="primary", use_container_width=True,
+                  on_click=lambda: ss.update(nh_man="trang_chu", nh_buoc_ma=None, nh_ma=None, nh_cuon_len=True))
+        st.button("Liên kết thêm máy Zalo khác", key="nut_ma_moi", use_container_width=True,
+                  on_click=lambda: ss.update(nh_buoc_ma="mk"))
     else:
         ma_lk, han = ss.nh_ma
         _o_ma_tu_dong(ma_lk, han)
+        _nut_sao_chep(lk.hien_ma(ma_lk))
         st.markdown(f"<div class='nh-the nh-ghi-chu'><b>Trên điện thoại, mở Zalo:</b><br>1. Nhắn cho <b>{TEN_BOT}</b> "
                     f"(quét mã QR của đội).<br>2. Nhắn số điện thoại <b>{sdt[:4]} {sdt[4:7]} {sdt[7:]}</b>.<br>"
                     f"3. Nhắn mã liên kết ở trên (gửi chung một tin cũng được).<br>4. Trợ lý báo đã liên kết là xong, "
@@ -520,7 +584,7 @@ def man_tai_khoan(ma):
     st.markdown("<div class='nh-ghi-chu'>Thấy hoạt động lạ (máy Zalo lạ, nhập sai mã mà không phải bạn): vào <b>Trợ lý</b> "
                 "hủy liên kết máy đó, hoặc gọi tổng đài 1800 0000 (số giả lập).</div>", unsafe_allow_html=True)
     if st.button("Đăng xuất", key="nut_dang_xuat", use_container_width=True):
-        for k in ("nh_dn", "nh_man", "nh_ma", "nh_buoc_ma", "nh_hien_so_du", "nh_xac_nhan_rut"):
+        for k in ("nh_dn", "nh_man", "nh_ma", "nh_buoc_ma", "nh_hien_so_du", "nh_xac_nhan_rut", "nh_ma_het", "nh_dai_tat"):
             ss.pop(k, None)
         st.rerun()
     st.markdown("<div class='nh-ghi-chu'>Ngân hàng Demo là ngân hàng giả định; mọi số liệu là giả lập. App thật dùng sinh trắc "
@@ -566,6 +630,8 @@ with st.container(key="nh_khung"):
             if not ma_dn:
                 man_dang_nhap()
             else:
+                if man != "tro_ly" and _ma_dang_cho() and ss.get("nh_dai_tat") != _ma_dang_cho()[0]:
+                    _dai_ma_tu_dong()
                 MAN.get(man, man_trang_chu)(ma_dn)
         except OSError:  # máy chủ giả lập bận quá lâu (tệp bị giữ) → báo nhẹ nhàng, không hiện lỗi đỏ giữa buổi demo
             st.warning("Máy chủ ngân hàng đang bận, thử lại sau vài giây nha.")
@@ -575,5 +641,10 @@ with st.container(key="nh_khung"):
         with st.container(horizontal=True, key="nh_nav"):
             for k, nhan in NAV:
                 st.button(nhan, key=f"nav_{k}", on_click=di, args=(k,))
+if ss.pop("nh_cuon_len", None):
+    with st.container(key="nh_cuon"):
+        ss.nh_lan_cuon = ss.get("nh_lan_cuon", 0) + 1  # nội dung khác mỗi lần → trình duyệt nạp lại iframe, script chạy lại
+        st.iframe(f"<script>/*{ss.nh_lan_cuon}*/const t=parent.document.querySelector('.st-key-nh_than');if(t)t.scrollTop=0;"
+                  "</script>", height=1)
 st.markdown("<div class='nh-chu-thich'>Bản mô phỏng app ngân hàng – Ngân hàng Demo là tên giả định, dữ liệu 100% giả lập.<br>"
             "Đội Xì Mi · AIC 2026</div>", unsafe_allow_html=True)

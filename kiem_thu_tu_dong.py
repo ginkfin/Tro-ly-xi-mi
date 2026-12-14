@@ -16,6 +16,7 @@ Năm nhóm kiểm tra:
 10. Chức năng cho tiểu thương: hướng dẫn dịch vụ (không làm thay), lãi suất tiết kiệm, báo tiền vào theo ngưỡng, cảnh báo khoản lạ,
     đối chiếu ảnh bill, danh mục chức năng.
 Thoát với mã 1 nếu có mục hỏng (dùng được trong GitHub Actions)."""
+import time as _time_kt
 import argparse
 import re
 import os
@@ -1055,10 +1056,40 @@ def app_ngan_hang_giao_dien():
         ma_lk = at.session_state["nh_ma"][0] if "nh_ma" in at.session_state else ""
         kiem(lk.la_ma_hop_le(ma_lk) and lk.hien_ma(ma_lk) in md(at) and "Hết hạn sau" in md(at),
              "Nhập lại đúng mật khẩu → app hiện mã chữ + số, đếm ngược 5 phút", lk.hien_ma(ma_lk) if ma_lk else None)
+        at.session_state["nh_man"] = "trang_chu"
+        at.run()
+        dai = [b for b in at.button if b.key == "nut_dai_ma"]
+        kiem(dai and lk.hien_ma(ma_lk) in dai[0].label and "còn" in dai[0].label and "Tiền vào hôm nay" in md(at),
+             "Lấy mã xong sang Trang chủ → vẫn dùng app bình thường, trên cùng có dải nhắc mã + thời gian còn lại",
+             dai[0].label if dai else None)
+        dai[0].click().run()
+        kiem(at.session_state["nh_man"] == "tro_ly" and lk.hien_ma(ma_lk) in md(at), "Bấm dải nhắc → quay lại mục Trợ lý thấy mã")
         r = n("Z1", f"0900 000 001 {ma_lk.lower()}")
         at.run()
+        kiem("Đã liên kết Trợ lý trên Zalo" in md(at) and any(b.key == "nut_ve_trang_chu" for b in at.button)
+             and "Trên điện thoại, mở Zalo" not in md(at),
+             "Bot nhận mã → app chuyển sang màn thành công, có nút “Về trang chủ” (không tự nhảy trang)")
         kiem("Đã liên kết" in r and "Đã liên kết" in md(at) and "đang liên kết (1)" in md(at),
              "Gõ mã đó vào bot Zalo → bot liên kết; app tự báo ✅ và hiện máy Zalo trong danh sách", r[:80])
+        at.session_state["nh_man"] = "lich_su"
+        at.run()
+        kiem("Đã liên kết Trợ lý trên Zalo" in md(at) and not any(b.key == "nut_dai_ma" for b in at.button),
+             "Đang ở màn khác lúc vừa liên kết → dải nhắc đổi thành báo xanh “Đã liên kết”, không còn nút xem mã")
+        at.session_state["nh_man"] = "tro_ly"
+        at.run()
+        at.button(key="nut_ve_trang_chu").click().run()
+        kiem(at.session_state["nh_man"] == "trang_chu" and not at.session_state["nh_ma"] and "Tiền vào hôm nay" in md(at),
+             "Bấm “Về trang chủ” → về trang chủ, mã đã dùng được dọn")
+        at.session_state["nh_ma"], at.session_state["nh_buoc_ma"] = ("ABC234", _time_kt.time() - 1), "hien"
+        at.run()
+        kiem(not at.session_state["nh_ma"] and not any(b.key == "nut_dai_ma" for b in at.button),
+             "Mã hết hạn khi đang ở màn khác → dải nhắc tự tắt, mã được dọn")
+        at.session_state["nh_man"] = "tro_ly"
+        at.session_state["nh_ma"], at.session_state["nh_buoc_ma"] = ("ABC234", _time_kt.time() - 1), "hien"
+        at.run()
+        kiem(not at.session_state["nh_ma"] and "đã hết hạn mà chưa máy Zalo nào dùng" in md(at)
+             and any(b.key == "nut_lay_ma" for b in at.button),
+             "Mã hết hạn ở mục Trợ lý → mã biến khỏi màn hình, báo nhẹ, còn nút lấy mã mới")
         r = n("Z2", f"0900000001 {ma_lk}")
         kiem("đã được dùng" in r, "Máy Zalo khác dùng lại mã đó → bị từ chối", r[:80])
         r = n("Z1", "ai còn nợ")

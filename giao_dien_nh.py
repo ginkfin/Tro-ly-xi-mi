@@ -261,6 +261,26 @@ CSS = """
   margin: 2px 0 4px; }
 .nh-dem { font-size: 12.5px; color: CHU_PHU; }
 .nh-ok { background: #E3F4EC; color: #0F5E44; border-radius: 12px; padding: 10px 12px; font-size: 13px; margin-top: 8px; }
+/* dải nhắc mã đang chờ: dính trên cùng khi khách sang màn khác; bấm để quay lại xem mã */
+.st-key-nh_than > div:has(.st-key-nh_dai_ma) { position: sticky; top: 0; z-index: 20; }
+.st-key-nh_dai_ma { margin: -2px 0 8px; }
+.st-key-nh_cuon { height: 0 !important; overflow: hidden; margin: 0 !important; }
+.st-key-nh_dai_ma .stButton button { min-height: 38px !important; border-radius: 999px !important; background: #FCEBC8 !important;
+  border: 1px solid #F2CF86 !important; color: #6B4500 !important; font-size: 13px !important; font-variant-numeric: tabular-nums;
+  box-shadow: 0 6px 14px -10px rgba(107,69,0,.9); }
+.st-key-nh_dai_ma .stButton button::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #D98A00;
+  margin-right: 8px; flex: none; animation: nh-nhap 1.4s ease-in-out infinite; }
+@keyframes nh-nhap { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .st-key-nh_dai_ma .stButton button::before { animation: none; } }
+.nh-dai.xong { background: #E3F4EC; color: #0F5E44; border: 1px solid #9FD5BC; border-radius: 999px; padding: 8px 14px;
+  font-size: 13px; font-weight: 600; text-align: center; }
+.nh-dai svg { vertical-align: -3px; }
+/* liên kết xong */
+.nh-xong { text-align: center; padding: 18px 16px !important; }
+.nh-xong .vong { width: 56px; height: 56px; border-radius: 50%; background: #E3F4EC; margin: 0 auto 10px;
+  display: flex; align-items: center; justify-content: center; }
+.nh-xong b { font-size: 16px; color: NAVY; display: block; margin-bottom: 4px; }
+.nh-het { background: #FFF7E6; border-radius: 12px; padding: 9px 12px; margin-bottom: 8px; color: #6B4500; }
 .nh-co, .nh-khong { font-size: 13px; line-height: 1.65; }
 .nh-co span { color: XANH_LA; font-weight: 700; } .nh-khong span { color: DO; font-weight: 700; }
 
