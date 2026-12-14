@@ -970,6 +970,7 @@ def app_ngan_hang_giao_dien():
     tam = tempfile.mkdtemp(prefix="nh_demo_")
     os.environ["THU_MUC_MAY_CHU_DEMO"] = tam  # không đụng liên kết thật trong du_lieu_zalo/
     mc = MayChu(tam)
+    may_chu_ql = lambda: mc.quyen("lan")  # noqa: E731
     api = ApiZaloGia()
     k = KenhZalo(api, ai=None, ghi_tep=False, may_chu=mc)
     so = [0]
@@ -1032,6 +1033,19 @@ def app_ngan_hang_giao_dien():
         k.phien.pop("Z9", None)
         at.run()
         at.button(key="nut_lay_ma").click().run()
+        nut = lambda nhan: next(b for b in at.button if b.label == nhan)  # noqa: E731
+        kiem(not at.exception and "Trước khi liên kết Trợ lý trên Zalo" in md(at) and "Không bao giờ gửi AI" in md(at)
+             and not at.text_input, "Lấy mã lần đầu → hiện điều khoản: trợ lý đọc gì, gửi gì cho AI, không gửi gì; chưa hỏi mật khẩu",
+             at.exception and at.exception[0].message)
+        nut("Đồng ý và tiếp tục").click().run()
+        kiem(any("Cần đồng ý mục bắt buộc" in e.value for e in at.error) and not at.text_input
+             and not may_chu_ql().get("dong_y"), "Chưa tick mục bắt buộc → không cho đi tiếp, không lưu đồng ý")
+        at.checkbox(key="dy_chinh").check()
+        at.checkbox(key="dy_loi_nhac").check()
+        nut("Đồng ý và tiếp tục").click().run()
+        q = may_chu_ql()
+        kiem(q.get("dong_y") and q.get("phien_ban") == "v1" and q["loi_nhac"] and not q["so_no"] and not q["khoan_vay"]
+             and len(at.text_input) == 1, "Tick bắt buộc + chỉ chọn Lời nhắc → lưu đồng ý v1 đúng từng mục, chuyển sang nhập mật khẩu", q)
         at.text_input[0].input("sai-roi")
         at.button[0].click().run()
         kiem("nh_ma" not in at.session_state and any("chưa đúng" in e.value for e in at.error),
@@ -1047,11 +1061,26 @@ def app_ngan_hang_giao_dien():
              "Gõ mã đó vào bot Zalo → bot liên kết; app tự báo ✅ và hiện máy Zalo trong danh sách", r[:80])
         r = n("Z2", f"0900000001 {ma_lk}")
         kiem("đã được dùng" in r, "Máy Zalo khác dùng lại mã đó → bị từ chối", r[:80])
+        r = n("Z1", "ai còn nợ")
+        kiem("tắt quyền sổ nợ khách" in r and "175.000" not in r and "anh Tám" not in r and "Quyền của trợ lý" in r,
+             "Khách KHÔNG cho quyền sổ nợ → bot từ chối đúng phần đó, không lộ tên hay số nợ, chỉ cách bật lại", r[:160])
+        r = n("Z1", "anh Tám trả rồi")
+        kiem("tắt quyền sổ nợ khách" in r and not k.phien["Z1"]["tt"].get("no_cho"), "Tắt quyền sổ nợ → cũng không ghi/gạch nợ", r[:120])
+        r = n("Z1", "hôm nay bán được nhiêu")
+        kiem("tắt quyền" not in r and "đồng" in r, "Mục bắt buộc (tiền vào) vẫn trả lời bình thường", r[:100])
+        r = n("Z1", "thứ Sáu nhắc tui trả mối rau 3 triệu")
+        kiem("tắt quyền" not in r and "3.000.000" in r, "Mục đã cho phép (lời nhắc) vẫn dùng được", r[:100])
+        n("Z1", "3")
+        at.toggle(key="q_lan_so_no").set_value(True).run()
+        r = n("Z1", "ai còn nợ")
+        kiem(mc.quyen("lan")["so_no"] and "anh Tám" in r and "175.000" in r,
+             "Bật quyền sổ nợ trong app → tin nhắn sau bot trả lời sổ nợ ngay", r[:160])
         kiem("hoạt động vừa xong" in md(at), "Danh sách máy Zalo trong app hiện “hoạt động lần cuối”")
         at.session_state["nh_man"] = "tai_khoan"
         at.run()
         kiem(not at.exception and "Hoạt động gần đây" in md(at) and f"Liên kết Zalo •••{ma_may('Z1')}" in md(at)
-             and f"Zalo •••{ma_may('Z2')} nhắn mã liên kết đã dùng rồi" in md(at) and "Cấp mã liên kết" in md(at),
+             and f"Zalo •••{ma_may('Z2')} nhắn mã liên kết đã dùng rồi" in md(at) and "Cấp mã liên kết" in md(at)
+             and "Đồng ý điều khoản trợ lý v1" in md(at) and "Bật quyền xem sổ nợ khách" in md(at),
              "Màn Tài khoản hiện “Hoạt động gần đây”: cấp mã, liên kết, máy khác dùng lại mã", at.exception and at.exception[0].message)
         at.session_state["nh_man"] = "tro_ly"
         at.run()
@@ -1257,10 +1286,12 @@ def claude_gia_lap():
          "Claude tự gọi hàm thống kê rồi trả lời, mọi con số khớp nguồn", r["nguon_y_dinh"] + " | " + r["tra_loi"])
     y1, y2 = cl.yeu_cau[0], cl.yeu_cau[1]
     kiem(y1["model"] == "claude-haiku-5-5" and y1["system"][0].get("cache_control") == {"type": "ephemeral"}
-         and "ngày ISO" not in y1["system"][0]["text"] and "Chị Lan" not in y1["system"][0]["text"]
-         and "ngày ISO" in y1["system"][1]["text"] and "Chị Lan" in y1["system"][1]["text"]
+         and "ngày ISO" not in y1["system"][0]["text"] and "Quyền khách" not in y1["system"][0]["text"]
+         and "ngày ISO" in y1["system"][1]["text"] and "Quyền khách cho trợ lý" in y1["system"][1]["text"]
          and "cache_control" not in y1["system"][1],
-         "Lưu đệm: các hàm + lời dặn chung có điểm lưu đệm; phần thay đổi (khách, giờ) nằm sau điểm đó")
+         "Lưu đệm: các hàm + lời dặn chung có điểm lưu đệm; phần thay đổi (giờ, quyền của khách) nằm sau điểm đó")
+    kiem(all("Chị Lan" not in x["text"] for x in y1["system"]),
+         "Lời dặn gửi AI không có tên chủ tài khoản (chỉ nghề và cách xưng hô)", y1["system"][1]["text"][:200])
     import tac_tu
     kiem(len(y1["tools"]) == len(tac_tu.KHAI_BAO) == 23 and all("input_schema" in t for t in y1["tools"])
          and y1["output_config"] == {"effort": "low"} and y1["max_tokens"] <= 1500,
@@ -1423,6 +1454,128 @@ def gemini_cau_hinh():
         kz.GIU_DANG_SOAN_GIAY = cu
 
 
+
+# ------------------------------------------------------------------ 9c. bảo vệ dữ liệu: che tên gửi AI, quyền, nhật ký
+def bao_ve_du_lieu():
+    import importlib.util
+    import json as js
+    import tempfile
+    import an_toan
+    print("\n9c. BẢO VỆ DỮ LIỆU (che tên gửi AI, quyền từng mục, nhật ký tự che + tự xóa)")
+    if importlib.util.find_spec("google.genai") is None:
+        print("  (bỏ qua phần Gemini giả: chưa cài google-genai)")
+        return
+    import ai_gemini as ag
+    gui_di = []
+
+    def kb(model, contents, config, n):  # Gemini giả: lượt 1 gọi xem_so_no, lượt 2 trả lời bằng đúng mã tên nó nhận được
+        gui_di.append(js.dumps([c.model_dump(mode="json", exclude_none=True) for c in contents], ensure_ascii=False)
+                      + str(config.system_instruction))
+        cuoi = contents[-1].parts[0] if contents and getattr(contents[-1], "parts", None) else None
+        if cuoi is not None and getattr(cuoi, "function_response", None):
+            kq = cuoi.function_response.response["ket_qua"]
+            if kq.get("khach_chua_cho_phep"):
+                return _phan_hoi_gia(chu="Dạ chị đang tắt quyền sổ nợ khách nên em chưa xem được, chị bật trong app nha.")
+            x = kq["danh_sach"][0]
+            return _phan_hoi_gia(chu=f"Dạ {x['ten']} còn nợ chị **{x['con_no_hien_thi']}** nha.")
+        return _phan_hoi_gia(ham=("xem_so_no", {}))
+    ai = ag.GeminiAI("khoa-gia-de-kiem-thu", "gemini-3.6-flash")
+    ai.cac_model = ["gemini-3.6-flash"]
+    ai.client = type("C", (), {})()
+    ai.client.models = _MoHinhGeminiGia(kb)
+    tl, now = tao(NGAY_VONG_2)
+    tl.ai = ai
+    tt = trang_thai_moi()
+    r = tl.xu_ly("ai còn nợ tui", "lan", now, tt)
+    so_no = tl.doc_so_no("lan", tt, now)
+    dau = max((x for x in so_no if x["con_lai"] > 0), key=lambda x: x["con_lai"])
+    ten_that = [x["ten"] for x in so_no]
+    tat_ca = " ".join(gui_di)
+    kiem("tác tử" in r["nguon_y_dinh"] and dau["ten"] in r["tra_loi"] and khop(r),
+         "AI trả lời sổ nợ: khách vẫn đọc thấy tên thật, số khớp nguồn", r["tra_loi"])
+    kiem(all(t.split()[-1] not in tat_ca for t in ten_that) and "[TEN_" in tat_ca and "Chị Lan" not in tat_ca,
+         "Dữ liệu gửi AI (cả 2 lượt): không có tên người nợ, không có tên chủ tài khoản – chỉ mã [TEN_n]", tat_ca[:300])
+    v4 = next(v for b, v in r["vet"] if b.startswith("4. Hàm CHỈ ĐỌC do AI chọn"))
+    kiem("[TEN_" in js.dumps(v4, ensure_ascii=False) and "tên người đã thay bằng mã" in v4.get("ghi_chu", ""),
+         "Vết ghi đúng phần dữ liệu đã gửi AI (tên đã thành mã) – mở ra cho giám khảo xem được", v4)
+    gui_di.clear()
+    r2 = tl.xu_ly(f"{dau['ten']} trả rồi", "lan", now, tt)
+    tok = next(k for k, v in tt["an_danh"].items() if v == dau["ten"].split(None, 1)[-1])
+    kiem(tok in " ".join(gui_di) and dau["ten"].split()[-1] not in " ".join(gui_di),
+         "Lượt sau nhắc lại người đó: cùng một mã như lượt trước (AI nhớ ngữ cảnh mà không thấy tên)", (tok, r2["tra_loi"][:80]))
+    # AI viết mã lạ không có trong bảng → còn chữ số trong câu → bị bỏ (không lọt mã ra cho khách)
+    kiem(not an_toan.kiem_tra_so("Dạ chị [TEN_99] còn nợ", "")[0], "AI bịa mã [TEN_99] → bước kiểm số bắt được")
+    luu = ai.client.models.kich_ban
+    ai.client.models.kich_ban = lambda m, c, cfg, n: (_phan_hoi_gia(ham=("xem_so_no", {})) if n % 2 else
+                                                      _phan_hoi_gia(chu="Dạ [TEN_x] còn nợ chị, [TÊN] nữa nha."))
+    r = tl.xu_ly("ai còn nợ tui", "lan", now, trang_thai_moi())
+    kiem("[TEN" not in r["tra_loi"] and "[TÊN" not in r["tra_loi"] and "tác tử" not in r["nguon_y_dinh"]
+         and any("mã tên không trả lại được" in str(v) for _, v in r["vet"]),
+         "AI viết mã hỏng/không có số ([TEN_x], [TÊN]) → bỏ câu AI, không để mã lọt tới khách", r["tra_loi"][:100])
+    ai.client.models.kich_ban = luu
+
+    tl.quyen = lambda ma: dict(so_no=False, khoan_vay=True, loi_nhac=True)
+    gui_di.clear()
+    r = tl.xu_ly("ai còn nợ tui", "lan", now, trang_thai_moi())
+    kiem("tắt quyền sổ nợ khách" in r["tra_loi"] and not any(t.split()[-1] in r["tra_loi"] for t in ten_that)
+         and "sổ nợ khách: TẮT" in " ".join(gui_di) and all(t.split()[-1] not in " ".join(gui_di) for t in ten_that),
+         "Tắt quyền sổ nợ (đường AI): AI được báo quyền TẮT, hàm không trả dữ liệu, khách nhận câu từ chối", r["tra_loi"])
+    r = tl.xu_ly("kỳ này phải trả ngân hàng bao nhiêu, ai còn nợ", "lan", now, trang_thai_moi())
+    kiem(not any(t.split()[-1] in r["tra_loi"] for t in ten_that), "Câu hỏi nhiều ý có phần bị tắt → phần đó không lộ", r["tra_loi"][:200])
+    tl.ai = None
+    r = tl.xu_ly("ai còn nợ", "lan", now, trang_thai_moi())
+    kiem("tắt quyền sổ nợ khách" in r["tra_loi"] and "175" not in r["tra_loi"], "Tắt quyền sổ nợ (bộ quy tắc, không AI): cũng từ chối", r["tra_loi"])
+    tl.quyen = lambda ma: dict(so_no=True, khoan_vay=False, loi_nhac=False)
+    tt2 = trang_thai_moi()
+    r = tl.xu_ly("thứ Sáu nhắc tui trả mối rau 3 triệu", "lan", now, tt2)
+    kiem("tắt quyền lời nhắc" in r["tra_loi"] and not tt2["nhac_cho"], "Tắt quyền lời nhắc → không ghi tạm lời nhắc", r["tra_loi"])
+    tt2["nhac"] = [dict(id="x1", ngay=now.date(), mo_ta_ngay="hôm nay", so_tien=None, nguoi_nhan=None, viec="trả mối")]
+    kiem(not any("Em nhắc" in x["tra_loi"] for x in tl.tin_chu_dong("lan", now, tt2)),
+         "Tắt quyền lời nhắc → lịch nền không gửi tin nhắc đến hạn")
+    del tl.quyen
+
+    # nhật ký trò chuyện: che + tự xóa
+    import kenh_zalo as kz
+    from datetime import datetime as dt
+    tam = tempfile.mkdtemp()
+    api = ApiZaloGia()
+    gio = [dt(2026, 12, 17, 9, 45)]
+    kenh = kz.KenhZalo(api, ai=None, dong_ho=lambda: gio[0], ghi_tep=True, thu_muc=tam)
+    so = [0]
+
+    def gui(chat, text):
+        so[0] += 1
+        kenh.xu_ly_su_kien({"event_name": "message.text.received", "message": {"message_id": f"nk{so[0]}", "text": text,
+                            "from": {"id": chat, "is_bot": False}, "chat": {"id": chat, "chat_type": "PRIVATE"}}})
+    gui("N1", "/ho lan")
+    gui("N1", "Anh Tám nợ 175 ngàn, số anh ấy 0912 345 678")
+    gui("N1", "ai còn nợ")
+    duong = os.path.join(tam, "nhat_ky.jsonl")
+    with open(duong, encoding="utf-8") as f:
+        nk = f.read()
+    kiem("0912" not in nk and "Tám" not in nk and "Sáu" not in nk and "[SĐT]" in nk and "[TÊN]" in nk,
+         "Nhật ký trò chuyện: số điện thoại, tên người đã che trước khi ghi", nk[:300])
+    kiem("175.000" in nk and "xem_no" in nk and '"ms"' in nk, "Nhật ký vẫn giữ số tiền, ý định/hàm đã gọi, thời gian xử lý (để sửa lỗi)")
+    cu = js.dumps(dict(luc="01/11/2026 08:00:00", vao="tin cũ"), ensure_ascii=False)
+    with open(duong, "a", encoding="utf-8") as f:
+        f.write(cu + "\n" + "dòng hỏng\n")
+    xoa = kenh.don_nhat_ky()
+    with open(duong, encoding="utf-8") as f:
+        con = f.read()
+    kiem(xoa == 1 and "tin cũ" not in con and "dòng hỏng" in con and "ai còn nợ" in con,
+         "Tự xóa dòng cũ hơn 30 ngày; giữ tin gần đây (và dòng lạ, không đoán)", xoa)
+    kz.NHAT_KY_DAY_DU = True
+    try:
+        gui("N1", "Chị Hạnh nợ 90 ngàn")
+        with open(duong, encoding="utf-8") as f:
+            kiem("Hạnh" in f.read(), "NHAT_KY_DAY_DU=1 (máy phát triển) → ghi nguyên văn để sửa lỗi")
+    finally:
+        kz.NHAT_KY_DAY_DU = False
+    gio[0] = dt(2027, 1, 30, 9, 45)
+    kenh.chay_lich()
+    with open(duong, encoding="utf-8") as f:
+        kiem("ai còn nợ" not in f.read(), "Lịch nền mỗi ngày tự dọn: sau hơn 30 ngày, tin cũ đã bị xóa")
+
 def giao_dien():
     print("\n6. GIAO DIỆN STREAMLIT (chạy không cần trình duyệt)")
     from streamlit.testing.v1 import AppTest
@@ -1474,6 +1627,7 @@ def main():
     tac_tu_ai()
     claude_gia_lap()
     gemini_cau_hinh()
+    bao_ve_du_lieu()
     if args.ui:
         giao_dien()
         app_ngan_hang_giao_dien()

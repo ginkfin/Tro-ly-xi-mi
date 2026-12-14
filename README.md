@@ -152,6 +152,17 @@ kênh là **Zalo OA đã xác thực (gói Tăng trưởng) + tin mẫu ZBS** nh
 4. **AI khai đã làm việc mà không làm** (“em đã ghi nợ”, “em đã đặt nhắc” khi chưa xác nhận, “em đã chuyển tiền”) → bỏ câu.
 Tất cả ghi trong vết từng câu (bước 5b, 5c) và trong `du_lieu_zalo/nhat_ky.jsonl`.
 
+**Bảo vệ dữ liệu khách (14/12)** – trong khả năng của bản mẫu; phần còn lại là yêu cầu cho ngân hàng khi triển khai:
+- **Che tên trước khi gửi AI**: tên người trong câu khách gõ VÀ trong kết quả hàm (người nợ, người nhận, người chuyển) thành mã
+  `[TEN_n]` cố định trong phiên (giữ xưng hô: “chị [TEN_2]”); họ tên chủ tài khoản không gửi. AI trả lời bằng mã, máy ngân hàng
+  trả lại tên thật. AI viết mã lạ/hỏng → bỏ câu AI. Vết bước 4 ghi đúng phần dữ liệu đã gửi AI.
+- **Đồng ý + quyền từng mục** (app → Trợ lý trên Zalo): lần đầu lấy mã phải đọc điều khoản (đọc gì, gửi gì cho AI, không gửi gì)
+  và tick mục bắt buộc (tiền vào/ra); sổ nợ khách, khoản vay, lời nhắc khách tự chọn, bật/tắt lúc nào cũng được, có hiệu lực
+  ở tin sau; “Rút lại đồng ý” hủy mọi máy Zalo. Mục tắt → bot (cả AI lẫn bộ quy tắc, cả tin chủ động) từ chối, không lộ số liệu.
+  Liên kết bằng mã phiếu/mã theo giờ của bản demo (chưa qua app) dùng quyền mặc định đủ các mục.
+- **Nhật ký trò chuyện** `du_lieu_zalo/nhat_ky.jsonl`: che số điện thoại, số tài khoản, tên người trước khi ghi (giữ số tiền,
+  hàm đã gọi, thời gian xử lý); tự xóa dòng cũ hơn 30 ngày (`NGAY_GIU_NHAT_KY`). Máy phát triển cần bản đầy đủ: `NHAT_KY_DAY_DU=1`.
+
 **Kiểm thử với Gemini thật** (tốn lượt gọi; tắt bot trước, không chạy ngay trước buổi demo):
 `chay_kiem_thu_gemini.bat` (24 câu chọn lọc), `--tiep` (chạy tiếp hôm sau khi hết lượt), `--tat-ca` (~170 câu).
 Báo cáo: `du_lieu_zalo/kiem_thu_gemini/bao_cao.md` – mỗi câu: AI gọi hàm nào, có bị chặn không, vì sao, mất bao lâu (từng lần gọi mô hình); đầu báo cáo có thời gian trung bình. Khóa không in ra. So mức suy nghĩ: `--muc-hieu low` (mặc định `medium`).

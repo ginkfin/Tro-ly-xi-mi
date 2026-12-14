@@ -35,6 +35,11 @@ SO_SU_KIEN_GIU = 60  # nhật ký bảo mật: giữ 60 sự kiện gần nhất
 CHAM_CACH_GIAY = 60  # "hoạt động lần cuối" của máy Zalo: ghi tối đa 1 lần/phút/máy (không ghi tệp mỗi tin nhắn)
 CHO_THU_LAI = (0.02, 0.04, 0.06, 0.1, 0.15, 0.2, 0.25, 0.3)  # ≈1,1 giây – luôn ngắn hơn ngưỡng khóa kẹt 5 giây
 
+# ĐỒNG Ý + QUYỀN CỦA TRỢ LÝ (Luật Bảo vệ dữ liệu cá nhân 91/2025: báo trước, xin đồng ý, cho rút lại; dùng tối thiểu dữ liệu).
+# Tiền vào/ra là việc chính của trợ lý nên bắt buộc; 3 mục dưới khách tự chọn trong app, đổi lúc nào cũng được.
+PHIEN_BAN_DIEU_KHOAN = "v1"
+QUYEN_TUY_CHON = {"so_no": "sổ nợ khách", "khoan_vay": "khoản vay", "loi_nhac": "lời nhắc"}
+
 
 def _thu_lai(viec):
     """Windows: diệt virus/OneDrive đang mở tệp → PermissionError trong chốc lát. Thử lại rồi mới chịu thua."""
@@ -332,3 +337,50 @@ class MayChu:
             if so.get(ma_ho) is None:
                 so[ma_ho] = mau() if mau else []
             return ham(so[ma_ho])
+
+    # ---------- đồng ý + quyền của trợ lý (theo hộ)
+    def quyen(self, ma_ho):
+        """Quyền khách cho trợ lý. Hộ chưa từng đồng ý trong app (liên kết bằng mã phiếu/mã theo giờ của bản demo, hoặc liên kết
+        trước khi có bước đồng ý) → mặc định cho phép đủ, đánh dấu mac_dinh=True."""
+        q = (self.doc().get("quyen") or {}).get(ma_ho)
+        if not isinstance(q, dict):
+            return dict(dong_y=False, mac_dinh=True, **{k: True for k in QUYEN_TUY_CHON})
+        return dict(q, mac_dinh=False, **{k: bool(q.get(k)) for k in QUYEN_TUY_CHON})
+
+    @staticmethod
+    def _mo_ta_quyen(q):
+        return ", ".join(f"{ten}: {'có' if q.get(k) else 'không'}" for k, ten in QUYEN_TUY_CHON.items())
+
+    def dong_y(self, ma_ho, cac_quyen, phien_ban=PHIEN_BAN_DIEU_KHOAN, bay_gio=None):
+        """Khách bấm Đồng ý trong app: lưu phiên bản điều khoản, lúc đồng ý, quyền từng mục; ghi nhật ký bảo mật."""
+        e = bay_gio or time.time()
+        q = dict(dong_y=True, phien_ban=phien_ban, luc=e, **{k: bool(cac_quyen.get(k)) for k in QUYEN_TUY_CHON})
+        with self._sua() as d:
+            d.setdefault("quyen", {})[ma_ho] = q
+            self._su_kien(d, ma_ho, "dong_y", f"Đồng ý điều khoản trợ lý {phien_ban} ({self._mo_ta_quyen(q)})", bay_gio=e)
+        return q
+
+    def doi_quyen(self, ma_ho, muc, bat, bay_gio=None):
+        """Bật/tắt một quyền tùy chọn trong app. Có hiệu lực ngay ở tin nhắn sau."""
+        if muc not in QUYEN_TUY_CHON:
+            raise ValueError(muc)
+        with self._sua() as d:
+            q = d.setdefault("quyen", {}).get(ma_ho)
+            if not isinstance(q, dict):
+                return None
+            if bool(q.get(muc)) == bool(bat):
+                return q
+            q[muc] = bool(bat)
+            self._su_kien(d, ma_ho, "doi_quyen", f"{'Bật' if bat else 'Tắt'} quyền xem {QUYEN_TUY_CHON[muc]} của trợ lý", bay_gio=bay_gio)
+            return q
+
+    def rut_dong_y(self, ma_ho, bay_gio=None):
+        """Rút lại đồng ý: xóa đồng ý và hủy liên kết mọi máy Zalo của hộ. Trả số máy đã hủy."""
+        with self._sua() as d:
+            (d.setdefault("quyen", {})).pop(ma_ho, None)
+            lk = d.setdefault("lien_ket", {})
+            bo = [c for c, v in lk.items() if v["ho"] == ma_ho]
+            for c in bo:
+                del lk[c]
+            self._su_kien(d, ma_ho, "rut_dong_y", f"Rút lại đồng ý cho trợ lý; hủy liên kết {len(bo)} máy Zalo", bay_gio=bay_gio)
+            return len(bo)

@@ -146,6 +146,100 @@ def tra_lai_dinh_danh(gia_tri, bang):
     return gia_tri
 
 
+# --- mã ẩn danh dùng chung cả phiên: cùng một tên → cùng một mã qua các lượt hỏi (AI nhớ ngữ cảnh mà không thấy tên thật)
+def ma_phien(bang, loai, gia_tri):
+    for k, v in bang.items():
+        if v == gia_tri and k.startswith(f"[{loai}_"):
+            return k
+    so = [int(k[len(loai) + 2:-1]) for k in bang if k.startswith(f"[{loai}_") and k[len(loai) + 2:-1].isdigit()]
+    k = f"[{loai}_{max(so, default=0) + 1}]"
+    bang[k] = gia_tri
+    return k
+
+
+RE_MA = re.compile(r"\[(?:TEN|STK)_\d+\]")
+
+
+def an_danh_phien(cau, bang):
+    """Như che_dinh_danh nhưng mã lấy từ bảng của phiên `bang` (sửa tại chỗ). Trả (câu đã che, bang)."""
+    s, b = che_dinh_danh(cau)
+    doi = {k: ma_phien(bang, k[1:4], v) for k, v in b.items()}
+    return RE_MA.sub(lambda m: doi.get(m.group(0), m.group(0)), s), bang
+
+
+KHOA_TEN = {"ten", "nguoi_nhan", "nguoi_chuyen_da_che", "ten_da_che", "khong_tim_thay", "nguoi", "nguoi_chuyen"}
+KHOA_DS_TEN = {"so_no_dang_co"}
+RE_XUNG_HO_DAU = re.compile(rf"^((?i:{XUNG_HO})\s+)(\S.*)$")
+
+
+def an_ten_ket_qua(kq, bang):
+    """Kết quả hàm TRƯỚC KHI gửi mô hình ngôn ngữ: tên người (người nợ, người nhận, người chuyển) → mã của phiên, giữ chữ xưng hô
+    ("chị Sáu" → "chị [TEN_2]") để AI vẫn xưng hô đúng; số tiền, giờ, ngày giữ nguyên. Câu trả lời của AI được trả lại tên thật
+    trên máy ngân hàng (tra_lai_dinh_danh) nên khách vẫn đọc thấy tên. Trả bản sao, không sửa kq."""
+    def ma_ten(ten):
+        ten = str(ten).strip()
+        if not ten or RE_MA.fullmatch(ten) or RE_MA.search(ten):
+            return ten
+        m = RE_XUNG_HO_DAU.match(ten)
+        if m:
+            return m.group(1) + ma_phien(bang, "TEN", m.group(2))
+        return ma_phien(bang, "TEN", ten)
+
+    def che_chu(t):
+        # chữ tự do (việc cần nhắc, ghi chú…): thay những tên ĐÃ có mã trong phiên, kèm xưng hô đứng trước
+        for k, v in sorted(bang.items(), key=lambda p: -len(str(p[1]))):
+            if not k.startswith("[TEN_") or not v or len(str(v)) < 2:
+                continue
+            if any(c in str(v) for c in "*•"):
+                t = t.replace(str(v), k)
+            else:
+                t = re.sub(rf"\b((?i:{XUNG_HO})\s+){re.escape(str(v))}(?!\w)", lambda m: m.group(1) + k, t)
+        return t
+
+    def di(x, khoa=None):
+        if isinstance(x, dict):
+            return {k: di(v, k) for k, v in x.items()}
+        if isinstance(x, (list, tuple)):
+            return [ma_ten(v) if khoa in KHOA_DS_TEN and isinstance(v, str) else di(v) for v in x]
+        if isinstance(x, str):
+            return ma_ten(x) if khoa in KHOA_TEN else che_chu(x)
+        return x
+    return di(kq)
+
+
+# --- che dữ liệu trước khi GHI NHẬT KÝ trò chuyện (lưu trên máy ngân hàng): không giữ được bản gốc, không trả lại được
+RE_SDT = re.compile(r"(?<!\d)(?:\+?84|0)(?:[\s.\-]?\d){8,10}(?!\d)")
+RE_SO_DAI = re.compile(r"(?<!\d)\d{9,}(?!\d)")
+
+
+def che_cho_nhat_ky(gia_tri, khoa=None):
+    """Số điện thoại → [SĐT], dãy số dài (số tài khoản) → [STK], tên người (xưng hô + tên viết hoa, và các trường tên) → [TÊN];
+    giữ nguyên số tiền, giờ, ngày, tên hàm, thời gian xử lý để còn sửa lỗi được."""
+    if isinstance(gia_tri, dict):
+        return {k: che_cho_nhat_ky(v, k) for k, v in gia_tri.items()}
+    if isinstance(gia_tri, (list, tuple)):
+        return [che_cho_nhat_ky(v, khoa if khoa in KHOA_DS_TEN else None) for v in gia_tri]
+    if not isinstance(gia_tri, str):
+        return gia_tri
+    if khoa in KHOA_TEN or khoa in KHOA_DS_TEN:
+        m = RE_XUNG_HO_DAU.match(gia_tri.strip())
+        if RE_MA.search(gia_tri):
+            return gia_tri
+        return (m.group(1) + "[TÊN]") if m else "[TÊN]"
+    s = RE_SDT.sub("[SĐT]", gia_tri)
+    s = RE_SO_DAI.sub("[STK]", s)
+
+    def ten(m):
+        tu1 = m.group(3)
+        if not tu1[:1].isupper():
+            return m.group(0)
+        duoi = m.group(4) or ""
+        if duoi and duoi.strip()[:1].isupper():
+            duoi = ""
+        return f"{m.group(1)}{m.group(2)}[TÊN]{duoi}"
+    return RE_TEN.sub(ten, s)
+
+
 # --- kiểm tra câu trả lời ---
 RE_LINK = re.compile(r"(https?://\S+|www\.\S+|\b\S+\.(?:com|vn|net|org|io|app)\b\S*)", re.I)
 

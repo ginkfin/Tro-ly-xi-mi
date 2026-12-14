@@ -16,6 +16,7 @@ import dong_tien as dtn
 import nghiep_vu as nv
 import tac_tu
 from du_lieu import HO_MAU
+from may_chu_gia_lap import QUYEN_TUY_CHON
 from tri_thuc import bo_dau
 from y_dinh_du_phong import _so_no as cau_so_no
 from y_dinh_du_phong import doc_khung, doc_ky_ro, doc_moc_hoi, doc_so_tien, phan_tich
@@ -140,7 +141,7 @@ def trang_thai_moi():
     return dict(xac_thuc_app_den=None, xac_thuc_30_ngay=True, nhac=[], nhac_cho=None, cau_cho_xac_thuc=None,
                 dang_gap_nv=False, khong_nhac_goi_y=False, so_goi_y_thang={}, phieu=[],
                 tong_ket_cuoi_ngay=False, da_gui_chu_dong=[], nguong_bao_tien=None, moc_quet_tien_vao=None,
-                no_cho=None, no_goi_y=None, so_no=None)
+                no_cho=None, no_goi_y=None, so_no=None, an_danh={})
 
 
 def giai_moc_hoi(moc, ky, now: datetime):
@@ -178,6 +179,10 @@ TU_TUONG_LAI = re.compile(r"\b(ngay|bua|sang|chieu|toi|trua) mai\b|\bmai (ban|du
 # bộ quy tắc nhận ra câu cần SỐ LIỆU hoặc cần GHI (sổ nợ, lời nhắc) mà AI không gọi hàm phù hợp nào → AI đang tự nói (có thể
 # đúng giọng nhưng sai nội dung, vd "lợi nhuận" mà không tính; "đã ghi nợ" mà không ghi). Bỏ câu của AI, trả lời bằng bộ quy tắc.
 # Câu bộ quy tắc không hiểu (khong_ro) hoặc ý định không nằm trong bảng → tin AI (AI linh hoạt hơn).
+# Ý định cần quyền nào (khách bật/tắt trong app → Trợ lý trên Zalo → Quyền của trợ lý)
+MUC_CUA_Y_DINH = {"xem_no": "so_no", "ghi_no": "so_no", "gach_no": "so_no", "khoan_vay": "khoan_vay",
+                  "dat_nhac": "loi_nhac", "xem_nhac": "loi_nhac", "huy_nhac": "loi_nhac"}
+
 HAM_CHAP_NHAN = {
     "tra_tien_vao": {"tra_tien_vao", "thong_ke_tien_vao", "tong_ket"},
     "tong_ket": {"tong_ket", "thong_ke_tien_vao", "tra_tien_vao", "dong_tien"},
@@ -287,6 +292,25 @@ class TroLy:
         self.luu_so_no(ma, tt, ds)
         return kq
 
+    # ---------------- quyền khách cho trợ lý (đồng ý trong App Ngân hàng Demo)
+    def quyen(self, ma):
+        """Quyền từng mục; không có máy chủ (web cũ) → cho phép đủ. Máy chủ bận không đọc được → coi như KHÔNG cho phép
+        (thà từ chối một câu còn hơn đọc dữ liệu khách đã tắt)."""
+        f = getattr(self.so_no, "quyen", None)
+        if f is None:
+            return {k: True for k in QUYEN_TUY_CHON}
+        try:
+            return f(ma)
+        except Exception:  # noqa: BLE001
+            return {k: False for k in QUYEN_TUY_CHON}
+
+    def chan_quyen(self, ma, muc, g, G, q=None):
+        """Câu báo khách đã tắt quyền `muc`; None nếu được phép (hoặc muc không cần quyền)."""
+        if not muc or (q if q is not None else self.quyen(ma)).get(muc, True):
+            return None
+        return (f"Dạ {g} đang **tắt quyền {QUYEN_TUY_CHON[muc]}** của trợ lý nên em không xem hay ghi phần này được. "
+                f"{G} muốn bật lại thì mở **app Ngân hàng Demo → Trợ lý trên Zalo → Quyền của trợ lý** nha.")
+
     # ------------------------------------------------------------------
     def loi_chao(self, ma, ngan=False):
         """Đầu mỗi phiên phải báo khách đang trò chuyện với AI. Lần đầu: đủ nguyên tắc "3 không"; các phiên sau: một dòng."""
@@ -383,7 +407,12 @@ class TroLy:
 
     def _tac_tu(self, cau, ma, now, tt, vet, t0):
         """Trả (kết quả, dung_ai cho đường dự phòng). Kết quả None = không dùng được câu của tác tử."""
-        da_che, bang = an_toan.che_dinh_danh(cau)
+        # Bảng mã ẩn danh của phiên: cùng một tên → cùng một mã [TEN_n] qua các lượt, trong câu khách lẫn trong kết quả hàm.
+        bang = tt.setdefault("an_danh", {})
+        if len(bang) > 300:  # phiên quá dài: làm mới bảng mã, quên ngữ cảnh AI cũ (mã cũ không còn nghĩa)
+            bang.clear()
+            tt["lich_su_ai"] = []
+        da_che, bang = an_toan.an_danh_phien(cau, bang)
         tt_truoc = copy.deepcopy(tt)  # tác tử lỗi/bị loại thì trả trạng thái về như cũ (không để lại lời nhắc, phiếu thừa)
         t_ai = time.time()
         if hasattr(self.ai, "luot_cuoi"):
@@ -398,18 +427,26 @@ class TroLy:
             return None, False
         ten_mh = getattr(self.ai, "model_dang_dung", None) or "mô hình ngôn ngữ"
         vet.append((f"3. Tác tử AI – {ten_mh} ({int((time.time() - t_ai) * 1000)} ms, {len(cac_lan)} lần gọi hàm)",
-                    dict(cau_gui_di=da_che, ma_tam=list(bang.keys()), so_luot_hoi_thoai_nho=len(tt_truoc.get("lich_su_ai") or []))))
+                    dict(cau_gui_di=da_che, ma_tam=sorted(set(an_toan.RE_MA.findall(da_che))),
+                         so_luot_hoi_thoai_nho=len(tt_truoc.get("lich_su_ai") or []),
+                         khong_gui_AI="tên người (thay bằng mã [TEN_n]), số tài khoản, họ tên chủ tài khoản, mật khẩu, mã xác thực")))
         self._vet_tung_luot(vet)
-        for ten, ts, kq in cac_lan:
-            vet.append((f"4. Hàm CHỈ ĐỌC do AI chọn: {ten}", dict(tham_so=ts, ket_qua=kq)))
-        y_dinh = [{"loai": ten, "tham_so": ts} for ten, ts, _ in cac_lan] or [{"loai": "tro_chuyen", "tham_so": {}}]
-        nguon_them = [" ".join(c for _, c in (tt_truoc.get("lich_su_ai") or [])),  # câu trả lời trước đã được kiểm
+        for ten, ts, kq in cac_lan:  # đúng phần dữ liệu đã gửi mô hình: tên người đã thành mã
+            vet.append((f"4. Hàm CHỈ ĐỌC do AI chọn: {ten}", dict(tham_so=ts, ket_qua=kq,
+                                                                  ghi_chu="dữ liệu gửi mô hình AI – tên người đã thay bằng mã")))
+        # kiểm số, đối chiếu dùng dữ liệu THẬT (trả lại tên) – mã [TEN_n] có chữ số, không được tính là "số có nguồn"
+        cac_lan_that = [(ten, an_toan.tra_lai_dinh_danh(ts, bang), an_toan.tra_lai_dinh_danh(kq, bang)) for ten, ts, kq in cac_lan]
+        y_dinh = [{"loai": ten, "tham_so": ts} for ten, ts, _ in cac_lan_that] or [{"loai": "tro_chuyen", "tham_so": {}}]
+        nguon_them = [an_toan.tra_lai_dinh_danh(" ".join(c for _, c in (tt_truoc.get("lich_su_ai") or [])), bang),
                       f"{now.hour} giờ {now.minute:02d} {now.day}/{now.month}/{now.year}"]
         nut = list(cc.nut)
         if cc.can_xac_thuc and not any(n["id"] == "xac_thuc_app" for n in nut):
             nut.append(dict(id="xac_thuc_app", nhan="✅ Đã xác thực trên app (mô phỏng)"))
         r = self._kq(an_toan.tra_lai_dinh_danh(txt, bang), nut, vet, t0, y_dinh,
-                     f"{getattr(self.ai, 'ten', 'AI')} – tác tử gọi hàm ({ten_mh})", cac_lan, nguon_them, cau=cau)
+                     f"{getattr(self.ai, 'ten', 'AI')} – tác tử gọi hàm ({ten_mh})", cac_lan_that, nguon_them, cau=cau)
+        if re.search(r"\[\s*(TEN|STK|TÊN)", r["tra_loi"], re.I):  # AI viết mã lạ/hỏng → không để mã lọt tới khách
+            r["kiem_tra"]["so_lieu_khop_nguon"] = False
+            r["kiem_tra"]["so_la"] = list(r["kiem_tra"].get("so_la") or []) + ["mã tên không trả lại được"]
         if not r["kiem_tra"]["so_lieu_khop_nguon"] or not txt.strip():
             tt.clear()
             tt.update(tt_truoc)
@@ -465,6 +502,23 @@ class TroLy:
         g, G = h["goi"], viet_hoa(h["goi"])
         gd = self.gd[self.gd["ho"] == ma]
         doan, nut, ket_qua_ham, nguon_them = [], [], [], []
+
+        # quyền khách cho trợ lý: mục khách đã tắt trong app → báo, không đọc/ghi phần đó (các ý khác vẫn trả lời)
+        if any(y["loai"] in MUC_CUA_Y_DINH for y in ds_y_dinh):
+            q = self.quyen(ma)
+            muc_tat = []
+            for y in ds_y_dinh:
+                m = MUC_CUA_Y_DINH.get(y["loai"])
+                if m and not q.get(m, True) and m not in muc_tat:
+                    muc_tat.append(m)
+            if muc_tat:
+                doan += [self.chan_quyen(ma, m, g, G, q) for m in muc_tat]
+                vet.append(("4. Quyền của trợ lý", f"Khách đã tắt quyền {', '.join(QUYEN_TUY_CHON[m] for m in muc_tat)} trong app "
+                                                  "→ không đọc, không ghi phần này."))
+                con = [y for y in ds_y_dinh if MUC_CUA_Y_DINH.get(y["loai"]) not in muc_tat]
+                if not con:
+                    return self._kq("\n\n".join(doan), [], vet, t0, ds_y_dinh, nguon_yd, cau=cau)
+                ds_y_dinh = con
 
         # tầng 3: hỏi khoản vay khi chưa xác thực -> giữ câu hỏi, nhắn mở app
         can_t3 = any(y["loai"] == "khoan_vay" for y in ds_y_dinh)
@@ -865,6 +919,9 @@ class TroLy:
         thấy trợ lý tự hỏi "có phải X trả không" rồi gạch nợ khi chủ hộ xác nhận."""
         h = HO_MAU[ma]
         g, G = h["goi"], viet_hoa(h["goi"])
+        chan = self.chan_quyen(ma, "so_no", g, G)
+        if chan:
+            return self._kq(chan, [], [], time.time(), [])
         con = [x for x in self.doc_so_no(ma, tt, now) if x["con_lai"] > 0]
         if not con:
             return self._kq(f"Sổ nợ của {g} đang trống, chưa có gì để giả lập ạ.", [], [], time.time(), [])
@@ -999,6 +1056,11 @@ class TroLy:
         def kq(txt, vet=None):
             return dict(tra_loi=txt, nut=[], vet=vet or [], y_dinh=[], nguon_y_dinh="", thoi_gian_ms=0)
 
+        muc = {"xac_nhan_nhac": "loi_nhac", "xac_nhan_no": "so_no", "gach_no_goi_y": "so_no"}.get(nut_id)
+        chan = self.chan_quyen(ma, muc, g, G)
+        if chan:  # khách vừa tắt quyền trong app sau khi bot hỏi → không lưu
+            tt["nhac_cho" if muc == "loi_nhac" else "no_cho"] = None
+            return kq(chan, [("Quyền của trợ lý", f"Khách đã tắt quyền {QUYEN_TUY_CHON[muc]} → không lưu.")])
         if nut_id == "xac_nhan_nhac":
             return kq(self.xac_nhan_nhac(ma, tt))
         if nut_id == "sua_nhac":
@@ -1098,7 +1160,8 @@ class TroLy:
         hom_nay = now.date()
         nguon = "tự động hóa (lịch chạy nền)"
         ra = []
-        for n in sorted(tt["nhac"], key=lambda x: x["ngay"]):
+        q = self.quyen(ma)  # mục khách đã tắt quyền trong app thì không gửi tin chủ động về mục đó
+        for n in (sorted(tt["nhac"], key=lambda x: x["ngay"]) if q.get("loi_nhac", True) else []):
             khoa = f"nhac:{n['id']}"
             if n["ngay"] > hom_nay or khoa in da_gui:
                 continue
@@ -1113,7 +1176,7 @@ class TroLy:
             kq = ("loi_nhac_den_han", dict(hom_nay=str(hom_nay)), dict(ngay=str(n["ngay"]), mo_ta_ngay=n["mo_ta_ngay"], so_tien=n.get("so_tien")))
             ra.append(self._kq(s, [], [("Tự động hóa – lời nhắc đến hạn", "Lịch nền quét các lời nhắc đã xác nhận có ngày ≤ hôm nay.")],
                                time.time(), [], nguon, [kq]))
-        r = nv.thong_tin_vay(ma, hom_nay)
+        r = nv.thong_tin_vay(ma, hom_nay) if q.get("khoan_vay", True) else {}
         k = r.get("ky_toi") if r.get("co_vay") else None
         if k and 0 <= k["con_ngay"] <= NGAY_NHAC_KY_TRA and f"ky_tra:{k['han']}" not in da_gui:
             da_gui.append(f"ky_tra:{k['han']}")
@@ -1164,7 +1227,8 @@ class TroLy:
                 ra.append(self._canh_bao_khoan_la(dict(so_tien=int(k.so_tien), gio=nv.gio(k.thoi_gian), nguoi=k.nguoi_chuyen), x, g, G))
         try:  # khoản vào đúng bằng số một người đang nợ → hỏi chủ hộ có phải người đó trả (không tự gạch: có thể người nhà chuyển)
             pho_bien = dtn.so_tien_pho_bien(self.gd[self.gd["ho"] == ma], now)
-            con_no = {x["con_lai"]: x for x in self.doc_so_no(ma, tt, now) if x["con_lai"] > 0 and x["con_lai"] not in pho_bien}
+            con_no = ({x["con_lai"]: x for x in self.doc_so_no(ma, tt, now) if x["con_lai"] > 0 and x["con_lai"] not in pho_bien}
+                      if self.quyen(ma).get("so_no", True) else {})
         except Exception:  # noqa: BLE001 – sổ nợ lỗi không được làm hỏng tin chủ động khác
             con_no = {}
         for k in moi.itertuples():

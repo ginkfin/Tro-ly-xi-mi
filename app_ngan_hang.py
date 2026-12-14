@@ -20,7 +20,7 @@ import dong_tien as dtn
 import giao_dien_nh as gd
 import lien_ket as lk
 import so_lieu_ngan_hang as sl
-from may_chu_gia_lap import MayChu
+from may_chu_gia_lap import PHIEN_BAN_DIEU_KHOAN, QUYEN_TUY_CHON, MayChu
 
 THU_MUC = os.path.dirname(os.path.abspath(__file__))
 # cùng chỗ với bot (kenh_zalo.THU_MUC_DL); bộ kiểm thử trỏ sang thư mục tạm để không đụng liên kết thật
@@ -345,6 +345,82 @@ def _o_ma(ma, han):
 _o_ma_tu_dong = _MANH(run_every=1)(_o_ma) if _MANH else _o_ma
 
 
+MO_TA_QUYEN = {  # mục tùy chọn → (tên hiện, trợ lý được làm gì)
+    "so_no": ("Sổ nợ khách", "xem, ghi tạm, gạch nợ khách mua chịu (vẫn phải bấm xác nhận)"),
+    "khoan_vay": ("Khoản vay", "xem kỳ trả, dư nợ, phí trả trễ (mỗi lần vẫn phải xác thực trong app)"),
+    "loi_nhac": ("Lời nhắc", "đặt, xem, hủy lời nhắc và gửi tin nhắc đến hạn")}
+DIEU_KHOAN_HTML = (
+    "<div class='nh-the nh-ghi-chu dk'><b>Trước khi liên kết Trợ lý trên Zalo</b><br>"
+    "• <b>Trợ lý đọc:</b> tiền vào, tiền ra của tài khoản kinh doanh để trả lời câu bạn hỏi; thêm các mục bạn chọn bên dưới.<br>"
+    "• <b>Gửi cho AI</b> (mô hình ngôn ngữ của bên cung cấp ngoài ngân hàng): câu bạn hỏi và số liệu cần để trả lời. "
+    "Tên người được thay bằng mã trước khi gửi.<br>"
+    "• <b>Không bao giờ gửi AI:</b> họ tên chủ tài khoản, số tài khoản, mật khẩu, mã xác thực. Trợ lý không chuyển tiền.<br>"
+    "• <b>Đổi ý lúc nào cũng được:</b> bật/tắt từng mục ở mục <b>Quyền của trợ lý</b>, hoặc <b>Rút lại đồng ý</b> "
+    f"(mọi máy Zalo bị hủy liên kết ngay). Điều khoản {PHIEN_BAN_DIEU_KHOAN}.</div>")
+
+
+def _o_dong_y(ma, sau):
+    """Bước đồng ý (Luật Bảo vệ dữ liệu cá nhân: báo trước, xin đồng ý, cho chọn từng mục, cho rút lại)."""
+    st.markdown(DIEU_KHOAN_HTML, unsafe_allow_html=True)
+    with st.form("dong_y_tro_ly", border=False):
+        chinh = st.checkbox("Tôi đồng ý cho trợ lý đọc tiền vào, tiền ra để trả lời tôi (bắt buộc)", key="dy_chinh")
+        st.markdown("<div class='nh-ghi-chu'>Chọn thêm nếu muốn (không chọn vẫn dùng được trợ lý):</div>", unsafe_allow_html=True)
+        chon = {k: st.checkbox(f"{MO_TA_QUYEN[k][0]}: {MO_TA_QUYEN[k][1]}", key=f"dy_{k}") for k in QUYEN_TUY_CHON}
+        c1, c2 = st.columns(2)
+        ok = c1.form_submit_button("Đồng ý và tiếp tục", type="primary", use_container_width=True)
+        huy = c2.form_submit_button("Để sau", use_container_width=True)
+    if huy:
+        ss.nh_buoc_ma = None
+        st.rerun()
+    if ok:
+        if not chinh:
+            st.error("Cần đồng ý mục bắt buộc thì trợ lý mới trả lời được. Không đồng ý thì bạn vẫn dùng app bình thường.")
+            return
+        may_chu().dong_y(ma, chon)
+        ss.nh_buoc_ma = sau
+        st.rerun()
+
+
+def _doi_quyen(ma, muc):
+    may_chu().doi_quyen(ma, muc, bool(ss.get(f"q_{ma}_{muc}")))
+
+
+def _o_quyen(ma, q):
+    """Mục Quyền của trợ lý: bật/tắt từng mục, có hiệu lực ở tin nhắn sau; rút lại đồng ý."""
+    st.markdown("<div class='nh-muc'>Quyền của trợ lý <small>đổi lúc nào cũng được</small></div>", unsafe_allow_html=True)
+    if not q.get("dong_y"):
+        st.markdown("<div class='nh-ghi-chu'>Bạn chưa chọn quyền cho trợ lý. Máy Zalo liên kết bằng mã phiếu của bản demo "
+                    "đang dùng quyền mặc định (đủ các mục).</div>", unsafe_allow_html=True)
+        st.button("Xem điều khoản và chọn quyền", key="nut_chon_quyen", use_container_width=True,
+                  on_click=lambda: ss.update(nh_buoc_ma="dong_y_chi"))
+        return
+    st.markdown("<div class='nh-the' style='padding:6px 14px'><div class='nh-gd'><div class='nh-gd-ten'>Tiền vào, tiền ra"
+                "<small>bắt buộc – việc chính của trợ lý</small></div><div class='nh-gd-tien'>Bật</div></div></div>",
+                unsafe_allow_html=True)
+    for k in QUYEN_TUY_CHON:
+        ss.setdefault(f"q_{ma}_{k}", bool(q.get(k)))
+        st.toggle(f"{MO_TA_QUYEN[k][0]} – {MO_TA_QUYEN[k][1]}", key=f"q_{ma}_{k}", on_change=_doi_quyen, args=(ma, k))
+    luc = q.get("luc")
+    st.markdown(f"<div class='nh-ghi-chu'>Đã đồng ý điều khoản {q.get('phien_ban') or ''}"
+                + (f" lúc {datetime.fromtimestamp(luc):%H:%M %d/%m/%Y}" if luc else "")
+                + ". Trợ lý gửi AI câu bạn hỏi và số liệu cần để trả lời; tên người được thay bằng mã; không gửi họ tên chủ "
+                "tài khoản, số tài khoản, mật khẩu, mã xác thực.</div>", unsafe_allow_html=True)
+    if not ss.get("nh_xac_nhan_rut"):
+        st.button("Rút lại đồng ý", key="nut_rut_dong_y", use_container_width=True, on_click=lambda: ss.update(nh_xac_nhan_rut=True))
+        return
+    st.warning("Rút lại đồng ý: mọi máy Zalo của tài khoản bị hủy liên kết ngay; muốn dùng lại phải đồng ý và lấy mã mới.")
+    c1, c2 = st.columns(2)
+    if c1.button("Rút lại", key="nut_rut_that", type="primary", use_container_width=True):
+        may_chu().rut_dong_y(ma)
+        for k in QUYEN_TUY_CHON:
+            ss.pop(f"q_{ma}_{k}", None)
+        ss.nh_xac_nhan_rut, ss.nh_buoc_ma = False, None
+        st.rerun()
+    if c2.button("Không", key="nut_khong_rut", use_container_width=True):
+        ss.nh_xac_nhan_rut = False
+        st.rerun()
+
+
 def man_tro_ly(ma):
     tk = sl.TAI_KHOAN[ma]
     sdt = lk.HO_LIEN_KET[ma]["sdt"]
@@ -355,9 +431,13 @@ def man_tro_ly(ma):
                 "<div class='nh-khong'><span>✗</span> Không chuyển tiền<br><span>✗</span> Không xem số dư<br>"
                 "<span>✗</span> Không bao giờ hỏi mật khẩu hay mã giao dịch</div></div>", unsafe_allow_html=True)
     buoc = ss.get("nh_buoc_ma")
+    q = may_chu().quyen(ma)
+    da_dong_y = q.get("dong_y") and q.get("phien_ban") == PHIEN_BAN_DIEU_KHOAN
     if buoc is None:
         st.button("Lấy mã liên kết Zalo", key="nut_lay_ma", type="primary", use_container_width=True,
-                  on_click=lambda: ss.update(nh_buoc_ma="mk"))
+                  on_click=lambda: ss.update(nh_buoc_ma="mk" if da_dong_y else "dong_y"))
+    elif buoc in ("dong_y", "dong_y_chi"):
+        _o_dong_y(ma, "mk" if buoc == "dong_y" else None)
     elif buoc == "mk":
         with st.form("xac_nhan_mk", border=False):
             mk = st.text_input("Nhập lại mật khẩu để lấy mã", type="password")
@@ -387,6 +467,8 @@ def man_tro_ly(ma):
                     f"3. Nhắn mã liên kết ở trên (gửi chung một tin cũng được).<br>4. Trợ lý báo đã liên kết là xong, "
                     "lần sau không cần nhập lại.</div>", unsafe_allow_html=True)
         st.button("Lấy mã mới", key="nut_ma_moi", use_container_width=True, on_click=lambda: ss.update(nh_buoc_ma="mk"))
+    if buoc not in ("dong_y", "dong_y_chi"):
+        _o_quyen(ma, q)
     no = so_no(ma)
     st.markdown(f"<div class='nh-muc'>Sổ nợ khách ({len(no)} người) <small>ghi qua Trợ lý Zalo</small></div>", unsafe_allow_html=True)
     if no:
@@ -438,7 +520,7 @@ def man_tai_khoan(ma):
     st.markdown("<div class='nh-ghi-chu'>Thấy hoạt động lạ (máy Zalo lạ, nhập sai mã mà không phải bạn): vào <b>Trợ lý</b> "
                 "hủy liên kết máy đó, hoặc gọi tổng đài 1800 0000 (số giả lập).</div>", unsafe_allow_html=True)
     if st.button("Đăng xuất", key="nut_dang_xuat", use_container_width=True):
-        for k in ("nh_dn", "nh_man", "nh_ma", "nh_buoc_ma", "nh_hien_so_du"):
+        for k in ("nh_dn", "nh_man", "nh_ma", "nh_buoc_ma", "nh_hien_so_du", "nh_xac_nhan_rut"):
             ss.pop(k, None)
         st.rerun()
     st.markdown("<div class='nh-ghi-chu'>Ngân hàng Demo là ngân hàng giả định; mọi số liệu là giả lập. App thật dùng sinh trắc "
@@ -450,7 +532,9 @@ ICON_SU_KIEN = {  # loại sự kiện → (icon, màu nét, màu nền)
     "lien_ket": ("khien", gd.XANH_LA, "#E3F4EC"), "dang_nhap_sai": ("khien", "#B4530C", "#FDF0E4"),
     "lien_ket_sai": ("khien", "#B4530C", "#FDF0E4"), "khoa_dang_nhap": ("khien", gd.DO, "#FBE7E3"),
     "khoa_lien_ket": ("khien", gd.DO, "#FBE7E3"), "huy_app": ("dang_xuat", "#4B5563", "#EEF0F3"),
-    "huy_zalo": ("dang_xuat", "#4B5563", "#EEF0F3"), "khac": ("khien", "#4B5563", "#EEF0F3")}
+    "huy_zalo": ("dang_xuat", "#4B5563", "#EEF0F3"), "dong_y": ("khien", gd.NAVY, "#E7EBF4"),
+    "doi_quyen": ("khien", gd.NAVY, "#E7EBF4"), "rut_dong_y": ("dang_xuat", "#4B5563", "#EEF0F3"),
+    "khac": ("khien", "#4B5563", "#EEF0F3")}
 
 
 def luc_truoc(epoch):

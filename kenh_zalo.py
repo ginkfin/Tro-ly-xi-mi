@@ -37,7 +37,7 @@ sys.path.insert(0, THU_MUC)
 
 import dich_vu as dv  # noqa: E402
 from ai_claude import tao_ai  # noqa: E402
-from an_toan import BoLocDauVao, doi_dau_che  # noqa: E402
+from an_toan import BoLocDauVao, che_cho_nhat_ky, doi_dau_che  # noqa: E402
 from du_lieu import HO_MAU, TZ, CauHinhDemo, giao_dich_ca_ngay, sinh_giao_dich, sinh_ho_tong_hop  # noqa: E402
 from phan_cum import MoHinhCum  # noqa: E402
 from tri_thuc import KhoDieuKhoan, bo_dau  # noqa: E402
@@ -52,6 +52,10 @@ THU_MUC_DL = os.path.join(THU_MUC, "du_lieu_zalo")  # bản đồ máy → hộ 
 GIO_SOM_NHAT = dtime(7, 0)  # trước 7 giờ sáng: coi như 7 giờ (giờ thi chắc chắn sau 7 giờ)
 GIO_GUI_CHU_DONG = (7, 21)  # tin chủ động chỉ gửi trong khung giờ này, không làm phiền ban đêm
 TOI_DA_KY_TU = 2000  # giới hạn của sendMessage
+# Nhật ký trò chuyện (du_lieu_zalo/nhat_ky.jsonl): che số điện thoại, số tài khoản, tên người trước khi ghi; xóa dòng cũ hơn
+# NGAY_GIU_NHAT_KY ngày (mặc định 30) khi bật bot và mỗi ngày. Máy phát triển cần bản đầy đủ để sửa lỗi: NHAT_KY_DAY_DU=1.
+NGAY_GIU_NHAT_KY = int(os.environ.get("NGAY_GIU_NHAT_KY") or 30)
+NHAT_KY_DAY_DU = os.environ.get("NHAT_KY_DAY_DU") == "1"
 GIU_DANG_SOAN_GIAY, GIU_DANG_SOAN_TOI_DA = 4, 8  # gửi lại dấu "đang soạn" mỗi 4 giây, tối đa 8 lần (~32 giây)
 CHAO_LAI_SAU = timedelta(hours=6)  # im lặng lâu thì chào lại (đầu mỗi phiên phải báo đang nói chuyện với AI)
 MA_HO = list(HO_MAU)  # ["lan", "tam", "hoa"] – thứ tự trong menu
@@ -338,6 +342,7 @@ class KenhZalo:
         self._khoa, self._khoa_chung = {}, threading.Lock()
         self._dang_soan = {}  # chat_id -> Event: đang xử lý tin của máy này (để gửi lại dấu "đang soạn")
         self.da_nhan = []  # message_id đã xử lý (chống xử lý trùng)
+        self._ngay_don = None
         if ghi_tep:
             os.makedirs(thu_muc, exist_ok=True)
         # máy chủ ngân hàng giả lập: liên kết, mã app cấp, mốc demo (dùng chung với App Ngân hàng Demo)
@@ -389,9 +394,41 @@ class KenhZalo:
         dong = dict(luc=self.dong_ho().strftime("%d/%m/%Y %H:%M:%S"), may=hashlib.sha1(chat_id.encode()).hexdigest()[:6],
                     ho=ho, vao=vao, ra=r.get("tra_loi", ""), nguon_y_dinh=r.get("nguon_y_dinh", ""),
                     kiem_tra=r.get("kiem_tra"), ms=ms, vet=r.get("vet", []))
+        if not NHAT_KY_DAY_DU:  # chỉ che phần định danh; số tiền, giờ, hàm đã gọi, thời gian xử lý giữ nguyên để còn sửa lỗi
+            dong = dict(json.loads(json.dumps(dong, ensure_ascii=False, default=str)))
+            dong.update(vao=che_cho_nhat_ky(dong["vao"]), ra=che_cho_nhat_ky(dong["ra"]), vet=che_cho_nhat_ky(dong["vet"]))
         with self._khoa_chung:
             with open(self._duong_dan("nhat_ky.jsonl"), "a", encoding="utf-8") as f:
                 f.write(json.dumps(dong, ensure_ascii=False, default=str) + "\n")
+
+    def don_nhat_ky(self, so_ngay=None):
+        """Xóa các dòng nhật ký trò chuyện cũ hơn `so_ngay` (mặc định NGAY_GIU_NHAT_KY). Trả số dòng đã xóa."""
+        if not self.ghi_tep:
+            return 0
+        duong = self._duong_dan("nhat_ky.jsonl")
+        moc = self.dong_ho() - timedelta(days=so_ngay or NGAY_GIU_NHAT_KY)
+        with self._khoa_chung:
+            if not os.path.exists(duong):
+                return 0
+            with open(duong, encoding="utf-8") as f:
+                dong = f.readlines()
+            giu = []
+            for x in dong:
+                try:
+                    luc = datetime.strptime(json.loads(x)["luc"], "%d/%m/%Y %H:%M:%S")
+                except Exception:  # noqa: BLE001 – dòng lạ thì giữ, không đoán
+                    giu.append(x)
+                    continue
+                if luc >= moc:
+                    giu.append(x)
+            if len(giu) == len(dong):
+                return 0
+            tam = duong + ".tmp"
+            with open(tam, "w", encoding="utf-8") as f:
+                f.writelines(giu)
+            os.replace(tam, duong)
+        self._ngay_don = self.dong_ho().date()
+        return len(dong) - len(giu)
 
     def _khoa_may(self, chat_id):
         with self._khoa_chung:
@@ -847,6 +884,12 @@ class KenhZalo:
 
     def chay_lich(self):
         now = self.gio()
+        if self.ghi_tep and self._ngay_don != self.dong_ho().date():  # mỗi ngày dọn nhật ký trò chuyện một lần
+            try:
+                self.don_nhat_ky()
+            except OSError as e:
+                print(f"Không dọn được nhật ký trò chuyện: {e}", flush=True)
+            self._ngay_don = self.dong_ho().date()
         for chat_id, p in list(self.phien.items()):
             with self._khoa_may(chat_id):
                 try:
