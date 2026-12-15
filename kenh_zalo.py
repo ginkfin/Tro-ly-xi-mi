@@ -50,6 +50,7 @@ THU_MUC_DL = os.path.join(THU_MUC, "du_lieu_zalo")  # bản đồ máy → hộ 
 # Máy Zalo → hộ đã liên kết nằm trong máy chủ ngân hàng giả lập (du_lieu_zalo/may_chu_ngan_hang.json, dùng chung với
 # App Ngân hàng Demo). Liên kết tạo bằng luồng cũ (ban_do_ho.json, lien_ket_zalo.json – chưa qua mã) không còn được tin.
 GIO_SOM_NHAT = dtime(7, 0)  # trước 7 giờ sáng: coi như 7 giờ (giờ thi chắc chắn sau 7 giờ)
+QUET_NHAC_GIAY = 10  # chu kỳ quét lời nhắc: "5 phút nữa" tới sau 5 phút đến 5 phút 10 giây
 GIO_GUI_CHU_DONG = (7, 21)  # tin chủ động chỉ gửi trong khung giờ này, không làm phiền ban đêm
 TOI_DA_KY_TU = 2000  # giới hạn của sendMessage
 # Nhật ký trò chuyện (du_lieu_zalo/nhat_ky.jsonl): che số điện thoại, số tài khoản, tên người trước khi ghi; xóa dòng cũ hơn
@@ -866,7 +867,7 @@ class KenhZalo:
         self._xu_ly_chu(chat_id, p, van_ban, now, vet_truoc=vet, ms_truoc=ms, mo_dau=f"🎙️ _Em nghe:_ “{van_ban}”\n\n")
 
     # ---------- tự động hóa: tin chủ động
-    def chay_lich_mot_may(self, chat_id, p, now, bat_ke_gio=False):
+    def chay_lich_mot_may(self, chat_id, p, now, bat_ke_gio=False, chi_loi_nhac=False):
         if not p.get("ho"):
             return 0
         try:
@@ -877,12 +878,15 @@ class KenhZalo:
         # ngoài khung giờ: chỉ gửi lời nhắc chính khách hẹn giờ (khách tự chọn giờ đó), không gửi tin chủ động khác
         ngoai_gio = not bat_ke_gio and not (GIO_GUI_CHU_DONG[0] <= self.dong_ho().hour < GIO_GUI_CHU_DONG[1])
         so = 0
-        for r in self.tro_ly(now).tin_chu_dong(p["ho"], now, p["tt"], chi_loi_nhac=ngoai_gio):
+        if chi_loi_nhac and not any(n_ for n_ in p["tt"].get("nhac") or []):
+            return 0  # lượt quét nhanh mà máy này không có lời nhắc nào → khỏi dựng trợ lý
+        for r in self.tro_ly(now).tin_chu_dong(p["ho"], now, p["tt"], chi_loi_nhac=chi_loi_nhac, ngoai_gio=ngoai_gio):
             self.gui_ket_qua(chat_id, p, r, "(lịch nền: tin chủ động)", chu_dong=True)
             so += 1
         return so
 
-    def chay_lich(self):
+    def chay_lich(self, chi_loi_nhac=False):
+        """chi_loi_nhac=True: lượt quét nhanh (mỗi QUET_NHAC_GIAY giây) chỉ gửi lời nhắc đến giờ; lượt đầy đủ mỗi phút gửi mọi tin chủ động."""
         now = self.gio()
         if self.ghi_tep and self._ngay_don != self.dong_ho().date():  # mỗi ngày dọn nhật ký trò chuyện một lần
             try:
@@ -893,7 +897,7 @@ class KenhZalo:
         for chat_id, p in list(self.phien.items()):
             with self._khoa_may(chat_id):
                 try:
-                    self.chay_lich_mot_may(chat_id, p, now)
+                    self.chay_lich_mot_may(chat_id, p, now, chi_loi_nhac=chi_loi_nhac)
                 except Exception:  # noqa: BLE001
                     traceback.print_exc()
 
@@ -955,9 +959,11 @@ def chay(args):
     print("Đang chờ tin nhắn… (Ctrl+C để dừng). Nhớ: chỉ chạy MỘT bản bot cho mỗi token.", flush=True)
 
     def lich_nen():
-        while True:
-            time.sleep(60)
-            kenh.chay_lich()
+        lan = 0
+        while True:  # lời nhắc quét mỗi QUET_NHAC_GIAY giây (lệch tối đa chừng đó); tin chủ động khác vẫn mỗi phút
+            time.sleep(QUET_NHAC_GIAY)
+            lan += 1
+            kenh.chay_lich(chi_loi_nhac=lan % (60 // QUET_NHAC_GIAY) != 0)
     threading.Thread(target=lich_nen, daemon=True).start()
 
     tho = ThreadPoolExecutor(max_workers=4)

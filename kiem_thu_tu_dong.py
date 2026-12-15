@@ -214,12 +214,18 @@ def loi_nhac_co_gio():
     tt = trang_thai_moi()
     hoi = lambda cau, t=now: tl.xu_ly(cau, "lan", t, tt, dung_ai=False)  # noqa: E731
     r = hoi("5 phút nữa nhắc lại tao khoản nợ này")
-    kiem("10:27" in r["tra_loi"] and "5 phút nữa" in r["tra_loi"], "“5 phút nữa nhắc…” → đọc lại đúng giờ nhắc (10:27)", r["tra_loi"][:120])
+    kiem("10:27" in r["tra_loi"] and "5 phút nữa" in r["tra_loi"] and tt["nhac_cho"]["luc"] == now + timedelta(minutes=5),
+         "“5 phút nữa nhắc…” → giờ nhắc đúng 5 phút sau (giữ cả giây, không làm tròn xuống), đọc lại 10:27", r["tra_loi"][:120])
     tl.xu_ly_nut("xac_nhan_nhac", "lan", now + timedelta(seconds=20), tt)
-    sai = [s for s in range(23, 300, 60) if tl.tin_chu_dong("lan", now + timedelta(seconds=s), tt)]
-    kiem(not sai, "Trước 10:27 lịch nền quét mỗi phút → KHÔNG nhắc sớm (lỗi cũ: nhắc ngay sau khi xác nhận)", sai)
-    ds = [d for d in tl.tin_chu_dong("lan", now + timedelta(seconds=323), tt) if "Em nhắc" in d["tra_loi"]]
-    kiem(len(ds) == 1 and "10:27" in ds[0]["tra_loi"], "Tới 10:27 → nhắc đúng 1 lần", ds and ds[0]["tra_loi"])
+    sai = [s for s in range(25, 300, 10) if tl.tin_chu_dong("lan", now + timedelta(seconds=s), tt, chi_loi_nhac=True)]
+    kiem(not sai, "Quét mỗi 10 giây suốt 5 phút đầu → KHÔNG nhắc sớm giây nào (lỗi cũ: nhắc ngay sau khi xác nhận)", sai)
+    ds = [d for d in tl.tin_chu_dong("lan", now + timedelta(seconds=305), tt, chi_loi_nhac=True) if "Em nhắc" in d["tra_loi"]]
+    kiem(len(ds) == 1 and "10:27" in ds[0]["tra_loi"], "Lượt quét 10 giây đầu tiên sau mốc 5 phút → nhắc đúng 1 lần (trễ ≤ 10 giây)",
+         ds and ds[0]["tra_loi"])
+    tt_q = trang_thai_moi()
+    tt_q["tong_ket_cuoi_ngay"] = True
+    kiem(tl.tin_chu_dong("tam", now.replace(hour=19), tt_q, chi_loi_nhac=True) == [],
+         "Lượt quét nhanh chỉ gửi lời nhắc, không gửi tổng kết/báo tiền (các tin đó vẫn theo lượt mỗi phút)")
     kiem(not tt["nhac"] and "chưa có lời nhắc" in hoi("lịch nhắc", now + timedelta(minutes=7))["tra_loi"],
          "Nhắc xong → lời nhắc rời danh sách (không liệt kê lại, không “hủy” nhầm lời nhắc đã gửi)")
     kiem("chưa có lời nhắc nào để hủy" in hoi("hủy nhắc", now + timedelta(minutes=7))["tra_loi"], "“Hủy nhắc” sau khi đã nhắc → nói không còn gì để hủy")
@@ -247,7 +253,7 @@ def loi_nhac_co_gio():
                         so_tien=None, nguoi_nhan=None, viec="tắt bếp"),
                    dict(id="a2", luc=datetime.combine(NGAY_VONG_2, dtime(8, 0)), ngay=NGAY_VONG_2, mo_ta_ngay="8:00", co_gio=False,
                         so_tien=None, nguoi_nhan=None, viec="việc chỉ có ngày")]
-    ds = tl.tin_chu_dong("lan", datetime.combine(NGAY_VONG_2, dtime(22, 1)), tt2, chi_loi_nhac=True)
+    ds = tl.tin_chu_dong("lan", datetime.combine(NGAY_VONG_2, dtime(22, 1)), tt2, ngoai_gio=True)
     kiem(len(ds) == 1 and "tắt bếp" in ds[0]["tra_loi"],
          "Ngoài khung giờ (22:01): vẫn nhắc việc khách tự hẹn 22 giờ; lời nhắc chỉ có ngày chờ tới sáng", [d["tra_loi"][:40] for d in ds])
 
@@ -412,6 +418,19 @@ def kenh_zalo_gia_lap():
     kiem("Nhắn số để chọn" in r and "1 – ✅ Xác nhận" in r, "Đặt nhắc → đọc lại + lựa chọn nhắn số (Zalo Bot không có nút)", r[-120:])
     r = n("A", "1")
     kiem("đã lưu lời nhắc" in r, "Nhắn “1” → lưu lời nhắc", r)
+    gio[0] = dt(2026, 12, 17, 9, 46, 17)
+    n("A", "5 phút nữa nhắc tui gọi mối rau")
+    n("A", "1")
+    gui_luc = None
+    for buoc in range(1, 40):  # đúng vòng lặp lịch nền của bot: quét lời nhắc mỗi 10 giây, lượt đầy đủ mỗi phút
+        gio[0] = dt(2026, 12, 17, 9, 46, 17) + timedelta(seconds=10 * buoc)
+        dau_q = len(api.da_gui)
+        kenh.chay_lich(chi_loi_nhac=buoc % 6 != 0)
+        if any("gọi mối rau" in str(x) for x in api.da_gui[dau_q:]):
+            gui_luc = gio[0]
+            break
+    tre = (gui_luc - dt(2026, 12, 17, 9, 51, 17)).total_seconds() if gui_luc else None
+    kiem(tre is not None and 0 <= tre <= 10, "Zalo: “5 phút nữa nhắc…” lúc 9:46:17 → bot gửi trong 5 phút đến 5 phút 10 giây", tre)
     r = n("A", "Chuyển cho anh Ba 2 triệu")
     kiem("không chuyển tiền" in r, "“Chuyển cho anh Ba 2 triệu” → từ chối, hướng dẫn mở app", r[:120])
     r = n("A", "Tháng này trả nợ bao nhiêu, trả trễ thì sao?")

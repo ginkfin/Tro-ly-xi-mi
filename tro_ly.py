@@ -1231,7 +1231,7 @@ class TroLy:
         return (mo + f"Bây giờ ngoài giờ làm việc, em đã tạo **phiếu hẹn gọi lại**: nhân viên sẽ gọi {g} {khi}.", [])
 
     # ---------------- tự động hóa: tin trợ lý CHỦ ĐỘNG gửi ----------------
-    def tin_chu_dong(self, ma, now, tt, chi_loi_nhac=False):
+    def tin_chu_dong(self, ma, now, tt, chi_loi_nhac=False, ngoai_gio=False):
         """Mô phỏng một lượt chạy của lịch nền tại thời điểm `now` (bản triển khai: tác vụ định kỳ + tin chủ động Zalo OA/ZBS).
         (1) lời nhắc đến hạn; (2) nhắc trước kỳ trả nợ vay – không nêu số tiền vì là thông tin tầng 3;
         (3) tổng kết cuối ngày nếu chủ hộ bật. Mỗi tin chỉ gửi một lần; không tin nào chứa đường link."""
@@ -1245,7 +1245,7 @@ class TroLy:
         for n in (sorted(tt["nhac"], key=luc_nhac) if q.get("loi_nhac", True) else []):
             khoa = f"nhac:{n['id']}"
             luc = luc_nhac(n)
-            if luc > now or khoa in da_gui or (chi_loi_nhac and not n.get("co_gio")):
+            if luc > now or khoa in da_gui or (ngoai_gio and not n.get("co_gio")):
                 continue  # ngoài khung giờ: lời nhắc chỉ có ngày (giờ mặc định) chờ tới sáng, chỉ lời nhắc khách tự chọn giờ mới gửi
             da_gui.append(khoa)
             tt["nhac"] = [x for x in tt["nhac"] if x is not n]  # đã nhắc xong → bỏ khỏi danh sách đang chờ (không hủy nhầm, không liệt kê lại)
@@ -1264,7 +1264,7 @@ class TroLy:
             ra.append(self._kq(s, [], [("Tự động hóa – lời nhắc đến giờ", "Lịch nền quét mỗi phút các lời nhắc đã xác nhận có giờ nhắc ≤ bây giờ; "
                                                                            "nhắc xong thì bỏ khỏi danh sách.")],
                                time.time(), [], nguon, [kq]))
-        if chi_loi_nhac:  # ngoài khung giờ gửi tin chủ động: chỉ gửi lời nhắc khách tự hẹn giờ, không gửi tin khác
+        if chi_loi_nhac or ngoai_gio:  # lượt quét nhanh / ngoài khung giờ: chỉ lời nhắc, không gửi tin chủ động khác
             return ra
         r = nv.thong_tin_vay(ma, hom_nay) if q.get("khoan_vay", True) else {}
         k = r.get("ky_toi") if r.get("co_vay") else None

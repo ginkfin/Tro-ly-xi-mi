@@ -316,9 +316,7 @@ def giai_luc(ngay_spec, gio_spec, now: datetime, goi="chị"):
         phut = (sau_phut or 0) + 60 * (sau_gio or 0)
         if not 1 <= phut <= PHUT_NHAC_TOI_DA:
             return dict(loi="khoảng thời gian không hợp lệ", hoi_lai=f"Dạ {goi} muốn em nhắc sau bao lâu nữa ạ?")
-        luc = (now + timedelta(minutes=phut)).replace(second=0, microsecond=0)
-        if luc <= now:
-            luc += timedelta(minutes=1)
+        luc = (now + timedelta(minutes=phut)).replace(microsecond=0)  # giữ cả giây: "5 phút nữa" là đúng 5 phút, không làm tròn xuống
         khoang = (f"{phut} phút nữa" if phut < 60 else
                   f"{phut // 60} tiếng{f' {phut % 60} phút' if phut % 60 else ''} nữa")
         return dict(luc=luc, mo_ta=f"{mo_ta_luc(luc, now)}, tức {khoang}")
