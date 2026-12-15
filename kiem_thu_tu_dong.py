@@ -23,7 +23,7 @@ import os
 import statistics
 import sys
 import time
-from datetime import date, datetime, time as dtime
+from datetime import date, datetime, timedelta, time as dtime
 
 import pandas as pd
 
@@ -204,6 +204,52 @@ def tu_dong_hoa():
     ds = tl4.tin_chu_dong("tam", now4, tt4)
     kiem(len(ds) == 1 and "Tổng kết cuối ngày" in ds[0]["tra_loi"] and khop(ds[0]), "Đã bật, sau 18 giờ → gửi tổng kết cuối ngày",
          ds and ds[0]["tra_loi"])
+
+
+def loi_nhac_co_gio():
+    """Lỗi 15/12: “5 phút nữa nhắc” bị lưu thành “hôm nay” không có giờ → lịch nền nhắc ngay ở lượt quét kế tiếp."""
+    from tac_tu import CongCu
+    print("\n4b. LỜI NHẮC CÓ GIỜ (5 phút nữa, 3 giờ chiều, tối nay…)")
+    tl, now = tao(NGAY_VONG_2, dtime(10, 22, 10))
+    tt = trang_thai_moi()
+    hoi = lambda cau, t=now: tl.xu_ly(cau, "lan", t, tt, dung_ai=False)  # noqa: E731
+    r = hoi("5 phút nữa nhắc lại tao khoản nợ này")
+    kiem("10:27" in r["tra_loi"] and "5 phút nữa" in r["tra_loi"], "“5 phút nữa nhắc…” → đọc lại đúng giờ nhắc (10:27)", r["tra_loi"][:120])
+    tl.xu_ly_nut("xac_nhan_nhac", "lan", now + timedelta(seconds=20), tt)
+    sai = [s for s in range(23, 300, 60) if tl.tin_chu_dong("lan", now + timedelta(seconds=s), tt)]
+    kiem(not sai, "Trước 10:27 lịch nền quét mỗi phút → KHÔNG nhắc sớm (lỗi cũ: nhắc ngay sau khi xác nhận)", sai)
+    ds = [d for d in tl.tin_chu_dong("lan", now + timedelta(seconds=323), tt) if "Em nhắc" in d["tra_loi"]]
+    kiem(len(ds) == 1 and "10:27" in ds[0]["tra_loi"], "Tới 10:27 → nhắc đúng 1 lần", ds and ds[0]["tra_loi"])
+    kiem(not tt["nhac"] and "chưa có lời nhắc" in hoi("lịch nhắc", now + timedelta(minutes=7))["tra_loi"],
+         "Nhắc xong → lời nhắc rời danh sách (không liệt kê lại, không “hủy” nhầm lời nhắc đã gửi)")
+    kiem("chưa có lời nhắc nào để hủy" in hoi("hủy nhắc", now + timedelta(minutes=7))["tra_loi"], "“Hủy nhắc” sau khi đã nhắc → nói không còn gì để hủy")
+    for cau, mong in [("nhắc tui 3 giờ chiều trả mối rau 2 triệu", "15:00 hôm nay"), ("2 tiếng nữa nhắc tôi đóng tiền điện", "12:22 hôm nay"),
+                      ("nhắc tôi lúc 8h30 sáng mai nộp tiền", "08:30 ngày mai"), ("tối nay nhắc chị gọi cho anh Ba", "19:00 hôm nay"),
+                      ("11 giờ đêm nhắc tắt bếp", "23:00 hôm nay"), ("thứ Sáu nhắc tui trả mối rau 3 triệu", "08:00 ngày mai (Thứ Sáu"),
+                      ("nhắc tôi 8 giờ sáng đóng tiền nước", "08:00 ngày mai")]:
+        tt["nhac_cho"] = None
+        r = hoi(cau)
+        kiem(mong in r["tra_loi"] and tt["nhac_cho"], f"“{cau}” → nhắc lúc {mong}", r["tra_loi"][:110])
+    tt["nhac_cho"] = None
+    for cau in ("nhắc tôi hôm nay đóng tiền điện", "nhắc tôi 8 giờ sáng hôm nay đóng tiền điện"):
+        r = hoi(cau)
+        kiem(not tt["nhac_cho"] and "lúc" in r["tra_loi"], f"“{cau}” (thiếu giờ / giờ đã qua) → hỏi lại giờ, không ghi", r["tra_loi"][:90])
+    r = hoi("lời nhắc hoạt động như nào")
+    kiem("5 phút nữa" in r["tra_loi"] and not tt["nhac_cho"], "Hỏi CÁCH dùng lời nhắc → giải thích, không hỏi “nhắc ngày nào”", r["tra_loi"][:90])
+    cc = CongCu(tl, "lan", now, trang_thai_moi(), {})
+    kq = cc.h_de_xuat_nhac(gio={"sau_phut": 5}, viec="Nhắc khoản nợ", so_tien=2812329)
+    kiem(kq.get("so_tien_hien_thi") is None and cc.tt["nhac_cho"]["so_tien"] is None and kq.get("ghi_chu_so_tien"),
+         "Lời nhắc chép số tiền kỳ trả nợ vay (tầng 3) → tin nhắc không ghi số tiền, chỉ mời mở app xem", kq)
+    kiem("loi" in cc.h_de_xuat_nhac(ngay={"kieu": "tuong_doi", "so_ngay": 0}, viec="việc"),
+         "Tác tử AI gọi “hôm nay” mà không có giờ → hàm trả lỗi để AI hỏi lại giờ (không ghi nhắc ngay)")
+    tt2 = trang_thai_moi()
+    tt2["nhac"] = [dict(id="a1", luc=datetime.combine(NGAY_VONG_2, dtime(22, 0)), ngay=NGAY_VONG_2, mo_ta_ngay="22:00", co_gio=True,
+                        so_tien=None, nguoi_nhan=None, viec="tắt bếp"),
+                   dict(id="a2", luc=datetime.combine(NGAY_VONG_2, dtime(8, 0)), ngay=NGAY_VONG_2, mo_ta_ngay="8:00", co_gio=False,
+                        so_tien=None, nguoi_nhan=None, viec="việc chỉ có ngày")]
+    ds = tl.tin_chu_dong("lan", datetime.combine(NGAY_VONG_2, dtime(22, 1)), tt2, chi_loi_nhac=True)
+    kiem(len(ds) == 1 and "tắt bếp" in ds[0]["tra_loi"],
+         "Ngoài khung giờ (22:01): vẫn nhắc việc khách tự hẹn 22 giờ; lời nhắc chỉ có ngày chờ tới sáng", [d["tra_loi"][:40] for d in ds])
 
 
 # ------------------------------------------------------------------ 10. chức năng cho tiểu thương
@@ -1182,9 +1228,12 @@ class AIGia:
                 return "Thông tin khoản vay cần chị xác nhận: chị mở app Ngân hàng Demo, xác thực xong em báo liền nha.", cac
             k = kq["ky_tra_toi"]
             return f"Kỳ này chị trả **{k['tong_phai_tra_hien_thi']}** vào **{k['han']}** ạ.", cac
+        if "phút nữa" in cau:  # đúng lỗi đã gặp: AI ghi tạm có giờ nhưng câu đọc lại không nêu giờ cụ thể
+            goi("de_xuat_nhac", gio={"sau_phut": 5}, viec="Nhắc gọi mối rau")
+            return "Em ghi tạm nhắc chị gọi mối rau sau 5 phút nữa, chị bấm Xác nhận nha!", cac
         if "nhắc" in cau:
             kq = goi("de_xuat_nhac", ngay={"kieu": "tuong_doi", "so_ngay": 2}, viec="đóng tiền điện", so_tien=500000)
-            return f"Em ghi tạm: nhắc chị {kq['viec']} **{kq['so_tien_hien_thi']}** vào **{kq['ngay']}**. Chị bấm Xác nhận nha.", cac
+            return f"Em ghi tạm: nhắc chị {kq['viec']} **{kq['so_tien_hien_thi']}** lúc **{kq['luc_hien_thi']}**. Chị bấm Xác nhận nha.", cac
         if "[ten_1]" in cau:
             kq = goi("tra_tien_vao", so_tien=120000, khung={"kieu": "hom_nay"})
             return f"Có **{kq['so_khoan_khop']} khoản** 120 ngàn vào hôm nay ạ.", cac
@@ -1225,6 +1274,13 @@ def tac_tu_ai():
          "AI ghi tạm lời nhắc + lựa chọn Xác nhận/Hủy", r["tra_loi"])
     tl.xu_ly_nut("xac_nhan_nhac", "lan", now, tt)
     kiem(any(n["viec"] == "đóng tiền điện" for n in tt["nhac"]), "Khách xác nhận → lời nhắc được lưu")
+    kiem("tác tử" in r["nguon_y_dinh"] and "08:00" in r["tra_loi"], "Câu đọc lại của AI có giờ nhắc (chỉ nói ngày → 8 giờ sáng)",
+         r["tra_loi"][:150])
+    tt5 = trang_thai_moi()
+    r = tl.xu_ly("5 phút nữa nhắc chị gọi mối rau", "lan", now, tt5)
+    gio5 = f"{tt5['nhac_cho']['luc']:%H:%M}" if tt5.get("nhac_cho") else "?"
+    kiem(gio5 in r["tra_loi"] and any("5d. Đọc lại lời nhắc" in b for b, _ in r["vet"]),
+         "AI ghi tạm “5 phút nữa” mà câu không nêu giờ → hệ thống đọc lại bằng câu mẫu có đúng giờ đã ghi", r["tra_loi"][:150])
     tt3 = trang_thai_moi()
     tl.xu_ly("Sáng giờ bán được nhiêu?", "lan", now, tt3)
     r = tl.xu_ly("Còn hôm qua?", "lan", now, tt3)
@@ -1723,6 +1779,7 @@ def main():
     tl, now = tao(NGAY_VONG_2)
     ty_le, so_cau = bo_cau(tl, now)
     tu_dong_hoa()
+    loi_nhac_co_gio()
     chuc_nang_tieu_thuong()
     du_lieu_cum_am_lich()
     kenh_zalo_gia_lap()

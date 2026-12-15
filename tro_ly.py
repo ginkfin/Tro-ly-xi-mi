@@ -9,6 +9,7 @@ import unicodedata
 import time
 import uuid
 from datetime import date, datetime, timedelta
+from datetime import time as dtime
 
 import an_toan
 import dich_vu as dv
@@ -55,6 +56,37 @@ CAU_GOI_Y = {
             "Tôi phải đóng thuế bao nhiêu?", "Cho tôi gặp nhân viên",
             "Mất điện thoại thì làm sao em?", "Muốn vay vốn kinh doanh cần giấy tờ gì?"],
 }
+
+
+def luc_nhac(n):
+    """Thời điểm nhắc của một lời nhắc (lời nhắc cũ chỉ có ngày → 8 giờ sáng ngày đó)."""
+    return n.get("luc") or datetime.combine(n["ngay"], dtime(nv.GIO_NHAC_MAC_DINH, 0))
+
+
+def hien_luc(n, now):
+    """Giờ nhắc nói theo lúc đang xem (“hôm nay”, “ngày mai” luôn đúng với bây giờ, không lấy chuỗi lưu từ lúc đặt)."""
+    luc = luc_nhac(n)
+    if "âm lịch" in str(n.get("mo_ta_ngay")):
+        return n["mo_ta_ngay"].split(", tức ")[0] + f" ({nv.ngay(luc.date())})"
+    return nv.mo_ta_luc(luc, now)
+
+
+def viec_nhac(viec):
+    """“Nhắc khoản nợ” → “khoản nợ”: tin nhắc đã có chữ “nhắc”, không lặp “em nhắc chị: nhắc…”."""
+    v = re.sub(r"^\s*(nhắc|nhac)(\s+(lại|lai|giùm|giúp|dùm))?\s+", "", str(viec or "").strip(), flags=re.I).strip()
+    return v or "việc đã hẹn"
+
+
+def tao_loi_nhac(ma, now, ngay, gio, viec, so_tien, nguoi_nhan, goi):
+    """Dùng chung cho tác tử AI và bộ quy tắc. Trả (lời nhắc ghi tạm, None) hoặc (None, câu hỏi lại)."""
+    kq = nv.giai_luc(ngay, gio, now, goi)
+    if not kq.get("luc"):
+        return None, kq["hoi_lai"]
+    an_so = bool(so_tien) and int(so_tien) in nv.tien_so_tang3(ma, now.date())
+    return dict(id=uuid.uuid4().hex[:8], luc=kq["luc"], ngay=kq["luc"].date(), mo_ta_ngay=kq["mo_ta"],
+                so_tien=None if an_so else so_tien, an_so_tien_vay=an_so,
+                co_gio=isinstance(gio, dict) and any(gio.get(k) is not None for k in ("sau_phut", "sau_gio", "gio", "buoi")),
+                nguoi_nhan=str(nguoi_nhan) if nguoi_nhan else None, viec=viec_nhac(viec)), None
 
 
 def viet_hoa(s):
@@ -122,6 +154,10 @@ def lam_sach_y_dinh(ds):
             p["khung"] = _lam_sach_moc(p["khung"], ("so_phut", "so_gio", "gio", "phut"))
         if "ngay" in p:
             p["ngay"] = _lam_sach_moc(p["ngay"], ("thu", "so_ngay", "ngay", "thang"))
+        if "gio" in p:  # giờ nhắc: không có "kieu", chỉ cần các trường số ép được về số nguyên
+            g = p["gio"] if isinstance(p["gio"], dict) else {}
+            g = {k: (_so_nguyen(v) if k != "buoi" else v) for k, v in g.items()}
+            p["gio"] = g or None
         if "ky" in p and p["ky"] not in KY_HOP_LE:
             p["ky"] = "hom_nay"
         if "hoi" in p and p["hoi"] not in HOI_VAY_HOP_LE:
@@ -469,6 +505,14 @@ class TroLy:
             vet.append(("5c. Đối chiếu chéo – bỏ câu của AI", f"{ly_do} → trả lời bằng bộ quy tắc và câu mẫu cố định."))
             return None, False
         vet.append(("5c. Đối chiếu chéo với bộ quy tắc", "khớp – AI đã gọi đúng loại hàm (hoặc câu không cần số liệu)"))
+        n = tt.get("nhac_cho")
+        if n and n is not tt_truoc.get("nhac_cho") and any(ten == "de_xuat_nhac" for ten, _, _ in cac_lan):
+            gio = f"{luc_nhac(n):%H:%M}"
+            if gio not in r["tra_loi"] or re.search(r"\b\d+\s*(phút|tiếng|giờ)\s*nữa", r["tra_loi"]) and "nữa" not in n["mo_ta_ngay"]:
+                # lời nhắc là việc ghi: câu đọc lại phải nói ĐÚNG giờ đã ghi; AI nói thiếu/sai giờ → đọc lại bằng câu mẫu
+                g_, G_ = HO_MAU[ma]["goi"], viet_hoa(HO_MAU[ma]["goi"])
+                r["tra_loi"] = "Dạ, " + self._m_nhac_doc_lai(n, g_, G_)[0].lower() + self._m_nhac_doc_lai(n, g_, G_)[1:]
+                vet.append(("5d. Đọc lại lời nhắc", f"Câu của AI không nêu đúng giờ đã ghi ({gio}) → đọc lại bằng câu mẫu cố định."))
         if cc.can_xac_thuc:
             tt["cau_cho_xac_thuc"] = dict(cau=cau)  # xác thực xong thì tác tử trả lời lại câu này
         tt["lich_su_ai"] = (list(tt_truoc.get("lich_su_ai") or []) + [("user", da_che), ("model", txt)])[-tac_tu.NHO_TOI_DA:]
@@ -636,29 +680,35 @@ class TroLy:
                 txt = self._m_dieu_khoan(p.get("cau_hoi") or cau, g, vet, nguon_them)
                 doan.append(txt)
             elif loai == "dat_nhac":
-                d, mo_ta = nv.giai_ngay(p.get("ngay"), now.date())
-                ket_qua_ham.append(("giai_ngay (quy đổi Âm–Dương lịch nếu cần)", dict(ngay=p.get("ngay")), dict(ngay=str(d) if d else None, mo_ta=mo_ta)))
-                if not d:
-                    doan.append(f"Dạ {g} muốn em nhắc vào ngày nào ạ? (Ví dụ: thứ Sáu, ngày mai, mùng 1, 23 tháng Chạp…)")
+                nhac, hoi_lai = tao_loi_nhac(ma, now, p.get("ngay"), p.get("gio"), p.get("viec"), p.get("so_tien"),
+                                             p.get("nguoi_nhan"), g)
+                ket_qua_ham.append(("giai_luc (ngày giờ nhắc, quy đổi Âm–Dương lịch nếu cần)", dict(ngay=p.get("ngay"), gio=p.get("gio")),
+                                    dict(luc=str(nhac["luc"]) if nhac else None, mo_ta=nhac["mo_ta_ngay"] if nhac else None)))
+                if not nhac:
+                    doan.append(hoi_lai)
                 else:
-                    nhac = dict(id=uuid.uuid4().hex[:8], ngay=d, mo_ta_ngay=mo_ta, so_tien=p.get("so_tien"),
-                                nguoi_nhan=p.get("nguoi_nhan"), viec=p.get("viec") or "việc đã hẹn")
                     tt["nhac_cho"] = nhac
                     doan.append(self._m_nhac_doc_lai(nhac, g, G))
                     nut += [dict(id="xac_nhan_nhac", nhan="✅ Xác nhận"), dict(id="sua_nhac", nhan="✏️ Sửa"),
                             dict(id="huy_nhac_cho", nhan="✖️ Hủy")]
+            elif loai == "cach_dung_nhac":
+                doan.append(f"Dạ lời nhắc dùng vầy nè {g}: {g} nhắn kiểu “5 phút nữa nhắc tui gọi mối rau”, “3 giờ chiều nhắc trả mối "
+                            f"2 triệu”, “thứ Sáu nhắc đóng tiền điện” hay “rằm tháng Chạp nhắc…”. Em đọc lại việc, số tiền và giờ nhắc, "
+                            f"{g} bấm **Xác nhận** thì em lưu; đến đúng giờ em nhắn nhắc {g}. Chỉ nói ngày mà không nói giờ thì em nhắc "
+                            f"lúc {nv.GIO_NHAC_MAC_DINH} giờ sáng ngày đó.\n\n{G} nhắn “lịch nhắc” để xem, “hủy nhắc” để bỏ. "
+                            "Em chỉ nhắc, không chuyển tiền trong Zalo.")
             elif loai == "xem_nhac":
                 ket_qua_ham.append(("danh_sach_nhac", {}, dict(so_loi_nhac=len(tt["nhac"]), ds=[
-                    dict(ngay=str(n["ngay"]), mo_ta_ngay=n["mo_ta_ngay"], so_tien=n.get("so_tien")) for n in tt["nhac"]])))
-                doan.append(self._m_ds_nhac(tt, g, G))
+                    dict(luc=str(luc_nhac(n)), mo_ta_ngay=hien_luc(n, now), so_tien=n.get("so_tien")) for n in tt["nhac"]])))
+                doan.append(self._m_ds_nhac(tt, g, G, now))
             elif loai == "huy_nhac":
                 if tt["nhac_cho"]:
                     tt["nhac_cho"] = None
                     doan.append("Dạ em đã bỏ lời nhắc vừa ghi.")
                 elif tt["nhac"]:
                     n = tt["nhac"].pop()
-                    ket_qua_ham.append(("huy_nhac (lời nhắc mới nhất)", {}, dict(viec=n["viec"], mo_ta_ngay=n["mo_ta_ngay"])))
-                    doan.append(f"Dạ em đã hủy lời nhắc “{n['viec']}” vào {n['mo_ta_ngay']}.")
+                    ket_qua_ham.append(("huy_nhac (lời nhắc mới nhất)", {}, dict(viec=n["viec"], mo_ta_ngay=hien_luc(n, now))))
+                    doan.append(f"Dạ em đã hủy lời nhắc “{n['viec']}” lúc {hien_luc(n, now)}.")
                 else:
                     doan.append(f"Hiện {g} chưa có lời nhắc nào để hủy.")
             elif loai == "hen_can_bo":
@@ -1057,16 +1107,20 @@ class TroLy:
             s += f", số tiền **{nv.tien(n['so_tien'])}**"
         if n.get("nguoi_nhan"):
             s += f", người nhận **{n['nguoi_nhan']}**"
-        s += f", vào **{n['mo_ta_ngay']}**. {G} bấm **Xác nhận** nếu đúng nhé."
-        s += f"\n\n_Đến ngày em sẽ nhắc và hướng dẫn {g} mở app để chuyển — em không chuyển tiền trong Zalo._"
+        s += f", lúc **{n['mo_ta_ngay']}**. {G} bấm **Xác nhận** nếu đúng nhé."
+        if n.get("an_so_tien_vay"):
+            s += (f"\n\n_Số tiền kỳ trả nợ vay là thông tin cần xác thực nên tin nhắc sẽ không ghi số tiền; đến giờ {g} mở app "
+                  "để xem và thanh toán._")
+        s += f"\n\n_Đến giờ em sẽ nhắn nhắc {g} — em không chuyển tiền trong Zalo._"
         return s
 
-    def _m_ds_nhac(self, tt, g, G):
+    def _m_ds_nhac(self, tt, g, G, now=None):
+        now = now or datetime.now()
         if not tt["nhac"]:
             return f"Hiện {g} chưa có lời nhắc nào."
         dong = []
-        for n in sorted(tt["nhac"], key=lambda x: x["ngay"]):
-            s = f"- {n['mo_ta_ngay']}: {n['viec']}"
+        for n in sorted(tt["nhac"], key=luc_nhac):
+            s = f"- {hien_luc(n, now)}: {n['viec']}"
             if n.get("so_tien"):
                 s += f" – {nv.tien(n['so_tien'])}"
             dong.append(s)
@@ -1086,7 +1140,7 @@ class TroLy:
             tt["nhac_cho" if muc == "loi_nhac" else "no_cho"] = None
             return kq(chan, [("Quyền của trợ lý", f"Khách đã tắt quyền {QUYEN_TUY_CHON[muc]} → không lưu.")])
         if nut_id == "xac_nhan_nhac":
-            return kq(self.xac_nhan_nhac(ma, tt))
+            return kq(self.xac_nhan_nhac(ma, tt, now))
         if nut_id == "sua_nhac":
             tt["nhac_cho"] = None
             return kq(f"Dạ {g} nói lại ngày, số tiền hoặc người nhận giúp em nha.")
@@ -1130,14 +1184,17 @@ class TroLy:
             return kq(dau + "\n\n" + self.gioi_thieu_them(ma))
         return kq(f"Dạ lựa chọn này đã hết hiệu lực. {G} nhắn lại câu hỏi giúp em nha.")
 
-    def xac_nhan_nhac(self, ma, tt):
+    def xac_nhan_nhac(self, ma, tt, now=None):
+        now = now or datetime.now()
         g = HO_MAU[ma]["goi"]
         n = tt.get("nhac_cho")
         if not n:
             return "Lời nhắc này đã được xử lý rồi ạ."
         tt["nhac"].append(n)
         tt["nhac_cho"] = None
-        return f"✅ Em đã lưu lời nhắc vào {n['mo_ta_ngay']}. Đến ngày em sẽ nhắn {g}."
+        if luc_nhac(n) <= now:  # khách bấm xác nhận trễ, giờ hẹn đã tới → lịch nền nhắc ngay ở lượt quét kế tiếp
+            return f"✅ Em đã lưu lời nhắc **{n['viec']}**. Giờ hẹn ({hien_luc(n, now)}) đã tới nên em sẽ nhắn {g} ngay."
+        return f"✅ Em đã lưu lời nhắc **{n['viec']}** lúc **{hien_luc(n, now)}**. Đến giờ đó em sẽ nhắn {g}."
 
     def xac_thuc_xong(self, ma, now, tt):
         tt["xac_thuc_app_den"] = now + timedelta(minutes=PHUT_XAC_THUC)
@@ -1174,7 +1231,7 @@ class TroLy:
         return (mo + f"Bây giờ ngoài giờ làm việc, em đã tạo **phiếu hẹn gọi lại**: nhân viên sẽ gọi {g} {khi}.", [])
 
     # ---------------- tự động hóa: tin trợ lý CHỦ ĐỘNG gửi ----------------
-    def tin_chu_dong(self, ma, now, tt):
+    def tin_chu_dong(self, ma, now, tt, chi_loi_nhac=False):
         """Mô phỏng một lượt chạy của lịch nền tại thời điểm `now` (bản triển khai: tác vụ định kỳ + tin chủ động Zalo OA/ZBS).
         (1) lời nhắc đến hạn; (2) nhắc trước kỳ trả nợ vay – không nêu số tiền vì là thông tin tầng 3;
         (3) tổng kết cuối ngày nếu chủ hộ bật. Mỗi tin chỉ gửi một lần; không tin nào chứa đường link."""
@@ -1185,21 +1242,30 @@ class TroLy:
         nguon = "tự động hóa (lịch chạy nền)"
         ra = []
         q = self.quyen(ma)  # mục khách đã tắt quyền trong app thì không gửi tin chủ động về mục đó
-        for n in (sorted(tt["nhac"], key=lambda x: x["ngay"]) if q.get("loi_nhac", True) else []):
+        for n in (sorted(tt["nhac"], key=luc_nhac) if q.get("loi_nhac", True) else []):
             khoa = f"nhac:{n['id']}"
-            if n["ngay"] > hom_nay or khoa in da_gui:
-                continue
+            luc = luc_nhac(n)
+            if luc > now or khoa in da_gui or (chi_loi_nhac and not n.get("co_gio")):
+                continue  # ngoài khung giờ: lời nhắc chỉ có ngày (giờ mặc định) chờ tới sáng, chỉ lời nhắc khách tự chọn giờ mới gửi
             da_gui.append(khoa)
-            khi = "hôm nay" if n["ngay"] == hom_nay else f"{n['mo_ta_ngay']} (đã qua ngày hẹn)"
-            s = f"⏰ Em nhắc {g}: {khi} **{n['viec']}**"
+            tt["nhac"] = [x for x in tt["nhac"] if x is not n]  # đã nhắc xong → bỏ khỏi danh sách đang chờ (không hủy nhầm, không liệt kê lại)
+            tre = now - luc > timedelta(minutes=30)  # bot tắt lúc tới giờ → nói rõ là nhắc trễ
+            s = f"⏰ Em nhắc {g}: **{n['viec']}**"
             if n.get("so_tien"):
                 s += f", số tiền **{nv.tien(n['so_tien'])}**"
             if n.get("nguoi_nhan"):
                 s += f", người nhận **{n['nguoi_nhan']}**"
-            s += f". {G} mở **app Ngân hàng Demo** để chuyển nha — em không chuyển tiền trong Zalo."
-            kq = ("loi_nhac_den_han", dict(hom_nay=str(hom_nay)), dict(ngay=str(n["ngay"]), mo_ta_ngay=n["mo_ta_ngay"], so_tien=n.get("so_tien")))
-            ra.append(self._kq(s, [], [("Tự động hóa – lời nhắc đến hạn", "Lịch nền quét các lời nhắc đã xác nhận có ngày ≤ hôm nay.")],
+            s += f" (hẹn lúc {luc:%H:%M}{'' if luc.date() == now.date() else f' ngày {luc.day}/{luc.month}'}{', em nhắc trễ' if tre else ''})."
+            if n.get("an_so_tien_vay"):
+                s += f" {G} mở **app Ngân hàng Demo** để xem số tiền kỳ trả và thanh toán nha — em không chuyển tiền trong Zalo."
+            else:
+                s += f" {G} mở **app Ngân hàng Demo** để chuyển nha — em không chuyển tiền trong Zalo."
+            kq = ("loi_nhac_den_han", dict(luc_quet=str(now)), dict(luc=str(luc), so_tien=n.get("so_tien")))
+            ra.append(self._kq(s, [], [("Tự động hóa – lời nhắc đến giờ", "Lịch nền quét mỗi phút các lời nhắc đã xác nhận có giờ nhắc ≤ bây giờ; "
+                                                                           "nhắc xong thì bỏ khỏi danh sách.")],
                                time.time(), [], nguon, [kq]))
+        if chi_loi_nhac:  # ngoài khung giờ gửi tin chủ động: chỉ gửi lời nhắc khách tự hẹn giờ, không gửi tin khác
+            return ra
         r = nv.thong_tin_vay(ma, hom_nay) if q.get("khoan_vay", True) else {}
         k = r.get("ky_toi") if r.get("co_vay") else None
         if k and 0 <= k["con_ngay"] <= NGAY_NHAC_KY_TRA and f"ky_tra:{k['han']}" not in da_gui:

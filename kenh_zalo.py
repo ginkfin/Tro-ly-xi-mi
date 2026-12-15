@@ -874,10 +874,10 @@ class KenhZalo:
                 return 0
         except Exception:  # noqa: BLE001
             pass
-        if not bat_ke_gio and not (GIO_GUI_CHU_DONG[0] <= self.dong_ho().hour < GIO_GUI_CHU_DONG[1]):
-            return 0
+        # ngoài khung giờ: chỉ gửi lời nhắc chính khách hẹn giờ (khách tự chọn giờ đó), không gửi tin chủ động khác
+        ngoai_gio = not bat_ke_gio and not (GIO_GUI_CHU_DONG[0] <= self.dong_ho().hour < GIO_GUI_CHU_DONG[1])
         so = 0
-        for r in self.tro_ly(now).tin_chu_dong(p["ho"], now, p["tt"]):
+        for r in self.tro_ly(now).tin_chu_dong(p["ho"], now, p["tt"], chi_loi_nhac=ngoai_gio):
             self.gui_ket_qua(chat_id, p, r, "(lịch nền: tin chủ động)", chu_dong=True)
             so += 1
         return so

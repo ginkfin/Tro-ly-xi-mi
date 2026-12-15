@@ -11,7 +11,6 @@ Vẫn giữ ba nguyên tắc của đề án:
 import ast
 import operator
 import re
-import uuid
 from datetime import date, datetime, time as dtime, timedelta
 
 import an_toan
@@ -46,7 +45,7 @@ NGUYÊN TẮC BẮT BUỘC
 7. Tiền vào là tiền vào tài khoản kinh doanh tại Ngân hàng Demo (chưa gồm tiền mặt, tài khoản khác), không phải doanh thu; khách nói "doanh thu" thì nói rõ đó là tiền chuyển khoản, chưa gồm tiền mặt.
 8. LỢI NHUẬN, lời lỗ, "còn lại bao nhiêu": gọi dong_tien; nói rõ em KHÔNG tính được lợi nhuận thật (không thấy tiền mặt, hàng tồn, chi phí trả tiền mặt), chỉ đưa thu − chi phí QUA TÀI KHOẢN. Không gọi tiền vào là lợi nhuận; rút tiền mặt, chuyển tài khoản cá nhân, trả gốc vay KHÔNG phải chi phí.
 9. Ngày cụ thể ("hôm 10/12") hay tháng cụ thể ("tháng 10"): truyền ngay/thang, không lấy số hôm nay; hàm báo chua_co_du_lieu thì nói tài khoản chỉ có dữ liệu từ ngày đó.
-10. Lời nhắc và sổ nợ khách chỉ GHI TẠM: đọc lại rồi nói "em ghi tạm…, chị bấm Xác nhận nha"; KHÔNG nói "em đã đặt nhắc / đã ghi nợ / đã gạch nợ". "Tui nợ mối X" (chủ hộ nợ người khác) không phải sổ nợ khách: đề nghị đặt lời nhắc trả. Câu khai đã làm mà không gọi hàm tương ứng sẽ bị hệ thống bỏ.
+10. Lời nhắc và sổ nợ khách chỉ GHI TẠM: đọc lại rồi nói "em ghi tạm…, chị bấm Xác nhận nha"; KHÔNG nói "em đã đặt nhắc / đã ghi nợ / đã gạch nợ". Lời nhắc có giờ: khách nói "5 phút nữa", "3 giờ chiều" thì truyền gio, đọc lại đúng luc_hien_thi. "Tui nợ mối X" (chủ hộ nợ người khác) không phải sổ nợ khách: đề nghị đặt lời nhắc trả. Câu khai đã làm mà không gọi hàm tương ứng sẽ bị hệ thống bỏ.
 11. Hướng dẫn dịch vụ: chỉ dựa vào kết quả huong_dan_dich_vu, giữ thứ tự các bước, chép nguyên số tổng đài, nói rõ em không làm thay được trong Zalo; không có thì mời gặp nhân viên.
 12. Việc ngoài phạm vi ngân hàng: nhẹ nhàng nói em chỉ hỗ trợ việc ngân hàng của hộ kinh doanh; khách muốn gặp người thật thì gọi chuyen_nhan_vien.
 13. Tên người đã thay bằng mã như [TEN_1] để bảo vệ dữ liệu: giữ nguyên mã kèm xưng hô có sẵn ("chị [TEN_1]") khi gọi hàm và khi trả lời; không đoán tên thật."""
@@ -60,6 +59,10 @@ KHUNG = {"type": "object", "description": "'lúc nãy' = x_phut_truoc 30; 'vừa
                         "so_phut": {"type": "integer"}, "so_gio": {"type": "integer"},
                         "gio": {"type": "integer", "description": "với kieu tu_gio"}, "phut": {"type": "integer"}},
          "required": ["kieu"]}
+GIO = {"type": "object", "description": "giờ nhắc: sau_phut/sau_gio (5 phút nữa=sau_phut 5, 2 tiếng nữa=sau_gio 2) | gio+phut "
+       "24 giờ (3 giờ chiều=15) | buoi khi chỉ nói buổi",
+       "properties": {"sau_phut": {"type": "integer"}, "sau_gio": {"type": "integer"}, "gio": {"type": "integer"},
+                      "phut": {"type": "integer"}, "buoi": {"type": "string", "enum": ["sang", "trua", "chieu", "toi"]}}}
 NGAY = {"type": "object", "description": "thu: 2=thứ Hai…7=thứ Bảy, 8=CN | tuong_doi: mai=1, mốt=2 | duong | am: rằm=15, Giêng=1, Chạp=12",
         "properties": {"kieu": {"type": "string", "enum": ["thu", "tuong_doi", "duong", "am"]}, "thu": {"type": "integer"},
                        "so_ngay": {"type": "integer"}, "ngay": {"type": "integer"}, "thang": {"type": "integer"}},
@@ -112,10 +115,11 @@ KHAI_BAO = [
          parameters={"type": "object", "properties": {"cau_hoi": {"type": "string"}}, "required": ["cau_hoi"]}),
     dict(name="giai_ngay", description="Đổi mốc ngày (thứ, ngày mai, âm lịch) ra ngày cụ thể.",
          parameters={"type": "object", "properties": {"ngay": NGAY}, "required": ["ngay"]}),
-    dict(name="de_xuat_nhac", description="Ghi tạm lời nhắc (khách bấm Xác nhận mới lưu); không phải chuyển tiền.",
-         parameters={"type": "object", "properties": {"ngay": NGAY, "viec": {"type": "string"},
+    dict(name="de_xuat_nhac", description="Ghi tạm lời nhắc (khách bấm Xác nhận mới lưu); không phải chuyển tiền. Khách nói giờ "
+         "(5 phút nữa, 3 giờ chiều, tối nay) thì truyền gio; chỉ nói giờ thì bỏ ngay.",
+         parameters={"type": "object", "properties": {"ngay": NGAY, "gio": GIO, "viec": {"type": "string"},
                                                       "so_tien": {"type": "integer"}, "nguoi_nhan": {"type": "string"}},
-                     "required": ["ngay", "viec"]}),
+                     "required": ["viec"]}),
     dict(name="xem_nhac", description="Danh sách lời nhắc khách đã đặt.", parameters=RONG),
     dict(name="huy_nhac", description="Hủy lời nhắc vừa ghi tạm hoặc mới nhất (chỉ khi khách yêu cầu).", parameters=RONG),
     dict(name="thong_tin_nhom_ho", description="Vì sao em gợi ý tư vấn vốn (nhóm hộ tương tự, K-means).",
@@ -466,26 +470,35 @@ class CongCu:
         d, mo_ta = nv.giai_ngay(_moc(ngay, ("thu", "so_ngay", "ngay", "thang")), self.now.date())
         return {"loi": "chưa rõ ngày, hỏi lại khách"} if not d else dict(ngay=nv.ngay(d), mo_ta=mo_ta)
 
-    def h_de_xuat_nhac(self, ngay=None, viec="", so_tien=None, nguoi_nhan=None):
+    def h_de_xuat_nhac(self, ngay=None, gio=None, viec="", so_tien=None, nguoi_nhan=None):
+        from tro_ly import tao_loi_nhac  # tro_ly đã nạp xong khi tác tử chạy (tránh nạp vòng)
         if self._chan("loi_nhac"):
             return self._chan("loi_nhac")
-        d, mo_ta = nv.giai_ngay(_moc(ngay, ("thu", "so_ngay", "ngay", "thang")), self.now.date())
-        if not d:
-            return {"loi": "chưa rõ ngày nhắc, hỏi lại khách"}
-        so_tien = _so(so_tien)
-        nhac = dict(id=uuid.uuid4().hex[:8], ngay=d, mo_ta_ngay=mo_ta, so_tien=so_tien,
-                    nguoi_nhan=str(nguoi_nhan) if nguoi_nhan else None, viec=str(viec or "việc đã hẹn"))
+        g = dict(gio) if isinstance(gio, dict) else None
+        for k in ("sau_phut", "sau_gio", "gio", "phut"):
+            if g and g.get(k) is not None:
+                g[k] = _so(g[k])
+        nhac, hoi_lai = tao_loi_nhac(self.ma, self.now, _moc(ngay, ("thu", "so_ngay", "ngay", "thang")), g, viec,
+                                     _so(so_tien), nguoi_nhan, HO_MAU[self.ma]["goi"])
+        if not nhac:
+            return {"loi": "chưa ghi được lời nhắc", "hoi_lai_khach": hoi_lai}
         self.tt["nhac_cho"] = nhac
         self.nut = [dict(id="xac_nhan_nhac", nhan="✅ Xác nhận"), dict(id="sua_nhac", nhan="✏️ Sửa"), dict(id="huy_nhac_cho", nhan="✖️ Hủy")]
-        return dict(da_ghi_tam=True, viec=nhac["viec"], ngay=mo_ta, so_tien_hien_thi=nv.tien(so_tien) if so_tien else None,
-                    nguoi_nhan=nhac["nguoi_nhan"], can_khach_bam_xac_nhan=True,
-                    ghi_chu="Đọc lại việc, số tiền, người nhận, ngày; mời khách bấm Xác nhận. Đến ngày em nhắc và hướng dẫn mở app để chuyển.")
+        kq = dict(da_ghi_tam=True, viec=nhac["viec"], luc_hien_thi=nhac["mo_ta_ngay"],
+                  so_tien_hien_thi=nv.tien(nhac["so_tien"]) if nhac["so_tien"] else None,
+                  nguoi_nhan=nhac["nguoi_nhan"], can_khach_bam_xac_nhan=True,
+                  ghi_chu="Đọc lại việc, số tiền, người nhận và NGUYÊN VĂN luc_hien_thi (có giờ); mời khách bấm Xác nhận.")
+        if nhac["an_so_tien_vay"]:
+            kq["ghi_chu_so_tien"] = ("Số tiền là kỳ trả nợ vay (thông tin cần xác thực): tin nhắc không ghi số tiền, đến giờ khách mở app "
+                                     "xem; nói rõ điều này, không đọc số tiền.")
+        return kq
 
     def h_xem_nhac(self):
         if self._chan("loi_nhac"):
             return self._chan("loi_nhac")
-        ds = [dict(ngay=n["mo_ta_ngay"], viec=n["viec"], so_tien_hien_thi=nv.tien(n["so_tien"]) if n.get("so_tien") else None)
-              for n in sorted(self.tt["nhac"], key=lambda x: x["ngay"])]
+        from tro_ly import hien_luc, luc_nhac
+        ds = [dict(luc_hien_thi=hien_luc(n, self.now), viec=n["viec"], so_tien_hien_thi=nv.tien(n["so_tien"]) if n.get("so_tien") else None)
+              for n in sorted(self.tt["nhac"], key=luc_nhac)]
         return dict(so_loi_nhac=len(ds), loi_nhac=ds, dang_cho_xac_nhan=bool(self.tt.get("nhac_cho")))
 
     def h_huy_nhac(self):
@@ -495,9 +508,10 @@ class CongCu:
             self.tt["nhac_cho"] = None
             return dict(da_huy="lời nhắc vừa ghi tạm")
         if self.tt["nhac"]:
+            from tro_ly import hien_luc
             n = self.tt["nhac"].pop()
-            return dict(da_huy=f"{n['viec']} – {n['mo_ta_ngay']}")
-        return dict(da_huy=None, ghi_chu="khách chưa có lời nhắc nào")
+            return dict(da_huy=f"{n['viec']} – {hien_luc(n, self.now)}")
+        return dict(da_huy=None, ghi_chu="khách không có lời nhắc nào đang chờ (lời nhắc đã tới giờ thì đã gửi xong): KHÔNG nói đã hủy")
 
     # ---------- gợi ý, hẹn, chuyển người
     def h_thong_tin_nhom_ho(self):

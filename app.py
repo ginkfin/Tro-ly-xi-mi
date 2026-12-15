@@ -23,7 +23,7 @@ from app_ngan_hang_demo import ve_app_ngan_hang
 from du_lieu import HO_MAU, TZ, CauHinhDemo, giao_dich_ca_ngay, sinh_giao_dich, sinh_ho_tong_hop
 from phan_cum import MoHinhCum
 from tri_thuc import KhoDieuKhoan
-from tro_ly import CAU_GOI_Y, TroLy, trang_thai_moi, viet_hoa
+from tro_ly import CAU_GOI_Y, TroLy, hien_luc, luc_nhac, trang_thai_moi, viet_hoa
 from y_dinh_du_phong import phan_tich
 
 THU_MUC = os.path.dirname(os.path.abspath(__file__))
@@ -207,8 +207,8 @@ g, G = H["goi"], viet_hoa(H["goi"])
 with st.sidebar:
     if tt["nhac"]:
         st.subheader("⏰ Lời nhắc đã lưu")
-        for n in sorted(tt["nhac"], key=lambda x: x["ngay"]):
-            st.caption(f"{n['mo_ta_ngay']}: {n['viec']}" + (f" – {n['so_tien']:,}đ".replace(",", ".") if n.get("so_tien") else ""))
+        for n in sorted(tt["nhac"], key=luc_nhac):
+            st.caption(f"{hien_luc(n, now)}: {n['viec']}" + (f" – {n['so_tien']:,}đ".replace(",", ".") if n.get("so_tien") else ""))
     st.subheader("🤖 Tự động hóa (mô phỏng)")
     tt["tong_ket_cuoi_ngay"] = st.toggle("Chủ hộ bật tổng kết cuối ngày", value=tt.get("tong_ket_cuoi_ngay", False),
                                          key=f"tk_cuoi_ngay_{ma}", help="Gửi từ 18 giờ (đổi Giờ mô phỏng để thử).")

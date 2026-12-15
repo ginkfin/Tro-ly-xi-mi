@@ -272,6 +272,86 @@ def thong_tin_vay(ma_ho, hom_nay: date, hoi="ky_tra_toi", so_ngay_tre=None):
 
 
 # ---------- nhắc lịch ----------
+GIO_BUOI = {"sang": 8, "trua": 12, "chieu": 15, "toi": 19}  # chỉ nói buổi, không nói giờ → giờ mặc định của buổi
+GIO_NHAC_MAC_DINH = 8  # chỉ nói ngày (ngày mai, thứ Sáu…) → nhắc lúc 8 giờ sáng ngày đó
+PHUT_NHAC_TOI_DA = 60 * 24 * 366  # "N phút/tiếng nữa" tối đa khoảng một năm
+
+
+def tien_so_tang3(ma_ho, hom_nay: date):
+    """Các số tiền của khoản vay chỉ được nói sau khi xác thực trong app (tầng 3): tin nhắc gửi lúc khác không được chứa."""
+    r = thong_tin_vay(ma_ho, hom_nay, "tat_ca")
+    if not r.get("co_vay"):
+        return set()
+    s = {r["du_no"]}
+    if r.get("ky_toi"):
+        s |= {r["ky_toi"]["goc"], r["ky_toi"]["lai"], r["ky_toi"]["tong"]}
+    return {int(x) for x in s if x}
+
+
+def mo_ta_luc(luc: datetime, now: datetime) -> str:
+    """15:27 hôm nay (Thứ Ba, 15/12/2026) | 08:00 sáng mai (Thứ Tư, 16/12/2026) | 08:00, Thứ Sáu, 25/12/2026."""
+    gio = f"{luc.hour:02d}:{luc.minute:02d}"
+    d = luc.date()
+    if d == now.date():
+        return f"{gio} hôm nay ({ngay(d)})"
+    if d == now.date() + timedelta(days=1):
+        return f"{gio} ngày mai ({ngay(d)})"
+    return f"{gio}, {ngay(d)}"
+
+
+def _so_nguyen(x):
+    try:
+        return int(float(x))
+    except (TypeError, ValueError):
+        return None
+
+
+def giai_luc(ngay_spec, gio_spec, now: datetime, goi="chị"):
+    """Đổi mốc ngày + mốc giờ của một lời nhắc ra thời điểm cụ thể.
+    gio_spec: {"sau_phut": 5} | {"sau_gio": 2} | {"gio": 15, "phut": 30} (24 giờ) | {"buoi": "toi"} | None.
+    Trả dict(luc, mo_ta) hoặc dict(loi, hoi_lai) – không bao giờ trả một mốc đã qua."""
+    g = gio_spec if isinstance(gio_spec, dict) else {}
+    sau_phut, sau_gio = _so_nguyen(g.get("sau_phut")), _so_nguyen(g.get("sau_gio"))
+    if sau_phut or sau_gio:  # "5 phút nữa", "2 tiếng nữa": tính từ bây giờ, không cần ngày
+        phut = (sau_phut or 0) + 60 * (sau_gio or 0)
+        if not 1 <= phut <= PHUT_NHAC_TOI_DA:
+            return dict(loi="khoảng thời gian không hợp lệ", hoi_lai=f"Dạ {goi} muốn em nhắc sau bao lâu nữa ạ?")
+        luc = (now + timedelta(minutes=phut)).replace(second=0, microsecond=0)
+        if luc <= now:
+            luc += timedelta(minutes=1)
+        khoang = (f"{phut} phút nữa" if phut < 60 else
+                  f"{phut // 60} tiếng{f' {phut % 60} phút' if phut % 60 else ''} nữa")
+        return dict(luc=luc, mo_ta=f"{mo_ta_luc(luc, now)}, tức {khoang}")
+    co_ngay = bool(ngay_spec)
+    if co_ngay:
+        d, mo_ta_ngay = giai_ngay(ngay_spec, now.date())
+        if not d:
+            return dict(loi="chưa rõ ngày nhắc", hoi_lai=f"Dạ {goi} muốn em nhắc vào ngày nào, mấy giờ ạ?")
+    else:
+        d, mo_ta_ngay = now.date(), None
+    gio, phut = _so_nguyen(g.get("gio")), _so_nguyen(g.get("phut")) or 0
+    buoi = g.get("buoi") if g.get("buoi") in GIO_BUOI else None
+    if gio is None and buoi:
+        gio = GIO_BUOI[buoi]
+    if gio is None:
+        if not co_ngay:
+            return dict(loi="chưa rõ ngày giờ nhắc", hoi_lai=f"Dạ {goi} muốn em nhắc lúc nào ạ? (Ví dụ: 5 phút nữa, 3 giờ chiều nay, sáng mai)")
+        if d == now.date():  # "hôm nay" mà không nói giờ: không tự đoán, hỏi lại
+            return dict(loi="chưa rõ giờ nhắc trong hôm nay", hoi_lai=f"Dạ hôm nay {goi} muốn em nhắc lúc mấy giờ ạ?")
+        gio = GIO_NHAC_MAC_DINH
+    if not (0 <= gio <= 23 and 0 <= phut <= 59):
+        return dict(loi="giờ không hợp lệ", hoi_lai=f"Dạ {goi} muốn em nhắc lúc mấy giờ ạ?")
+    luc = datetime.combine(d, time(gio, phut))
+    if luc <= now:
+        if co_ngay:  # khách nói rõ ngày (hôm nay) mà giờ đó đã qua → hỏi lại, không dời ngày giùm
+            return dict(loi="giờ nhắc đã qua", hoi_lai=f"Dạ {gio:02d}:{phut:02d} hôm nay đã qua rồi, {goi} muốn em nhắc lúc nào ạ?")
+        luc += timedelta(days=1)  # chỉ nói giờ ("lúc 8 giờ") mà giờ đó đã qua → hiểu là ngày mai
+    mo_ta = mo_ta_luc(luc, now)
+    if mo_ta_ngay and "âm lịch" in mo_ta_ngay:
+        mo_ta = f"{luc.hour:02d}:{luc.minute:02d}, {mo_ta_ngay}"
+    return dict(luc=luc, mo_ta=mo_ta)
+
+
 def giai_ngay(spec, hom_nay: date):
     """spec: {"kieu":"thu","thu":6} | {"kieu":"tuong_doi","so_ngay":1} | {"kieu":"duong","ngay":5,"thang":1}
     | {"kieu":"am","ngay":23,"thang":12}. Trả (date, mô tả)."""

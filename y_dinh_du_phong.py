@@ -161,6 +161,48 @@ def doc_ngay(t: str):
     return None
 
 
+def chuan_hoa_gio(cau: str) -> str:
+    """“tối” (buổi tối) ≠ “tôi” (xưng hô) ≠ “tới” (5 phút tới): bỏ dấu thì cả ba đều thành “toi”."""
+    return _bo_dau_giu(cau, {"tôi": "toi1", "tới": "toi2"})
+
+
+def doc_gio(t: str):
+    """t: câu đã qua chuan_hoa_gio. Trả mốc giờ nhắc {"sau_phut"|"sau_gio"|"gio","phut"|"buoi"} hoặc None."""
+    m = re.search(r"\bnua (tieng|gio)\b(?: (nua|sau|toi2))?", t)
+    if m and (m.group(2) or re.search(r"\b(sau|trong) nua (tieng|gio)", t)):
+        return {"sau_phut": 30}
+    m = (re.search(r"\b(\d+)\s*(tieng|gio|h)( ruoi)? (nua|sau|toi2)\b", t) or re.search(r"\b(?:sau|trong)\s+(\d+)\s*(tieng|gio|h)( ruoi)?\b", t))
+    if m:
+        return {"sau_phut": int(m.group(1)) * 60 + (30 if m.group(3) else 0)}
+    m = re.search(r"\b(\d+)\s*(phut|p)\s*(nua|sau|toi2)\b", t) or re.search(r"\b(?:sau|trong)\s+(\d+)\s*(phut|p)\b", t)
+    if m:
+        return {"sau_phut": int(m.group(1))}
+    buoi = None
+    mb = re.search(r"\b(sang|trua|chieu|toi|dem)\b", t)
+    if mb:
+        buoi = {"dem": "toi"}.get(mb.group(1), mb.group(1))
+    m = re.search(r"\b(\d{1,2}):(\d{2})\b", t) or re.search(r"\b(\d{1,2})\s*(?:h|gio)\s*(\d{1,2}|ruoi|kem)?\b(?!\s*(nua|sau))", t)
+    if m:
+        h = int(m.group(1))
+        p = m.group(2)
+        phut = 30 if p == "ruoi" else (int(p) if p and p.isdigit() else 0)
+        if p == "kem":
+            return None
+        w = mb.group(1) if mb else None
+        if w in ("chieu", "toi") and h < 12:
+            h += 12
+        elif w == "dem" and 6 <= h < 12:
+            h += 12
+        elif w == "trua" and 1 <= h <= 2:
+            h += 12
+        if 0 <= h <= 23 and 0 <= phut <= 59:
+            return {"gio": h, "phut": phut}
+        return None
+    if buoi:
+        return {"buoi": buoi}
+    return None
+
+
 def doc_nguoi_nhan(cau_goc: str):
     m = re.search(r"(?:cho|trả tiền|trả)\s+((?:anh|chị|cô|chú|bà|ông|em|mối|dì|bác)\s+[^\d,.?!]+?)(?=\s+\d|\s*$|[,.?!])", cau_goc, re.I)
     return m.group(1).strip() if m else None
@@ -226,13 +268,26 @@ def phan_tich(cau: str):
         return _kq([("hen_can_bo", {})])
     if re.search(r"may (cai )?nhac|bao nhieu (cai )?nhac|nhac (gi|nao)|lich nhac|xem (cac )?nhac|nhung (cai )?nhac", t) and not re.search(RE_HUY_NHAC, t):
         return _kq([("xem_nhac", {})])
+    t_gio = chuan_hoa_gio(cau)
+    if (re.search(r"\bnhac\b", t) and re.search(r"hoat dong|(dung|xai|su dung|dat|cai)( loi nhac| nhac)? (nhu|the|ra) (nao|sao)|lam sao|cach (dung|dat|xai)|(dung|xai|su dung) (sao|the nao)"
+                                                r"|\bla gi\b|(nhu|the) nao|ra sao", t) and not doc_gio(t_gio) and not doc_ngay(chuan_hoa_ngay(cau))):
+        return _kq([("cach_dung_nhac", {})])  # hỏi CÁCH dùng lời nhắc, không phải đặt nhắc
     if re.search(r"\bnhac\b", t):
         if re.search(RE_HUY_NHAC, t):
             return _kq([("huy_nhac", {})])
-        viec = re.sub(r"^.*?\bnhắc\b\s*(tui|tôi|chị|em|anh|cô|giúp|dùm|giùm)?\s*", "", cau, flags=re.I).strip(" ?.!")
+        viec = re.sub(r"^.*?\bnhắc\b\s*(lại\s+)?(tui|tôi|tao|chị|em|anh|cô|mình|giúp|dùm|giùm)?\s*(giúp|dùm|giùm)?\s*", "", cau,
+                      flags=re.I).strip(" ?.!")
+        viec = re.sub(r"\s*(vào |lúc |sau |trong )?(\d{1,2}:\d{2}|\d+\s*(phút|tiếng|giờ|h|p)(\d{1,2})?\b(\s*(rưỡi|\d+))?(\s*(nữa|sau|tới))?)"
+                      r"(\s*(sáng|trưa|chiều|tối|đêm)(\s*(nay|mai))?)?", " ", viec, flags=re.I).strip(" ,.?!")
+        viec = re.sub(r"\b(sáng|trưa|chiều|tối) (nay|mai)\b", " ", viec, flags=re.I).strip(" ,.?!")
+        viec = re.sub(r"\s{2,}", " ", viec)
         viec = re.sub(r"\s*\d+[\d.,]*\s*(k|ngàn|nghìn|ngan|triệu|trieu|tr|củ|xị|lít|chai)\b.*$", "", viec, flags=re.I).strip() or viec
         viec = re.sub(r"^(ngày mai|ngày mốt|sáng mai|chiều mai|tối mai|mai|mốt|hôm nay|tối nay)\s+", "", viec, flags=re.I) or viec
-        return _kq([("dat_nhac", {"ngay": doc_ngay(chuan_hoa_ngay(cau)), "so_tien": doc_so_tien(t), "nguoi_nhan": doc_nguoi_nhan(cau),
+        gio = doc_gio(t_gio)
+        ngay = doc_ngay(chuan_hoa_ngay(cau))
+        if not ngay and gio and ("gio" in gio or "buoi" in gio) and re.search(r"\b(nay|hom nay)\b", t):
+            ngay = {"kieu": "tuong_doi", "so_ngay": 0}  # "tối nay", "3 giờ chiều nay": đúng hôm nay (giờ đã qua thì hỏi lại)
+        return _kq([("dat_nhac", {"ngay": ngay, "gio": gio, "so_tien": doc_so_tien(t), "nguoi_nhan": doc_nguoi_nhan(cau),
                                   "viec": viec or "việc đã hẹn"})])
     if re.search(r"lich nhac|nhac gi|nhac nao", t):
         return _kq([("xem_nhac", {})])
