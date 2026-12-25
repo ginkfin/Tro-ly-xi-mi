@@ -57,8 +57,9 @@ class SoXiMi:
         return self.ghi_tien_mat(ma_ho, ngay, int(so_tien), ghi_chu or f"bán chịu cho {ten}", nguon="ban_chiu", ten=ten, ma_no=ma_no)
 
     def ghi_no_cu(self, ma_ho, ngay: date, so_tien: int, ten, ma_no=None):
-        """Khách trả khoản nợ ghi từ trước khi dùng Xì Mi: lúc bán chưa tính doanh thu → tính vào ngày trả."""
-        return self.ghi_tien_mat(ma_ho, ngay, int(so_tien), f"{ten} trả nợ cũ (lúc bán chưa tính)", nguon="no_cu", ten=ten, ma_no=ma_no)
+        """Khách trả khoản nợ ghi từ trước khi dùng Xì Mi: lúc bán chưa tính doanh thu → tính vào NGÀY BÁN `ngay`
+        (ngày ghi nợ – Nghị định 68/2026 Điều 5: doanh thu tính lúc bán, không phải lúc thu tiền)."""
+        return self.ghi_tien_mat(ma_ho, ngay, int(so_tien), f"bán chịu {ten} (nợ cũ, khách đã trả)", nguon="no_cu", ten=ten, ma_no=ma_no)
 
     def ghi_tra_hang(self, ma_ho, ngay: date, so_tien: int, ten="", ma_no=None, ghi_chu=""):
         return self.ghi_tien_mat(ma_ho, ngay, int(so_tien), ghi_chu or ("khách trả hàng" + (f": {ten}" if ten else "")),

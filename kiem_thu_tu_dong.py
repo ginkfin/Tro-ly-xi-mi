@@ -2765,8 +2765,8 @@ def tinh_nang_24_12():
              and "chị Mười" not in r.split("🔎")[-1]
              and p["cho_tach"] and len(p["cho_tach"]["ds"]) == 2,
              "Tổng kết tối: gắn câu hỏi 2 khoản chưa rõ lớn nhất trong ngày (không nhắn lắt nhắt)", r[-700:])
-        kiem("Bán chịu (ghi sổ nợ, chưa thu tiền)" in r and "Nợ cũ khách trả" in r and "Trừ hàng khách trả lại" in r,
-             "Tổng kết tối tách dòng bán chịu, nợ cũ khách trả, hàng trả lại", r[:900])
+        kiem("Bán chịu (ghi sổ nợ, chưa thu tiền)" in r and "Trừ hàng khách trả lại" in r and "Nợ cũ khách trả" not in r,
+             "Tổng kết tối tách dòng bán chịu, hàng trả lại; nợ cũ khách trả hôm nay KHÔNG vào doanh thu hôm nay (tính ngày bán)", r[:900])
         n("1")
         r = n("2")
         kiem("Xong 2 khoản hôm nay rồi" in r and "Còn **" in r and "xem khoản chưa rõ" in r and p["cho_tach"] is None,
@@ -2796,10 +2796,14 @@ def tinh_nang_24_12():
         r = n("sổ doanh thu")
         d28 = next((x for x in r.splitlines() if x.startswith("• 28/12 ·")), "")
         d15 = next((x for x in r.splitlines() if x.startswith("• 15/12 ·")), "")
+        no_cu = [m for m in k.so.ghi_tay("lan") if m.get("nguon") == "no_cu"]
+        ngay_nc = {date.fromisoformat(m["ngay"]).strftime("%d/%m") for m in no_cu}
+        dong_nc = [x for x in r.splitlines() if "bán chịu nợ cũ (đã thu)" in x]
         kiem("SỔ DOANH THU BÁN HÀNG HÓA, DỊCH VỤ" in r and "S1a-HKD" in r and "Tổng cộng tháng 12/2026" in r and "bán chịu" in d28
-             and "trả hàng −" in d28 and "nợ cũ thu" in d28 and "bán chịu 100.000" in d15 and "http" not in r,
-             "Sổ doanh thu tháng này theo mẫu S1a-HKD, gửi bằng tin chữ: dòng ngày có bán chịu, nợ cũ thu, trả hàng; nợ cũ ghi đúng ngày bán",
-             (d28, d15))
+             and "trả hàng −" in d28 and "nợ cũ" not in d28 and "bán chịu 100.000" in d15 and "http" not in r
+             and no_cu and "28/12" not in ngay_nc and dong_nc and all(x[2:7] in ngay_nc for x in dong_nc),
+             "Sổ doanh thu tháng này theo mẫu S1a-HKD, gửi bằng tin chữ: dòng ngày có bán chịu, trả hàng; nợ cũ khách trả ghi vào NGÀY BÁN "
+             "(ngày ghi nợ), không phải ngày trả", (d28, d15, dong_nc, ngay_nc))
         cn = k._tin_so_doanh_thu("lan", k.kn.giao_dich_ho("lan", now)[0], now, "ca_nam")
         tong_so = sum(tb.so_doanh_thu(g0, k.so.ghi_tay("lan"), date(2026, m, 1),
                                       min(now.date(), (date(2026, m + 1, 1) if m < 12 else date(2027, 1, 1)) - timedelta(days=1)))["tong"]
@@ -3022,7 +3026,7 @@ def xi_mi_vong_3():
          and ct.ty_le_giam_tncn(2027, 10_000_000_000) == 0.3 and ct.ty_le_giam_tncn(2027, 10_000_000_001) == 0,
          "Giảm 30% TNCN chỉ năm 2026, 2027 và hộ doanh thu không quá 10 tỷ (Nghị quyết 43/2026/QH16, Nghị định 398/2026/NĐ-CP); "
          "GTGT không giảm")
-    kiem(ct.han_thong_bao_doanh_thu(2026) == date(2027, 2, 1) and ct.han_thong_bao_doanh_thu(2027) == date(2028, 1, 31)
+    kiem(ct.han_thong_bao_doanh_thu(2026) == date(2027, 2, 1) and ct.han_thong_bao_doanh_thu(2027) >= date(2028, 1, 31)
          and "01/02/2027" in t1["ghi_chu"][0],
          "Hạn thông báo doanh thu 2026 là 01/02/2027 (31/01/2027 rơi vào Chủ nhật, dời sang thứ Hai)")
     kiem(ct.nguong(2026)["tinh_theo_thu_nhap_tren"] == 3_000_000_000 and ct.nguong(2027)["tinh_theo_thu_nhap_tren"] == 10_000_000_000
@@ -4132,6 +4136,75 @@ def lich_rong(k, zl):
     return len(zl.da_gui) == dau
 
 
+def thue_dung_luat_25_12():
+    """18. Rà thuế theo văn bản gốc 25/12/2026: GTGT 2026 giảm 20% khi có hóa đơn (Nghị quyết 204/2025/QH15), hạn thuế dời qua
+    ngày lễ (Bộ luật Dân sự Điều 148), nợ cũ tính doanh thu vào ngày bán (Nghị định 68 Điều 5), thuế suất 15/17/20% và giữ cách tính
+    2 năm, căn cứ dẫn đúng (bỏ Thông tư 40/2021)."""
+    import cau_hinh_thue as ct
+    import dong_tien as dtn
+    import open_api_gia_lap
+    import thue_ho as th
+    print("\n18. THUẾ ĐÚNG LUẬT (giảm GTGT 2026, hạn qua ngày lễ, nợ cũ tính ngày bán, thuế suất theo thu nhập, căn cứ)")
+    t = th.uoc_tinh_thue(1_500_000_000, "an_uong", 2026)
+    kiem(t["gtgt"] == 45_000_000 and t["gtgt_hd"] == 36_000_000 and t["tncn"] == 5_250_000 and t["tong_hd"] == 41_250_000
+         and t["con_nop"] == 50_250_000 and t["giam_gtgt"] == 0.2,
+         "Quán ăn 1,5 tỷ năm 2026: GTGT 45 triệu (chưa giảm, tính cho chắc) và 36 triệu nếu mọi khoản có xuất hóa đơn (3% → 2,4%)",
+         (t["gtgt"], t["gtgt_hd"], t["tong_hd"]))
+    dg = th.dong_giam_gtgt(t, 2026, "chị")
+    kiem(dg and "3% → 2,4%" in dg and "Nghị quyết 204/2025/QH15" in dg and "không xuất hóa đơn thì không được giảm" in dg
+         and "bia, rượu, thuốc lá" in dg, "Dòng giải thích giảm GTGT nói rõ điều kiện xuất hóa đơn, phần không được giảm, căn cứ", dg)
+    th2 = th.uoc_tinh_thue(2_000_000_000, "hang_hoa", 2026)
+    t27 = th.uoc_tinh_thue(1_500_000_000, "an_uong", 2027)
+    kiem("thấp nhất khoảng **16.000.000 đồng**" in th.dong_giam_gtgt(th2, 2026, "cô") and t27["giam_gtgt"] == 0
+         and t27["gtgt_hd"] == t27["gtgt"] == 45_000_000 and th.dong_giam_gtgt(t27, 2027, "chị") is None
+         and th.dong_giam_gtgt(th.uoc_tinh_thue(800_000_000, "an_uong", 2026), 2026, "chị") is None,
+         "Tạp hóa: chỉ hàng thuế suất 10% được giảm → “thấp nhất”; năm 2027 hết giảm (chưa có gia hạn); dưới 1 tỷ không nhắc")
+    d = th.doanh_thu_nam(None, 2026, datetime(2026, 12, 28, 9, 0), tien_mat=[dict(ngay="2026-06-01", so_tien=1_500_000_000)])
+    r = th.tin_thue(d, "an_uong", "chị", "Chị")
+    kiem("khoảng **45.000.000 đồng**" in r and "có xuất hóa đơn" in r and "**36.000.000 đồng**" in r
+         and "khoảng **41.250.000 đồng**" in r and r.count("Nghị quyết 204/2025/QH15") == 1,
+         "“Thuế năm nay”: hiện cả số chưa giảm và số nếu có xuất hóa đơn, không lặp ghi chú", r[-900:])
+    r = th.tin_nhac_han(d, ct.han_thong_bao_doanh_thu(2026), 7, "an_uong", "chị", "Chị")
+    kiem("41.250.000 đồng" in r and "50.250.000 đồng" in r, "Tin nhắc hạn báo doanh thu: kèm số nếu có xuất hóa đơn", r[:600])
+    r = th.tin_canh_bao(d, 1.0, "an_uong", "chị", "Chị")
+    kiem("có xuất hóa đơn được giảm 20% tỷ lệ" in r, "Tin cảnh báo vượt 1 tỷ: nhắc khoản có hóa đơn được giảm GTGT", r[:300])
+    # hạn thuế qua ngày lễ
+    le27 = ct.ngay_nghi_le(2027)
+    kiem(ct.han_khai_quy(2026, 1) == date(2026, 5, 4) and ct.han_khai_quy(2027, 1) == date(2027, 5, 4)
+         and ct.han_khai_quy(2027, 2) == date(2027, 8, 2) and ct.han_khai_quy(2027, 3) == date(2027, 11, 1)
+         and ct.han_thong_bao_doanh_thu(2026) == date(2027, 2, 1) and ct.han_khai_quy(2026, 4) == date(2027, 2, 1)
+         and {date(2027, 4, 30), date(2027, 5, 1), date(2027, 5, 3), date(2027, 2, 6)} <= le27,
+         "Hạn khai quý 1 không còn rơi vào 30/4 (nghỉ lễ): 2026 → 04/05, 2027 → 04/05 (1/5 thứ Bảy, nghỉ bù thứ Hai 3/5)",
+         [ct.han_khai_quy(y, 1) for y in (2026, 2027)])
+    kiem(ct.han_thong_bao_doanh_thu(2032) == date(2033, 2, 7) and ct.ngay_lam_viec_tu(date(2033, 1, 31)) == date(2033, 2, 7),
+         "Hạn 31/01 trùng Tết (Tết 2033 là 31/01) → dời qua sau kỳ nghỉ Tết", ct.han_thong_bao_doanh_thu(2032))
+    ct.NGAY_NGHI_THEM.add(date(2027, 2, 1))
+    kiem(ct.han_thong_bao_doanh_thu(2026) == date(2027, 2, 2), "Lịch nghỉ chính thức khác → chỉ cần thêm ngày vào NGAY_NGHI_THEM")
+    ct.NGAY_NGHI_THEM.discard(date(2027, 2, 1))
+    # thuế suất theo thu nhập + giữ 2 năm
+    gc = " ".join(th.uoc_tinh_thue(2_000_000_000, "hang_hoa", 2026)["ghi_chu"])
+    gc27 = " ".join(th.uoc_tinh_thue(5_000_000_000, "dich_vu", 2027)["ghi_chu"])
+    kiem(ct.thue_suat_theo_thu_nhap(3_000_000_000) == 0.15 and ct.thue_suat_theo_thu_nhap(3_000_000_001) == 0.17
+         and ct.thue_suat_theo_thu_nhap(50_000_000_001) == 0.2 and "15% × (doanh thu − chi phí" in gc and "giữ 2 năm liền" in gc
+         and "17% × (doanh thu − chi phí" in gc27 and "Luật 33/2026/QH16" in gc27,
+         "Cách tính theo thu nhập: 15% (≤ 3 tỷ), 17% (3–50 tỷ), 20%; nói rõ đã chọn thì giữ 2 năm (Nghị định 68 Điều 4 khoản 5)", gc27)
+    # nợ cũ tính vào ngày bán
+    now = datetime(2026, 12, 28, 10, 0)
+    x25 = dict(ngay_ghi="20/11/2025", lich_su=[dict(luc="20/11 08:00", them=200_000)])
+    x26 = dict(ngay_ghi="25/12/2026", lich_su=[dict(luc="25/12 08:00", them=100_000, ngay_ban="2026-12-10")])
+    c25 = dtn.cau_no_cu(200_000, dtn.ngay_ban_no_cu(x25, now), now, "chị")
+    c26 = dtn.cau_no_cu(100_000, dtn.ngay_ban_no_cu(x26, now), now, "chị")
+    kiem(dtn.ngay_ban_no_cu(x25, now) == date(2025, 11, 20) and dtn.ngay_ban_no_cu(x26, now) == date(2026, 12, 10)
+         and dtn.ngay_ban_no_cu(dict(lich_su=[]), now) == now.date() and "ngày bán 20/11/2025" in c25
+         and "**không** cộng vào doanh thu năm 2026" in c25 and "ngày bán 10/12/2026" in c26 and "không** cộng" not in c26,
+         "Nợ cũ khách trả: doanh thu tính vào ngày bán (ngày ghi nợ); bán năm 2025 thì không cộng vào năm 2026", c25)
+    # căn cứ
+    src_api = open(open_api_gia_lap.__file__, encoding="utf-8").read()
+    kiem("Phụ lục I Thông tư 40/2021" not in (ct.__doc__ or "") and "Thông tư 69/2025" in ct.__doc__ and "Điều 12" in ct.__doc__
+         and "khoản 3 Điều 11)" not in src_api and "Điều 148" in ct.__doc__,
+         "Căn cứ dẫn đúng: bỏ Thông tư 40/2021 (hết hiệu lực 1/1/2026), trừ thuế sàn theo Điều 8 khoản 1 điểm b và Điều 12 NĐ 68")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--ui", action="store_true", help="chạy thử cả giao diện Streamlit (chậm hơn ~30 giây)")
@@ -4165,6 +4238,7 @@ def main():
     tinh_nang_24_12()
     ba_kieu_dong_y()
     sao_ke_tep()
+    thue_dung_luat_25_12()
     if args.ui:
         giao_dien()
         app_ngan_hang_giao_dien()

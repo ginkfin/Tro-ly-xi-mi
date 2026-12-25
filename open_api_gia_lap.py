@@ -99,7 +99,7 @@ SO_TIEN_NGUOI_NHA = (500_000, 700_000, 1_000_000, 1_500_000, 2_000_000)
 NGUOI_NHA_DAN_DUNG = {("lan", "2026-12-27"): dict(gio=(20, 15), so_tien=2_000_000, nguoi=0, nh="a")}
 # Tiền SÀN THƯƠNG MẠI ĐIỆN TỬ trả doanh thu bán online (cô Hoa bán vải cả trên Shopee). Theo Nghị định 117/2025/NĐ-CP, sàn có
 # chức năng thanh toán đã khấu trừ và nộp thuế thay. Khoản này VẪN là doanh thu (ngưỡng 1 tỷ cộng mọi kênh bán); phía Xì Mi tách
-# riêng để trừ phần thuế sàn đã khấu trừ khi tính số còn phải nộp (Nghị định 68/2026/NĐ-CP, khoản 3 Điều 11).
+# riêng để trừ phần thuế sàn đã khấu trừ khi tính số còn phải nộp (Nghị định 68/2026/NĐ-CP Điều 8 khoản 1 điểm b, Điều 12).
 # Giả lập: thứ Hai hằng tuần sàn chuyển tiền kỳ trước (đã trừ phí, thuế) vào tài khoản kinh doanh chính.
 SAN_TMDT_HO = {"hoa": dict(ten="CONG TY TNHH SHOPEE", so_tk="0071000555888", nh_gui="Ngân hàng D", nh="a", gio=(10, 5),
                            tu=(1_200_000, 3_800_000))}

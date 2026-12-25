@@ -969,7 +969,7 @@ class TroLy:
                   + (f"\n• Tiền ví {g} báo: {tien(gt['tien_vi'])}" if gt.get("tien_vi") else "")
                   + (f"\n• Tiền mặt {g} ghi: {tien(gt['tien_mat'])}" if gt.get("tien_mat") else "")
                   + (f"\n• Bán chịu (ghi sổ nợ, chưa thu tiền): {tien(gt['ban_chiu'])}" if gt.get("ban_chiu") else "")
-                  + (f"\n• Nợ cũ khách trả (lúc bán chưa tính): {tien(gt['no_cu'])}" if gt.get("no_cu") else "")
+                  + (f"\n• Nợ cũ khách trả (tính vào ngày bán): {tien(gt['no_cu'])}" if gt.get("no_cu") else "")
                   + (f"\n• Ngân hàng chưa nối ({g} gửi ảnh): {tien(gt['anh_nh'])}" if gt.get("anh_nh") else "")
                   + (f"\n• Trừ hàng khách trả lại: −{tien(gt['tra_hang'])}" if gt.get("tra_hang") else ""))
         tn = r.get("thu_no") or {}
@@ -1211,10 +1211,10 @@ class TroLy:
         if not self.noi_doanh_thu:
             return s
         tinh = int((x["lich_su"][-1] or {}).get("tinh_khi_tra") or 0)
-        if tinh:  # nợ cũ ghi trước khi dùng Xì Mi: lúc bán chưa tính → tính doanh thu vào ngày trả
-            self.so_xm.ghi_no_cu(ma, now.date(), tinh, x["ten"], ma_no=x["id"])
-            s += (f"\n📒 Khoản nợ này ghi từ trước khi {g} dùng em nên lúc bán chưa tính doanh thu: em cộng **{nv.tien(tinh)}** vào "
-                  f"doanh thu **hôm nay**.")
+        if tinh:  # nợ cũ ghi trước khi dùng Xì Mi: lúc bán chưa tính → tính doanh thu vào NGÀY BÁN (Nghị định 68 Điều 5)
+            ngay = dtn.ngay_ban_no_cu(x, now)
+            self.so_xm.ghi_no_cu(ma, ngay, tinh, x["ten"], ma_no=x["id"])
+            s += "\n📒 " + dtn.cau_no_cu(tinh, ngay, now, g)
         if c.get("mo_phong"):
             return s
         if cach == "chuyen_khoan":

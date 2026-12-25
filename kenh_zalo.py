@@ -2375,7 +2375,7 @@ class KenhZalo:
 
     def _ghi_tra_no_tu_khoan(self, ma, k, now):
         """Chủ hộ trả lời khoản tiền vào `k` là người nợ trả: đánh dấu khoản (không cộng ở dòng ngân hàng), gạch sổ nợ (hoặc bỏ khoản
-        trả nợ đang chờ tiền về). Nợ cũ chưa tính doanh thu lúc bán → tính vào hôm nay (một lần). Trả câu báo."""
+        trả nợ đang chờ tiền về). Nợ cũ chưa tính doanh thu lúc bán → tính vào ngày bán (ngày ghi nợ, một lần). Trả câu báo."""
         g = HO_MAU[ma]["goi"]
         ten = k["no_ten"]
         self.kn.gan_nhan(ma, "thu_no", ma_gd=k["ma_gd"], mo_ta=f"{ten} trả nợ", ma_nh=k.get("ma_nh"))
@@ -2387,10 +2387,10 @@ class KenhZalo:
         if not x:
             return s + " Em không cộng doanh thu lần nữa (đã tính lúc bán chịu)."
         tinh = int((x["lich_su"][-1] or {}).get("tinh_khi_tra") or 0)
-        if tinh:
-            self.so.ghi_no_cu(ma, now.date(), tinh, ten, ma_no=x["id"])
-            s += (f" Nợ này ghi từ trước khi {g} dùng em, lúc bán chưa tính doanh thu: em tính **{nv_tien(tinh)}** vào doanh thu hôm "
-                  f"nay (một lần).")
+        if tinh:  # nợ cũ: doanh thu tính vào NGÀY BÁN (ngày ghi nợ), không phải ngày trả (Nghị định 68 Điều 5)
+            ngay = dtn.ngay_ban_no_cu(x, now)
+            self.so.ghi_no_cu(ma, ngay, tinh, ten, ma_no=x["id"])
+            s += " " + dtn.cau_no_cu(tinh, ngay, now, g)
         else:
             s += " Em không cộng doanh thu lần nữa (đã tính lúc bán chịu)."
         return s + f" Sổ nợ: {ten} " + (f"còn nợ **{nv_tien(x['con_lai'])}**." if x["con_lai"] else "**hết nợ**.")

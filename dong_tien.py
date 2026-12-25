@@ -186,7 +186,7 @@ SO_NO_MAU = {
 
 def so_no_mau(ma, now: datetime):
     """Sổ nợ mẫu của hộ: nợ ghi TRƯỚC khi dùng Xì Mi nên doanh thu của các lần bán chịu này chưa nằm trong sổ Xì Mi
-    (chua_tinh = cả khoản) → khi khách trả, Xì Mi tính doanh thu vào ngày trả."""
+    (chua_tinh = cả khoản) → khi khách trả, Xì Mi tính doanh thu vào NGÀY BÁN (ngày ghi nợ), không phải ngày trả."""
     ds = []
     for i, (ten, so_tien, ghi_chu) in enumerate(SO_NO_MAU.get(ma, [])):
         luc = now - timedelta(days=3 + 2 * i)
@@ -249,8 +249,8 @@ def chua_tinh(x):
 
 
 def tra_no(ds, ten, so_tien=None, now: datetime | None = None):
-    """Gạch nợ (so_tien=None: trả hết). Phần của khoản nợ mà doanh thu chưa tính (nợ cũ ghi trước khi dùng Xì Mi) được tính vào
-    ngày trả: ghi ở lich_su[-1]["tinh_khi_tra"]. Trả (bản ghi, số đã gạch) hoặc (None, 0) nếu không tìm thấy."""
+    """Gạch nợ (so_tien=None: trả hết). Phần của khoản nợ mà doanh thu chưa tính (nợ cũ ghi trước khi dùng Xì Mi) được tính khi
+    khách trả – vào NGÀY BÁN (ngay_ban_no_cu), số tiền ghi ở lich_su[-1]["tinh_khi_tra"]. Trả (bản ghi, số đã gạch) hoặc (None, 0)."""
     x = tim_no(ds, ten)
     if not x:
         return None, 0
@@ -261,6 +261,35 @@ def tra_no(ds, ten, so_tien=None, now: datetime | None = None):
     x["chua_tinh"] = ct_ - tinh
     x["lich_su"].append(dict(luc=(now or datetime.now()).strftime("%d/%m %H:%M"), tra=gach, tinh_khi_tra=tinh))
     return x, gach
+
+
+def ngay_ban_no_cu(x, now: datetime):
+    """Ngày bán của phần doanh thu CHƯA tính trong khoản nợ x (nợ cũ ghi trước khi dùng Xì Mi). Nghị định 68/2026/NĐ-CP Điều 5
+    khoản 1, khoản 3: doanh thu tính lúc giao hàng / xong dịch vụ, không phân biệt đã thu tiền hay chưa → khoản khách trả hôm nay
+    là doanh thu của NGÀY BÁN, có thể của năm trước. Ngày bán Xì Mi biết: ngay_ban sớm nhất trong các lần ghi nợ, không có thì ngày
+    khoản nợ được ghi vào sổ (ngay_ghi); không đọc được thì hôm nay."""
+    ds = []
+    for m in x.get("lich_su") or []:
+        if m.get("them") and m.get("ngay_ban"):
+            try:
+                ds.append(date.fromisoformat(str(m["ngay_ban"])[:10]))
+            except ValueError:
+                pass
+    if ds:
+        return min(ds)
+    try:
+        return datetime.strptime(str(x.get("ngay_ghi") or ""), "%d/%m/%Y").date()
+    except ValueError:
+        return now.date()
+
+
+def cau_no_cu(so_tien, ngay: date, now: datetime, g):
+    """Câu báo khi khách trả nợ cũ (lúc bán chưa tính doanh thu): tính vào ngày bán, nói rõ nếu là doanh thu năm khác."""
+    s = (f"Khoản nợ này ghi từ trước khi {g} dùng em nên lúc bán chưa tính doanh thu: em cộng **{nv.tien(so_tien)}** vào doanh thu "
+         f"**ngày bán {ngay:%d/%m/%Y}** (ngày ghi nợ) – doanh thu tính lúc bán, không phải lúc thu tiền (Nghị định 68/2026 Điều 5).")
+    if ngay.year != now.year:
+        s += f" Bán năm {ngay.year} nên đây là doanh thu năm {ngay.year}, **không** cộng vào doanh thu năm {now.year}."
+    return s
 
 
 def bot_no(ds, ten, so_tien, now: datetime, giam_chua_tinh=0, ly_do="ghi_nham"):

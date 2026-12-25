@@ -2,18 +2,28 @@
 (năm 2026 ngưỡng miễn thuế đổi 500 triệu → 1 tỷ; Luật 33/2026/QH16 nâng ngưỡng được chọn cách tính lên 10 tỷ từ 2027).
 Sửa ở đây, không sửa trong code nghiệp vụ.
 
-Căn cứ (đã đối chiếu tháng 12/2026; trước khi đưa lên slide nên mở văn bản gốc):
-- Nghị định 68/2026/NĐ-CP, sửa bởi Nghị định 141/2026/NĐ-CP (hiệu lực từ 1/1/2026): doanh thu năm từ 1 tỷ trở xuống không
-  nộp thuế GTGT, TNCN (vẫn thông báo doanh thu với cơ quan thuế); trên 1 tỷ: GTGT = tỷ lệ % × TOÀN BỘ doanh thu,
-  TNCN = tỷ lệ % × (doanh thu − 1 tỷ) hoặc chọn 15% × (doanh thu − chi phí); trên 3 tỷ bắt buộc tính TNCN theo thu nhập.
-- Luật 33/2026/QH16 (Quốc hội thông qua 20/11/2026): từ kỳ tính thuế 2027, hộ doanh thu đến 10 tỷ được chọn cách tính.
-- Tỷ lệ % theo ngành: Phụ lục I Thông tư 40/2021/TT-BTC (các bài hướng dẫn 2026 vẫn dẫn bảng này).
-- Nghị định 117/2025/NĐ-CP: sàn thương mại điện tử có chức năng thanh toán khấu trừ, nộp thuế thay. Doanh thu trên sàn VẪN tính
-  vào ngưỡng 1 tỷ (ngưỡng cộng mọi kênh bán – khoản 1 Điều 3, 4 Nghị định 68/2026 đã sửa); phần sàn đã khấu trừ được trừ khi
-  tính số phải nộp (khoản 3 Điều 11 Nghị định 68/2026); cả năm từ 1 tỷ trở xuống thì phần đó là nộp thừa, hộ xin hoàn.
-- Nghị quyết 43/2026/QH16 (hiệu lực 24/8/2026) + Nghị định 398/2026/NĐ-CP (hiệu lực 29/10/2026): giảm 30% số thuế TNCN phải
-  nộp từ kinh doanh, kỳ tính thuế 2026 và 2027, cho hộ / cá nhân kinh doanh có doanh thu năm không quá 10 tỷ, không phân biệt
-  phương pháp tính thuế.
+Căn cứ (đã đối chiếu văn bản gốc ngày 25/12/2026):
+- Nghị định 68/2026/NĐ-CP, sửa bởi Nghị định 141/2026/NĐ-CP (thay "500 triệu đồng" bằng "01 tỷ đồng", hiệu lực từ 1/1/2026):
+  · Điều 3: doanh thu năm từ 1 tỷ trở xuống không chịu GTGT; trên 1 tỷ: GTGT = tỷ lệ % × doanh thu (TOÀN BỘ, không trừ 1 tỷ).
+  · Điều 4: từ 1 tỷ trở xuống không nộp TNCN; trên 1 tỷ đến 3 tỷ: TNCN = thuế suất × (doanh thu − 1 tỷ) (khoản 3: "mức trừ 01 tỷ
+    đồng") hoặc chọn theo thu nhập; trên 3 tỷ: bắt buộc theo thu nhập (khoản 5). Chọn cách theo thu nhập thì giữ 2 năm liền
+    (khoản 5 điểm đ).
+  · Điều 5: doanh thu tính lúc bán (giao hàng, xong dịch vụ), không phân biệt đã thu tiền chưa; trừ hàng bán bị trả lại.
+  · Điều 8: từ 1 tỷ trở xuống thông báo doanh thu chậm nhất 31/01 năm sau; trên 1 tỷ khai theo quý, hạn ngày cuối tháng đầu quý
+    sau (khoản 3); doanh thu năm GỒM cả doanh thu sàn TMĐT đã khấu trừ, nộp thay (khoản 1 điểm b).
+  · Điều 11: sàn TMĐT có chức năng thanh toán khấu trừ, nộp thay theo Nghị định 117/2025/NĐ-CP (tỷ lệ: Điều 5 khoản 2 NĐ 117).
+  · Điều 12: cả năm từ 1 tỷ trở xuống mà sàn đã khấu trừ → nộp thừa, bù trừ / hoàn (khoản 1); số đã khấu trừ, đã nộp lớn hơn số
+    phải nộp → bù trừ / hoàn (khoản 3).
+- Tỷ lệ %: GTGT theo Luật Thuế GTGT 48/2024/QH15 (NĐ 68 Điều 3 khoản 2), danh mục ngành tại Phụ lục 1 Thông tư 69/2025/TT-BTC;
+  thuế suất TNCN theo khoản 3 Điều 7 Luật Thuế TNCN 109/2025/QH15 (cách theo thu nhập: 15% doanh thu đến 3 tỷ, 17% trên 3 tỷ đến
+  50 tỷ, 20% trên 50 tỷ – khoản 2 Điều 7). (Thông tư 40/2021/TT-BTC đã hết hiệu lực từ 1/1/2026 – không dẫn nữa.)
+- Luật 33/2026/QH16 (thông qua 20/11/2026): từ kỳ tính thuế 2027, hộ doanh thu trên 1 tỷ đến 10 tỷ được chọn cách tính.
+- Nghị quyết 43/2026/QH16 + Nghị định 398/2026/NĐ-CP Điều 2: giảm 30% số thuế TNCN phải nộp từ kinh doanh, kỳ tính thuế 2026 và
+  2027, hộ doanh thu năm không quá 10 tỷ, không phân biệt phương pháp tính thuế.
+- Nghị quyết 204/2025/QH15 + Nghị định 174/2025/NĐ-CP (1/7/2025 – 31/12/2026): hộ tính GTGT theo tỷ lệ % được giảm 20% mức tỷ lệ
+  khi XUẤT HÓA ĐƠN cho hàng hóa, dịch vụ thuộc diện giảm (hàng chịu thuế suất 10%, trừ viễn thông, tài chính, bất động sản, kim
+  loại, khai khoáng, hàng chịu thuế tiêu thụ đặc biệt như bia, rượu, thuốc lá). Tới 25/12/2026 chưa có văn bản gia hạn sang 2027.
+- Hạn rơi vào thứ Bảy, Chủ nhật, ngày nghỉ lễ → dời sang ngày làm việc tiếp theo (Bộ luật Dân sự 2015 Điều 148 khoản 5).
 """
 import os
 from datetime import date, timedelta
@@ -40,25 +50,68 @@ def ty_le_giam_tncn(nam, doanh_thu):
     return GIAM_TNCN.get(nam, 0.0) if doanh_thu <= GIAM_TNCN_DOANH_THU_TOI_DA else 0.0
 
 
-def han_thong_bao_doanh_thu(nam):
-    """Hạn thông báo doanh thu năm `nam` (hộ từ 1 tỷ trở xuống) và khai thuế quý 4: 31/01 năm sau; rơi vào thứ Bảy, Chủ nhật thì
-    dời sang ngày làm việc kế tiếp (năm 2026: 31/01/2027 là Chủ nhật → 01/02/2027). Chưa tính ngày nghỉ lễ."""
-    d = date(nam + 1, 1, 31)
-    while d.weekday() >= 5:
+# Giảm tỷ lệ % tính GTGT theo năm (Nghị quyết 204/2025/QH15, Nghị định 174/2025/NĐ-CP) – chỉ khi xuất hóa đơn cho hàng hóa,
+# dịch vụ thuộc diện giảm. Hết 31/12/2026; có gia hạn thì thêm năm vào đây.
+GIAM_GTGT = {2026: 0.20}
+GIAM_GTGT_CAN_CU = "Nghị quyết 204/2025/QH15, Nghị định 174/2025/NĐ-CP"
+
+
+def ty_le_giam_gtgt(nam):
+    return GIAM_GTGT.get(nam, 0.0)
+
+
+# ---------------- ngày nghỉ lễ (để dời hạn thuế) ----------------
+# Bộ luật Lao động 2019 Điều 112: Tết Dương lịch 1/1; Tết Âm lịch 5 ngày; Giỗ Tổ 10/3 âm lịch; 30/4; 1/5; Quốc khánh 2/9 + 1 ngày liền
+# kề; trùng ngày nghỉ hằng tuần thì nghỉ bù ngày làm việc kế tiếp. Lịch nghỉ Tết và ngày liền kề 2/9 do Thủ tướng chốt từng năm: ở
+# đây ước 5 ngày Tết từ 30 (29) tháng Chạp đến mùng 4, ngày liền kề 2/9 là 1/9. Năm nào lịch chính thức khác thì thêm vào
+# NGAY_NGHI_THEM (ngày nghỉ thêm / hoán đổi) – không phải sửa code.
+NGAY_NGHI_THEM = set()  # ví dụ {date(2027, 2, 10)}
+
+
+def ngay_nghi_le(nam):
+    """Tập các ngày nghỉ lễ, Tết (kể cả nghỉ bù) trong năm dương lịch `nam`."""
+    from am_lich import am_sang_duong
+    le = {date(nam, 1, 1), date(nam, 4, 30), date(nam, 5, 1), date(nam, 9, 1), date(nam, 9, 2)}
+    tet = am_sang_duong(1, 1, nam)
+    le |= {tet + timedelta(days=i) for i in range(-1, 4)}
+    le.add(am_sang_duong(10, 3, nam))
+    bu = set()
+    for d in sorted(le):
+        if d.weekday() >= 5:
+            b = d + timedelta(days=1)
+            while b.weekday() >= 5 or b in le or b in bu:
+                b += timedelta(days=1)
+            bu.add(b)
+    return le | bu | {d for d in NGAY_NGHI_THEM if d.year == nam}
+
+
+def ngay_lam_viec_tu(d):
+    """Ngày làm việc đầu tiên từ ngày `d` trở đi (bỏ thứ Bảy, Chủ nhật, ngày nghỉ lễ)."""
+    while d.weekday() >= 5 or d in ngay_nghi_le(d.year):
         d += timedelta(days=1)
     return d
 
 
+def han_thong_bao_doanh_thu(nam):
+    """Hạn thông báo doanh thu năm `nam` (hộ từ 1 tỷ trở xuống) và khai thuế quý 4: 31/01 năm sau (Nghị định 68 Điều 8); rơi vào
+    ngày nghỉ thì dời sang ngày làm việc tiếp theo (năm 2026: 31/01/2027 là Chủ nhật → 01/02/2027)."""
+    return ngay_lam_viec_tu(date(nam + 1, 1, 31))
+
+
 def han_khai_quy(nam, quy):
-    """Hạn khai thuế quý (hộ doanh thu năm trên 1 tỷ, khai theo quý): ngày cuối tháng đầu của quý sau; thứ Bảy, Chủ nhật dời sang
-    ngày làm việc kế tiếp. Quý 4 trùng hạn thông báo doanh thu năm (31/01 năm sau). Chưa tính ngày nghỉ lễ."""
+    """Hạn khai thuế quý (hộ doanh thu năm trên 1 tỷ): ngày cuối tháng đầu của quý sau (Nghị định 68 Điều 8 khoản 3 điểm a); rơi
+    vào ngày nghỉ thì dời sang ngày làm việc tiếp theo – quý 1 là 30/4, năm nào cũng nghỉ lễ nên luôn dời qua sau 1/5. Quý 4
+    trùng hạn thông báo doanh thu năm (31/01 năm sau)."""
     if quy == 4:
         return han_thong_bao_doanh_thu(nam)
     thang = 3 * quy + 1
     d = (date(nam, thang + 1, 1) if thang < 12 else date(nam + 1, 1, 1)) - timedelta(days=1)
-    while d.weekday() >= 5:
-        d += timedelta(days=1)
-    return d
+    return ngay_lam_viec_tu(d)
+
+
+def thue_suat_theo_thu_nhap(doanh_thu):
+    """Thuế suất TNCN khi tính theo thu nhập (doanh thu − chi phí): khoản 2 Điều 7 Luật Thuế TNCN 109/2025/QH15."""
+    return 0.15 if doanh_thu <= 3 * TY else 0.17 if doanh_thu <= 50 * TY else 0.20
 
 
 NGAY_NHAC_HAN_THUE = (7, 1)  # nhắc hạn báo doanh thu / khai quý khi còn 7 ngày và 1 ngày (mỗi mốc một lần)
@@ -72,12 +125,18 @@ def nguong(nam):
     return dict(NGUONG_THEO_NAM[chon], nam_ap_dung=chon)
 
 
-# Tỷ lệ % tính thuế trên doanh thu theo nhóm ngành (GTGT, TNCN).
+# Tỷ lệ % tính thuế trên doanh thu theo nhóm ngành (GTGT: Luật Thuế GTGT 48/2024/QH15; TNCN: khoản 3 Điều 7 Luật Thuế TNCN
+# 109/2025/QH15). giam_gtgt: phần doanh thu được giảm 20% tỷ lệ GTGT năm 2026 khi xuất hóa đơn – "phan_lon" (dịch vụ ăn uống: được
+# giảm, trừ phần bán bia, rượu, thuốc lá) hoặc "mot_phan" (chỉ hàng hóa, dịch vụ chịu thuế suất 10% không thuộc nhóm loại trừ).
 TY_LE_NGANH = {
-    "hang_hoa": dict(ten="phân phối, cung cấp hàng hóa", gtgt=0.01, tncn=0.005),
-    "an_uong": dict(ten="sản xuất, vận tải, dịch vụ có gắn với hàng hóa (gồm dịch vụ ăn uống)", gtgt=0.03, tncn=0.015),
-    "dich_vu": dict(ten="dịch vụ, xây dựng không bao thầu nguyên vật liệu", gtgt=0.05, tncn=0.02),
-    "khac": dict(ten="hoạt động kinh doanh khác", gtgt=0.02, tncn=0.01),
+    "hang_hoa": dict(ten="phân phối, cung cấp hàng hóa", gtgt=0.01, tncn=0.005, giam_gtgt="mot_phan",
+                     mo_ta_giam="hàng chịu thuế suất GTGT 10%"),
+    "an_uong": dict(ten="sản xuất, vận tải, dịch vụ có gắn với hàng hóa (gồm dịch vụ ăn uống)", gtgt=0.03, tncn=0.015,
+                    giam_gtgt="phan_lon", mo_ta_giam="dịch vụ ăn uống (trừ phần bán bia, rượu, thuốc lá)"),
+    "dich_vu": dict(ten="dịch vụ, xây dựng không bao thầu nguyên vật liệu", gtgt=0.05, tncn=0.02, giam_gtgt="mot_phan",
+                    mo_ta_giam="dịch vụ chịu thuế suất GTGT 10% (trừ viễn thông, tài chính, bất động sản…)"),
+    "khac": dict(ten="hoạt động kinh doanh khác", gtgt=0.02, tncn=0.01, giam_gtgt="mot_phan",
+                 mo_ta_giam="hàng hóa, dịch vụ chịu thuế suất GTGT 10%"),
 }
 # Ngành của các hộ mẫu (ngoài đời: chủ hộ khai khi đăng ký, Xì Mi hỏi một lần).
 NGANH_HO = {"lan": "an_uong", "tam": "hang_hoa", "hoa": "hang_hoa"}
