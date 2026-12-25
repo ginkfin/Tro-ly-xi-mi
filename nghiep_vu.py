@@ -11,8 +11,8 @@ from du_lieu import KHOAN_VAY
 LOAI_NOI_BO = {"giai_ngan", "tu_chuyen", "hoan_tien", "ca_nhan", "san_tmdt", "rut_vi", "nop_tm", "thu_no"}  # ca_nhan: chủ hộ đánh dấu tiền người nhà / cá nhân; san_tmdt: sàn TMĐT đã khấu trừ thuế thay (bên thứ ba); rut_vi: rút tiền ví về, chủ hộ đã báo tiền ví đó; thu_no: khách trả nợ mua chịu (doanh thu đã tính lúc bán chịu)
 # Các nguồn chủ hộ TỰ GHI (sổ phía Xì Mi, so_xi_mi.py) và dấu của từng nguồn khi tính doanh thu:
 #   tien_mat (+) tiền mặt bán hàng; vi (+) tiền bán qua ví điện tử; ban_chiu (+) bán chịu – doanh thu tính NGÀY BÁN dù chưa thu tiền
-#   (Nghị định 68/2026 Điều 5 khoản 1); no_cu (+) khách trả khoản nợ ghi TRƯỚC khi dùng Xì Mi – lúc bán chưa tính nên tính vào ngày
-#   trả; tra_hang (−) hàng bán bị trả lại (cùng điều, không tính doanh thu); anh_nh (+) tiền vào ngân hàng CHƯA nối với Xì Mi,
+#   (Nghị định 68/2026 Điều 5 khoản 1); no_cu (+) khách trả khoản nợ ghi TRƯỚC khi dùng Xì Mi – lúc bán chưa tính nên khi khách trả mới
+#   ghi, nhưng vào NGÀY BÁN (ngày ghi nợ, có thể năm trước – Điều 5 khoản 3); tra_hang (−) hàng bán bị trả lại (cùng điều, không tính doanh thu); anh_nh (+) tiền vào ngân hàng CHƯA nối với Xì Mi,
 #   chủ hộ gửi ảnh lịch sử giao dịch và tự xác nhận. Mục cũ không có nguon = tiền mặt.
 NGUON_GHI_TAY = ("tien_mat", "vi", "ban_chiu", "no_cu", "tra_hang", "anh_nh")
 DAU_NGUON = {"tien_mat": 1, "vi": 1, "ban_chiu": 1, "no_cu": 1, "tra_hang": -1, "anh_nh": 1}

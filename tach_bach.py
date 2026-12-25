@@ -207,7 +207,7 @@ def tin_bao_cao(r, mo_ta, den, g, G):
                                  "trả", bc["tong"]))
     nc = r.get("no_cu") or dict(tong=0, so=0)
     if nc["so"]:
-        them.append(("nợ cũ", f"📒 Nợ cũ khách trả (ghi trước khi dùng Xì Mi, lúc bán chưa tính): **{nv.tien(nc['tong'])}** ({nc['so']} lần)",
+        them.append(("nợ cũ", f"📒 Nợ cũ khách trả (ghi trước khi dùng Xì Mi, tính vào ngày bán): **{nv.tien(nc['tong'])}** ({nc['so']} lần)",
                      nc["tong"]))
     an = r.get("anh_nh") or dict(tong=0, so=0)
     if an["so"]:
@@ -300,7 +300,7 @@ def tin_so_doanh_thu(so, ten_ho, ky, g):
     s = [f"📒 **SỔ DOANH THU BÁN HÀNG HÓA, DỊCH VỤ** – mẫu S1a-HKD (Thông tư 152/2025/TT-BTC)",
          f"Hộ kinh doanh: {ten_ho} · Kỳ: {ky} · Đơn vị tính: đồng", "Ngày tháng · Diễn giải · Số tiền"]
     ten = (("ck", "CK"), ("san", "sàn TMĐT"), ("tien_mat", "tiền mặt"), ("tien_vi", "ví"), ("ban_chiu", "bán chịu"),
-           ("no_cu", "nợ cũ thu"), ("anh_nh", "NH chưa nối"))
+           ("no_cu", "bán chịu nợ cũ (đã thu)"), ("anh_nh", "NH chưa nối"))
     for x in so["dong"]:
         phan = [f"{t} {nv.so(x[k])}" for k, t in ten if x.get(k)] + ([f"trả hàng −{nv.so(x['tra_hang'])}"] if x.get("tra_hang") else [])
         s.append(f"• {x['ngay']:%d/%m} · Bán hàng ({'; '.join(phan)}) · **{nv.so(x['tong'])}**")

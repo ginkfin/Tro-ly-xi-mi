@@ -2,9 +2,11 @@
 
 Doanh thu năm = tiền hàng vào các ngân hàng Xì Mi đang xem (sau khi đã tách tiền tự chuyển, giải ngân, hoàn tiền, tiền cá nhân
 chủ hộ đánh dấu, tiền rút từ ví về mà chủ hộ đã báo) + tiền sàn TMĐT trả về + tiền mặt và tiền bán qua ví (MoMo…) chủ hộ tự ghi.
-Tiền sàn VẪN tính vào ngưỡng 1 tỷ (ngưỡng cộng mọi kênh bán: cửa hàng, sàn, mạng xã hội – Nghị định 68/2026/NĐ-CP sửa bởi
-141/2026); phần thuế sàn đã khấu trừ (Nghị định 117/2025/NĐ-CP) được trừ khi tính số còn phải nộp; cả năm từ 1 tỷ trở xuống thì
-phần sàn đã khấu trừ là nộp thừa, hộ xin hoàn. Trong phần tiền hàng có một phần "tạm tính" (khoản
+Tiền sàn VẪN tính vào ngưỡng 1 tỷ (doanh thu năm gồm cả phần sàn đã khấu trừ, nộp thay – Nghị định 68/2026/NĐ-CP Điều 8 khoản 1
+điểm b, sửa bởi 141/2026); phần thuế sàn đã khấu trừ (Nghị định 117/2025/NĐ-CP) được trừ khi tính số còn phải nộp, khấu trừ dư
+thì bù trừ / hoàn (NĐ 68 Điều 12 khoản 3); cả năm từ 1 tỷ trở xuống thì phần sàn đã khấu trừ là nộp thừa, hộ xin hoàn (Điều 12
+khoản 1). Năm 2026, GTGT còn được giảm 20% tỷ lệ khi xuất hóa đơn cho hàng hóa, dịch vụ thuộc diện giảm (Nghị quyết 204/2025/QH15)
+– Xì Mi không biết khoản nào có hóa đơn nên hiện CẢ HAI số: chưa giảm (tính cho chắc) và nếu có hóa đơn. Trong phần tiền hàng có một phần "tạm tính" (khoản
 không có dấu hiệu nào): cơ quan thuế vẫn tính là doanh thu cho tới khi chủ hộ chứng minh khác, nên Xì Mi cũng cộng vào, nhưng
 nói rõ phần đó bao nhiêu – chủ hộ xem lại các khoản đó là có thể hạ doanh thu xuống.
 
@@ -79,19 +81,22 @@ def thue_san_khau_tru(san, nganh):
 
 
 def uoc_tinh_thue(doanh_thu, nganh, nam, san=0):
-    """Thuế ước tính theo cách tính trên doanh thu (năm 2026). doanh_thu: doanh thu năm GỒM cả tiền sàn; san: phần bán qua sàn
-    (sàn đã khấu trừ thuế). Trả dict(gtgt, tncn, tong = thuế cả năm, san_khau_tru, con_nop = còn phải nộp, nop_thua, ghi_chu[])."""
+    """Thuế ước tính theo cách tính trên doanh thu. doanh_thu: doanh thu năm GỒM cả tiền sàn; san: phần bán qua sàn (sàn đã khấu trừ
+    thuế). Trả dict(gtgt, tncn, tong = thuế cả năm, san_khau_tru, con_nop = còn phải nộp, nop_thua, ghi_chu[], giam_gtgt = tỷ lệ
+    giảm GTGT năm đó (0 nếu không có), gtgt_hd / tong_hd = số GTGT / tổng nếu MỌI khoản có xuất hóa đơn và thuộc diện giảm)."""
     ng = ct.nguong(nam)
     tl = ct.TY_LE_NGANH[nganh]
     mien = ng["mien"]
     kt = thue_san_khau_tru(san, nganh) if san else dict(gtgt=0, tncn=0, tong=0)
     if doanh_thu <= mien:
         return dict(gtgt=0, tncn=0, tong=0, vuot=False, ty_le=tl, nguong=ng, giam_tncn=0.0, san_khau_tru=kt, con_nop=0,
-                    nop_thua=kt["tong"],
+                    nop_thua=kt["tong"], giam_gtgt=0.0, gtgt_hd=0, tong_hd=0,
                     ghi_chu=["Doanh thu năm từ 1 tỷ trở xuống: không nộp thuế GTGT, TNCN, nhưng vẫn phải thông báo doanh thu "
                              f"với cơ quan thuế (hạn {ct.han_thong_bao_doanh_thu(nam):%d/%m/%Y})."])
     gtgt = round(doanh_thu * tl["gtgt"], -3)  # vượt ngưỡng: GTGT tính trên TOÀN BỘ doanh thu
-    giam = ct.ty_le_giam_tncn(nam, doanh_thu)  # giảm 30% số thuế TNCN năm 2026, 2027 (GTGT không giảm)
+    giam = ct.ty_le_giam_tncn(nam, doanh_thu)  # giảm 30% số thuế TNCN năm 2026, 2027
+    giam_g = ct.ty_le_giam_gtgt(nam)  # năm 2026: giảm 20% tỷ lệ GTGT khi xuất hóa đơn cho hàng hóa, dịch vụ thuộc diện giảm
+    gtgt_hd = round(doanh_thu * tl["gtgt"] * (1 - giam_g), -3)
     ghi_chu = [f"GTGT {pt(tl['gtgt'])} tính trên toàn bộ doanh thu, không trừ 1 tỷ."]
     if doanh_thu > ng["tinh_theo_thu_nhap_tren"]:
         tncn = None
@@ -99,16 +104,36 @@ def uoc_tinh_thue(doanh_thu, nganh, nam, san=0):
                        "(doanh thu − chi phí có chứng từ); em chưa có chi phí nên chưa ước tính được phần này.")
     else:
         tncn = round((doanh_thu - mien) * tl["tncn"] * (1 - giam), -3)
+        ts = ct.thue_suat_theo_thu_nhap(doanh_thu)
         ghi_chu.append(f"TNCN {pt(tl['tncn'])} tính trên phần vượt 1 tỷ"
                        + (f", rồi giảm {pt(giam)} số thuế (Nghị quyết 43/2026/QH16, Nghị định 398/2026/NĐ-CP: năm 2026, 2027, "
                           "hộ doanh thu không quá 10 tỷ)" if giam else "")
-                       + ". Hộ cũng được chọn cách 15% × (doanh thu − chi phí có chứng từ) nếu có lợi hơn"
-                       + (" (cũng được giảm)." if giam else "."))
+                       + f". Hộ cũng được chọn cách {pt(ts)} × (doanh thu − chi phí có chứng từ) nếu có lợi hơn"
+                       + (", cũng được giảm 30%" if giam else "")
+                       + " – nhưng đã chọn cách này thì phải giữ 2 năm liền (Nghị định 68/2026 Điều 4 khoản 5).")
+        if doanh_thu > 3 * ct.TY:
+            ghi_chu.append("Doanh thu trên 3 tỷ: tính TNCN theo doanh thu chỉ được chọn từ năm 2027 (Luật 33/2026/QH16); năm trước "
+                           "đã tính theo thu nhập thì phải giữ đủ 2 năm, và Chính phủ còn quy định chi tiết thời gian giữ cách tính.")
+    if giam_g:
+        ghi_chu.append(f"Năm {nam}, khoản bán có xuất hóa đơn cho {tl['mo_ta_giam']} được giảm {pt(giam_g)} tỷ lệ GTGT "
+                       f"({pt(tl['gtgt'])} → {pt(tl['gtgt'] * (1 - giam_g))}) – {ct.GIAM_GTGT_CAN_CU}, áp dụng tới hết 31/12/{nam}.")
     con_gtgt = gtgt - kt["gtgt"]
     con_tncn = (tncn - kt["tncn"]) if tncn is not None else 0
     con = max(0, con_gtgt) + max(0, con_tncn)
     return dict(gtgt=gtgt, tncn=tncn, tong=gtgt + (tncn or 0), vuot=True, ty_le=tl, nguong=ng, giam_tncn=giam, san_khau_tru=kt,
-                con_nop=con, nop_thua=max(0, -con_gtgt) + max(0, -con_tncn), ghi_chu=ghi_chu)
+                con_nop=con, nop_thua=max(0, -con_gtgt) + max(0, -con_tncn), ghi_chu=ghi_chu,
+                giam_gtgt=giam_g, gtgt_hd=gtgt_hd if giam_g else gtgt, tong_hd=(gtgt_hd if giam_g else gtgt) + (tncn or 0))
+
+
+def dong_giam_gtgt(t, nam, g):
+    """Dòng giải thích GTGT nếu có xuất hóa đơn (năm có giảm 20% tỷ lệ), hoặc None."""
+    if not (t.get("vuot") and t.get("giam_gtgt")):
+        return None
+    tl = t["ty_le"]
+    moc = "khoảng" if tl.get("giam_gtgt") == "phan_lon" else "thấp nhất khoảng"
+    return (f"  – Năm {nam}, khoản bán **có xuất hóa đơn** cho {tl['mo_ta_giam']} được giảm {pt(t['giam_gtgt'])} tỷ lệ GTGT "
+            f"({pt(tl['gtgt'])} → {pt(tl['gtgt'] * (1 - t['giam_gtgt']))}): nếu mọi khoản đều vậy thì GTGT {moc} "
+            f"**{nv.tien(t['gtgt_hd'])}** ({ct.GIAM_GTGT_CAN_CU}). Khoản không xuất hóa đơn thì không được giảm.")
 
 
 def muc_canh_bao(doanh_thu, nam):
@@ -136,7 +161,7 @@ def _dong_doanh_thu(d, g):
     if d.get("so_ban_chiu"):
         s.append(f"• Bán chịu {g} ghi sổ nợ: **{nv.tien(d['ban_chiu'])}** – tính vào ngày bán dù chưa thu tiền (Nghị định 68 Điều 5)")
     if d.get("so_no_cu"):
-        s.append(f"• Nợ cũ khách trả (ghi trước khi dùng em, lúc bán chưa tính): **{nv.tien(d['no_cu'])}**")
+        s.append(f"• Nợ cũ khách trả (ghi trước khi dùng em, tính vào ngày bán): **{nv.tien(d['no_cu'])}**")
     if d.get("so_tra_hang"):
         s.append(f"• Trừ hàng khách trả lại: **−{nv.tien(d['tra_hang'])}** ({d['so_tra_hang']} lần)")
     if d.get("so_anh_nh"):
@@ -175,10 +200,14 @@ def tin_thue(d, nganh, g, G, ngan_hang=()):
     if t["vuot"]:
         s.append(f"⚠️ **Đã vượt 1 tỷ** – phải nộp thuế theo tỷ lệ ngành {tl['ten']}:")
         s.append(f"• GTGT {pt(tl['gtgt'])}: khoảng **{nv.tien(t['gtgt'])}**")
+        dg = dong_giam_gtgt(t, nam, g)
+        if dg:
+            s.append(dg)
         if t["tncn"] is not None:
             s.append(f"• TNCN {pt(tl['tncn'])} phần vượt 1 tỷ" + (f", đã giảm {pt(t['giam_tncn'])}" if t["giam_tncn"] else "")
                      + f": khoảng **{nv.tien(t['tncn'])}**")
-        s.append(f"• Tổng ước tính cả năm: **{nv.tien(t['tong'])}**" + ("" if t["tncn"] is not None else " (chưa gồm TNCN)"))
+        s.append(f"• Tổng ước tính cả năm: **{nv.tien(t['tong'])}**" + ("" if t["tncn"] is not None else " (chưa gồm TNCN)")
+                 + (f"; nếu mọi khoản có xuất hóa đơn và được giảm GTGT: khoảng **{nv.tien(t['tong_hd'])}**" if t["giam_gtgt"] else ""))
         if kt["tong"]:
             s.append(f"• Sàn TMĐT đã khấu trừ thay (ước tính): khoảng **{nv.tien(kt['tong'])}** → còn phải nộp khoảng "
                      f"**{nv.tien(t['con_nop'])}**" + (f"; nộp thừa khoảng {nv.tien(t['nop_thua'])} được bù trừ hoặc hoàn"
@@ -197,7 +226,7 @@ def tin_thue(d, nganh, g, G, ngan_hang=()):
             s.append(f"📈 Theo nhịp bán 90 ngày gần đây, cả năm có thể tới khoảng **{nv.tien(d['du_phong'])}** – **vượt 1 tỷ**. "
                      f"Vượt ngưỡng thì GTGT {pt(tl['gtgt'])} tính trên **toàn bộ** doanh thu (khoảng "
                      f"{nv.tien(round(d['du_phong'] * tl['gtgt'], -3))}), không chỉ phần vượt.")
-    s += ["", *[f"_{x}_" for x in t["ghi_chu"][1:] if t["vuot"]],
+    s += ["", *[f"_{x}_" for x in t["ghi_chu"][1:] if t["vuot"] and not x.startswith(f"Năm {nam}, khoản bán")],
           f"_Từ năm {nam + 1} (Luật 33/2026/QH16): hộ doanh thu tới 10 tỷ được chọn tính thuế theo doanh thu hoặc theo thu nhập._"
           if nam == 2026 else "",
           f"_Đây là số ước tính để {g} biết trước; số chính thức do {g} kê khai và cơ quan thuế xác định._"]
@@ -211,7 +240,9 @@ def tin_canh_bao(d, muc, nganh, g, G):
     if muc >= 1.0:
         t = uoc_tinh_thue(d["tong"], nganh, nam)
         dau = (f"🧾 {G} ơi, doanh thu {nam} em tính được là **{nv.tien(d['tong'])}**, **đã vượt ngưỡng 1 tỷ**. Năm nay hộ phải nộp "
-               f"GTGT {pt(tl['gtgt'])} trên toàn bộ doanh thu (khoảng {nv.tien(t['gtgt'])}) và TNCN, kê khai theo quy định.")
+               f"GTGT {pt(tl['gtgt'])} trên toàn bộ doanh thu (khoảng {nv.tien(t['gtgt'])}"
+               + (f"; khoản có xuất hóa đơn được giảm {pt(t['giam_gtgt'])} tỷ lệ" if t["giam_gtgt"] else "")
+               + ") và TNCN, kê khai theo quy định.")
     else:
         dau = (f"🧾 {G} ơi, doanh thu {nam} em tính được là **{nv.tien(d['tong'])}**, đã tới **{muc * 100:.0f}% ngưỡng 1 tỷ**. "
                f"Vượt 1 tỷ thì GTGT {pt(tl['gtgt'])} tính trên **toàn bộ** doanh thu, không chỉ phần vượt.")
@@ -253,7 +284,9 @@ def tin_nhac_han(d, han, con_ngay, nganh, g, G, quy=None, d_truoc=None):
         else:
             t = uoc_tinh_thue(d["tong"], nganh, nam, san=d["san_tmdt"])
             s.append(f"Trên 1 tỷ: thuế ước tính cả năm khoảng **{nv.tien(t['tong'])}**" + ("" if t["tncn"] is not None else
-                     " (chưa gồm TNCN)") + f". Nhắn **thuế năm nay** để xem chi tiết.")
+                     " (chưa gồm TNCN)")
+                     + (f" – nếu mọi khoản có xuất hóa đơn và được giảm GTGT {pt(t['giam_gtgt'])} tỷ lệ thì khoảng "
+                        f"**{nv.tien(t['tong_hd'])}**" if t["giam_gtgt"] else "") + f". Nhắn **thuế năm nay** để xem chi tiết.")
     if d.get("tam_tinh"):
         s.append(f"Trong đó **{nv.tien(d['tam_tinh'])}** đang tạm tính (khoản chưa rõ nguồn). Trước khi điền, {g} nhắn **xem khoản chưa rõ** "
                  f"– khoản nào là tiền nhà thì loại ra.")

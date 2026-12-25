@@ -71,7 +71,7 @@ COT_GD = ["ho", "thoi_gian", "so_tien", "nguoi_chuyen", "ngan_hang_gui", "loai",
           "ma_gd", "xac_nhan", "khoa_nguoi", "noi_dung", "la_vi"]
 # rut_vi / nop_tm: khoản rút tiền ví về / nộp tiền mặt vào là tiền chủ hộ ĐÃ BÁO / ĐÃ GHI (không cộng lại) – chỉ gắn cho từng khoản.
 # tu_chuyen: chủ hộ xác nhận khoản (hoặc tài khoản người chuyển) trùng họ tên là tài khoản của chính mình.
-# thu_no: khách trả nợ mua chịu – doanh thu đã tính lúc bán chịu (hoặc lúc trả, nếu là nợ cũ chưa tính) nên khoản tiền vào này
+# thu_no: khách trả nợ mua chịu – doanh thu đã tính lúc bán chịu (nợ cũ chưa tính thì ghi vào ngày bán lúc khách trả) nên khoản tiền vào này
 # không cộng lại. Chỉ gắn cho từng khoản, khi chủ hộ xác nhận đúng người nợ trả.
 NHAN_HOP_LE = {"ca_nhan", "tien_hang", "rut_vi", "nop_tm", "tu_chuyen", "thu_no"}
 NHAN_CHI_CHO_KHOAN = {"rut_vi", "nop_tm", "thu_no"}
