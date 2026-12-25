@@ -41,8 +41,10 @@ Bot chỉ hỏi khoản ≥ 200 ngàn không có dấu hiệu nào (chủ hộ t
 **Thuế và doanh thu (bản trước chung kết).** Mọi lệnh dưới đây chạy bằng quy tắc, không gọi AI, không tính lượt AI:
 - **thuế năm nay** (`thue_ho.py`, số liệu luật ở `cau_hinh_thue.py`): doanh thu năm = tiền hàng các ngân hàng đang xem + tiền mặt
   tự ghi, so với ngưỡng 1 tỷ; vượt thì ước tính GTGT (tỷ lệ × **toàn bộ** doanh thu) và TNCN (tỷ lệ × phần vượt 1 tỷ, rồi giảm 30% số thuế năm 2026–2027 theo Nghị quyết
-  43/2026/QH16, Nghị định 398/2026/NĐ-CP) theo ngành. Hạn thông báo doanh thu rơi vào cuối tuần thì dời sang ngày làm việc kế
-  tiếp (năm 2026: 01/02/2027).
+  43/2026/QH16, Nghị định 398/2026/NĐ-CP) theo ngành. Năm 2026, khoản bán có xuất hóa đơn cho hàng hóa, dịch vụ thuộc diện
+  giảm được giảm 20% tỷ lệ GTGT (Nghị quyết 204/2025/QH15) – bot hiện cả số chưa giảm và số nếu có hóa đơn. Hạn thông báo doanh thu,
+  khai quý rơi vào cuối tuần, ngày lễ, Tết thì dời sang ngày làm việc kế tiếp (năm 2026: 01/02/2027; quý 1 không bao giờ là 30/4).
+  Căn cứ đã đối chiếu văn bản gốc ghi ở đầu `cau_hinh_thue.py`.
   Bot tự báo khi doanh thu năm chạm 80% / 90% / 100% ngưỡng (mỗi mốc một lần mỗi năm).
 - **tiền mặt hôm nay 1tr2**, **xem tiền mặt**, **xóa tiền mặt vừa ghi**: ngân hàng không thấy tiền mặt, chủ hộ tự ghi để cộng vào
   doanh thu. “rút tiền mặt …” không bị ghi.
@@ -70,7 +72,8 @@ Bot chỉ hỏi khoản ≥ 200 ngàn không có dấu hiệu nào (chủ hộ t
   vào doanh thu đúng ngày (nguồn tự ghi `ban_chiu`). Gạch nợ → hỏi **tiền mặt / chuyển khoản / ghi nhầm**: chuyển khoản thì đánh dấu
   khoản tiền vào tương ứng (cùng số tiền, sau lúc ghi nợ, trong 7 ngày) là **khách trả nợ** (`thu_no`, không cộng lần nữa); chưa thấy
   tiền về thì nhớ để hỏi khi tiền về; ghi nhầm thì bỏ luôn phần doanh thu bán chịu. Khoản nợ ghi **trước** khi dùng Xì Mi (sổ nợ mẫu,
-  hoặc ghi ở bản cũ) chưa được tính lúc bán → tính vào **ngày khách trả** (nguồn `no_cu`), đúng một lần.
+  hoặc ghi ở bản cũ) chưa được tính lúc bán → khi khách trả mới ghi, nhưng vào **ngày bán** (ngày ghi nợ – Nghị định 68 Điều 5;
+  bán năm trước thì là doanh thu năm trước, không cộng năm nay; nguồn `no_cu`), đúng một lần.
 - **Khách trả hàng.** “chị Ba trả lại hàng 100k”, “khách trả 2 món 60k” → trừ doanh thu ngày trả (hàng bán bị trả lại không tính
   doanh thu – cùng điều). Khách đang nợ → hỏi hoàn tiền hay bớt vào nợ; phần nợ cũ chưa tính thì bớt mà không trừ. “Chị Ba trả 100
   ngàn” (không có chữ hàng/đồ/món/hoàn tiền) vẫn là gạch nợ.
@@ -82,7 +85,7 @@ Bot chỉ hỏi khoản ≥ 200 ngàn không có dấu hiệu nào (chủ hộ t
   khoản, số tiền, nội dung) – đúng những gì người trả nợ thấy khi quét. Thử bằng tài khoản thật: xem `DOC_TRUOC_KHI_CHAY.md`.
 - **Tổng kết tối hỏi tối đa 2 khoản chưa rõ** trong ngày (lớn nhất trước), nhắn số là trả lời; khoản còn lại vẫn tạm tính.
 - **Nhắc hạn**: còn 7 ngày và 1 ngày tới hạn báo doanh thu năm (2026: 01/02/2027) – kèm con số để điền; hộ trên 1 tỷ thêm nhắc khai
-  thuế quý (hạn cuối tháng đầu quý sau, cuối tuần dời sang thứ Hai). Bot không nộp thay (phải là đại lý thuế).
+  thuế quý (hạn cuối tháng đầu quý sau, rơi vào cuối tuần / ngày lễ thì dời sang ngày làm việc kế tiếp). Bot không nộp thay (phải là đại lý thuế).
 - **Ngày thiếu**: mỗi tuần một lần, các ngày không có tiền vào nào và không ghi gì → hỏi nghỉ bán hay quên ghi tiền mặt. Lệnh:
   **tiền mặt ngày 15/12 500k**, **nghỉ ngày 15/12**, **tôi nghỉ chủ nhật** (nhớ thứ nghỉ cố định), **bỏ nghỉ chủ nhật**.
 - **Dữ liệu là của chủ hộ**: **Xì Mi giữ gì của tôi**; **sửa khoản 200k** (đổi nhãn một khoản: tiền hàng / cá nhân / tự chuyển /
@@ -95,7 +98,7 @@ Bot chỉ hỏi khoản ≥ 200 ngàn không có dấu hiệu nào (chủ hộ t
   ngân hàng đang nối → không ghi (tránh cộng 2 lần); khoản đã ghi từ ảnh trước → bỏ qua; **xóa ảnh ngân hàng vừa ghi**. Ảnh được gửi
   nguyên cho AI đọc (không che trước được) – khác các câu hỏi thường. Đọc ảnh dùng Claude, hoặc Gemini nếu chỉ có khóa Gemini (gói
   miễn phí: Google được dùng dữ liệu gửi lên → đừng gửi ảnh thật của khách).
-- Chưa làm: tải **sao kê** lên (bot Zalo chưa rõ có nhận tệp không; cần trang web riêng) – tạm dùng ảnh chụp.
+- **File sao kê**: gửi file Excel/CSV vào Zalo → ghi (ngân hàng chưa nối) hoặc đối soát (ngân hàng đang nối) – xem bảng trên.
 
 **Vận hành và dữ liệu (bản trước chung kết).**
 - Mỗi máy Zalo tối đa `XI_MI_GIOI_HAN_AI` câu cần AI mỗi ngày (mặc định 10; `0` = không giới hạn, chỉ dùng khi tập dượt).
