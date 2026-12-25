@@ -40,7 +40,9 @@ def dong_tien(ma, gd_tat_ca: pd.DataFrame, now: datetime, ky="thang_nay", ngay=N
     g = gd_tat_ca[gd_tat_ca["ho"] == ma]
     s = sl.so_lieu(ma, now, None, g)
     trong = [x for x in s["giao_dich"] if a <= x["thoi_gian"] < b + timedelta(seconds=1)]
-    ban = g[~g["loai"].isin(nv.LOAI_NOI_BO)]
+    # thu = tiền bán hàng vào tài khoản: gồm tiền sàn TMĐT trả về (tiền bán online); không gồm khoản rút ví về chưa hỏi (tiền đã
+    # nằm trong ví, không phải khoản bán mới) và các khoản nội bộ (tự chuyển, giải ngân, hoàn tiền, tiền cá nhân)
+    ban = g[~g["loai"].isin(nv.LOAI_NOI_BO - {"san_tmdt", "thu_no"}) & ~nv.la_chuyen_tui(g)]  # thu − chi theo TIỀN: khách trả nợ là tiền vào thật
     ban = ban[(ban["thoi_gian"] >= a) & (ban["thoi_gian"] < b + timedelta(seconds=1))]
     thu = int(ban["so_tien"].sum())
     cong = {}
@@ -183,10 +185,12 @@ SO_NO_MAU = {
 
 
 def so_no_mau(ma, now: datetime):
+    """Sổ nợ mẫu của hộ: nợ ghi TRƯỚC khi dùng Xì Mi nên doanh thu của các lần bán chịu này chưa nằm trong sổ Xì Mi
+    (chua_tinh = cả khoản) → khi khách trả, Xì Mi tính doanh thu vào ngày trả."""
     ds = []
     for i, (ten, so_tien, ghi_chu) in enumerate(SO_NO_MAU.get(ma, [])):
         luc = now - timedelta(days=3 + 2 * i)
-        ds.append(dict(id=f"mau{i}", ten=ten, con_lai=so_tien, ngay_ghi=luc.strftime("%d/%m/%Y"), ghi_chu=ghi_chu,
+        ds.append(dict(id=f"mau{i}", ten=ten, con_lai=so_tien, ngay_ghi=luc.strftime("%d/%m/%Y"), ghi_chu=ghi_chu, chua_tinh=so_tien,
                        lich_su=[dict(luc=luc.strftime("%d/%m %H:%M"), them=so_tien, ghi_chu=ghi_chu)]))
     return ds
 
@@ -221,28 +225,81 @@ def tim_no(ds, ten):
     return None
 
 
-def ghi_no(ds, ten, so_tien, now: datetime, ghi_chu=None):
-    """Thêm (hoặc cộng dồn) một khoản khách nợ. Trả (bản ghi, đã có từ trước?)."""
+def ghi_no(ds, ten, so_tien, now: datetime, ghi_chu=None, chua_tinh=0, ngay_ban=None):
+    """Thêm (hoặc cộng dồn) một khoản khách nợ. chua_tinh: phần doanh thu CHƯA cộng vào sổ Xì Mi (bán từ năm trước không nhớ
+    ngày → 0, vì doanh thu thuộc năm trước; bán năm nay đã ghi doanh thu ngày bán → 0). Trả (bản ghi, đã có từ trước?)."""
     x = tim_no(ds, ten)
+    muc = dict(luc=now.strftime("%d/%m %H:%M"), them=int(so_tien), ghi_chu=ghi_chu, **({"ngay_ban": ngay_ban} if ngay_ban else {}))
     if x:
+        x["chua_tinh"] = globals()["chua_tinh"](x) + int(chua_tinh)  # đọc trước khi cộng nợ (khoản cũ thiếu trường = còn nợ)
         x["con_lai"] += int(so_tien)
-        x["lich_su"].append(dict(luc=now.strftime("%d/%m %H:%M"), them=int(so_tien), ghi_chu=ghi_chu))
+        x["lich_su"].append(muc)
         return x, True
     x = dict(id=uuid.uuid4().hex[:6], ten=ten, con_lai=int(so_tien), ngay_ghi=now.strftime("%d/%m/%Y"), ghi_chu=ghi_chu,
-             lich_su=[dict(luc=now.strftime("%d/%m %H:%M"), them=int(so_tien), ghi_chu=ghi_chu)])
+             chua_tinh=int(chua_tinh), lich_su=[muc])
     ds.append(x)
     return x, False
 
 
+def chua_tinh(x):
+    """Phần của khoản nợ x mà doanh thu CHƯA nằm trong sổ Xì Mi. Khoản nợ ghi trước bản 24/12/2026 (chưa có trường chua_tinh):
+    lúc đó ghi nợ chưa cộng doanh thu → coi cả số còn nợ là chưa tính."""
+    v = x.get("chua_tinh")
+    return int(x["con_lai"]) if v is None else int(v)
+
+
 def tra_no(ds, ten, so_tien=None, now: datetime | None = None):
-    """Gạch nợ (so_tien=None: trả hết). Trả (bản ghi, số đã gạch) hoặc (None, 0) nếu không tìm thấy."""
+    """Gạch nợ (so_tien=None: trả hết). Phần của khoản nợ mà doanh thu chưa tính (nợ cũ ghi trước khi dùng Xì Mi) được tính vào
+    ngày trả: ghi ở lich_su[-1]["tinh_khi_tra"]. Trả (bản ghi, số đã gạch) hoặc (None, 0) nếu không tìm thấy."""
     x = tim_no(ds, ten)
     if not x:
         return None, 0
     gach = x["con_lai"] if not so_tien else min(int(so_tien), x["con_lai"])
+    ct_ = chua_tinh(x)
     x["con_lai"] -= gach
-    x["lich_su"].append(dict(luc=(now or datetime.now()).strftime("%d/%m %H:%M"), tra=gach))
+    tinh = min(gach, ct_)
+    x["chua_tinh"] = ct_ - tinh
+    x["lich_su"].append(dict(luc=(now or datetime.now()).strftime("%d/%m %H:%M"), tra=gach, tinh_khi_tra=tinh))
     return x, gach
+
+
+def bot_no(ds, ten, so_tien, now: datetime, giam_chua_tinh=0, ly_do="ghi_nham"):
+    """Bớt nợ KHÔNG phải vì khách trả tiền: chủ hộ ghi nhầm, hoặc khách trả lại hàng nên bớt vào nợ. giam_chua_tinh: phần bớt nằm
+    trong doanh thu chưa tính (không tính nữa). Trả (bản ghi, số đã bớt) hoặc (None, 0)."""
+    x = tim_no(ds, ten)
+    if not x:
+        return None, 0
+    ct_ = chua_tinh(x)
+    bot = min(int(so_tien), x["con_lai"])
+    x["con_lai"] -= bot
+    giam = min(int(giam_chua_tinh), bot, ct_)
+    x["chua_tinh"] = ct_ - giam
+    x["lich_su"].append(dict(luc=now.strftime("%d/%m %H:%M"), bot=bot, ly_do=ly_do))
+    return x, bot
+
+
+def luc_ghi_cuoi(x, now: datetime):
+    """Lúc chủ hộ ghi lần nợ GẦN NHẤT của khoản nợ x (lich_su "dd/mm HH:MM", năm suy từ now). Khoản tiền vào TRƯỚC lúc đó không thể
+    là tiền trả cho lần nợ đó. Không đọc được → None."""
+    for m in reversed(x.get("lich_su") or []):
+        if m.get("them"):
+            try:
+                t = datetime.strptime(f"{m['luc']} {now.year}", "%d/%m %H:%M %Y")
+            except (ValueError, KeyError):
+                return None
+            return t.replace(year=now.year - 1) if t > now + timedelta(days=1) else t
+    return None
+
+
+def khop_ghi_chu_no(noi_dung, ds):
+    """Nội dung chuyển khoản có "TRA NO <tên>" (mã QR đòi nợ của Xì Mi điền sẵn) → người nợ trong sổ, không thì None."""
+    t = " " + re.sub(r"[^a-z0-9]+", " ", bo_dau(str(noi_dung or "")).lower()) + " "
+    if " tra no " not in t:
+        return None
+    for x in ds:
+        if x["con_lai"] > 0 and f" {chuan_ten(x['ten']).lower()} " in t:
+            return x
+    return None
 
 
 def xem_no(ds, gd_ho: pd.DataFrame | None = None, now: datetime | None = None):
@@ -267,13 +324,15 @@ def khop_tra_no(ds, gd_ho: pd.DataFrame, now: datetime, so_gio=24):
     (tên người chuyển có thể là người nhà nên KHÔNG tự gạch). Bỏ qua số tiền khách hay chuyển."""
     pho_bien = so_tien_pho_bien(gd_ho, now)
     con = {x["con_lai"]: x for x in ds if x["con_lai"] > 0 and x["con_lai"] not in pho_bien}
-    if not con:
+    if not any(x["con_lai"] > 0 for x in ds):
         return []
     v = gd_ho[(gd_ho["loai"] == "ban_hang") & (gd_ho["thoi_gian"] > now - timedelta(hours=so_gio)) & (gd_ho["thoi_gian"] <= now)]
     out = []
     for r in v.itertuples():
-        x = con.get(int(r.so_tien))
+        x = khop_ghi_chu_no(getattr(r, "noi_dung", ""), ds) or con.get(int(r.so_tien))
         if x and all(o["ten"] != x["ten"] for o in out):
             out.append(dict(ten=x["ten"], so_tien_hien_thi=nv.tien(int(r.so_tien)), luc=nv.gio(r.thoi_gian),
-                            ngay=f"{r.thoi_gian.day}/{r.thoi_gian.month}", nguoi_chuyen_da_che=str(r.nguoi_chuyen).replace("*", "•")))
+                            ngay=f"{r.thoi_gian.day}/{r.thoi_gian.month}", nguoi_chuyen_da_che=str(r.nguoi_chuyen).replace("*", "•"),
+                            so_tien=int(r.so_tien), ma_gd=str(getattr(r, "ma_gd", "") or ""),
+                            ma_nh=str(getattr(r, "ma_nh", "") or "")))
     return out

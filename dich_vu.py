@@ -1,4 +1,4 @@
-"""Dịch vụ thông tin cho TIỂU THƯƠNG – "Ngân hàng Demo" (GIẢ LẬP, không phải quy trình của ngân hàng thật).
+"""Dịch vụ thông tin cho TIỂU THƯƠNG – "Ngân hàng A" (GIẢ LẬP, không phải quy trình của ngân hàng thật).
 
 - Sổ tay hướng dẫn những việc trợ lý KHÔNG làm thay được trong Zalo (chỉ hướng dẫn: làm ở đâu, các bước, giấy tờ, lưu ý an toàn).
   Không có đường link; số tổng đài là số giả lập.
@@ -16,7 +16,7 @@ import nghiep_vu as nv
 from tri_thuc import bo_dau
 
 TONG_DAI = "1800 0000"
-TONG_DAI_HIEN_THI = "1800 0000 (số giả lập của Ngân hàng Demo, 24/7)"
+TONG_DAI_HIEN_THI = "1800 0000 (số giả lập của Ngân hàng A, 24/7)"
 GIO_QUAY = "Thứ Hai đến Thứ Bảy, 7 giờ 30 – 17 giờ"
 NGUONG_BAO_TIEN_TOI_THIEU = 50_000  # báo từng khoản nhỏ hơn mức này sẽ quá ồn với quán ăn (50 khoản/ngày)
 CHI_HUONG_DAN = "Em chỉ hướng dẫn, không làm thay được trong Zalo."
@@ -25,7 +25,7 @@ CHI_HUONG_DAN = "Em chỉ hướng dẫn, không làm thay được trong Zalo."
 SO_TAY = [
     dict(ma="qr_nhan_tien", ten="Tạo và in mã QR nhận tiền cho sạp", noi_o="làm trong app hoặc tại quầy",
          tu_khoa="ma qr nhan tien in qr bang qr dan o sap quet ma tao qr qr thanh toan khach quet",
-         buoc=["1. Mở app Ngân hàng Demo, chọn “Nhận tiền” rồi “Mã QR của tôi”.",
+         buoc=["1. Mở app Ngân hàng A, chọn “Nhận tiền” rồi “Mã QR của tôi”.",
                "2. Chọn đúng tài khoản kinh doanh (tên hộ kinh doanh).",
                "3. Bấm “Lưu ảnh” để in, hoặc ra quầy xin bảng QR in sẵn."],
          luu_y="Thỉnh thoảng kiểm tra bảng QR ở sạp có bị dán đè mã khác không; khách quét phải thấy đúng tên hộ của mình."),
@@ -33,7 +33,7 @@ SO_TAY = [
          tu_khoa="loa bao tien loa thong bao tien ve loa doc tien dang ky loa cai loa",
          buoc=["1. Trong app chọn “Tiện ích” rồi “Loa báo tiền”, hoặc ra quầy đăng ký.",
                "2. Nhận loa tại quầy; nhân viên kết nối loa với tài khoản kinh doanh ngay tại quầy."],
-         luu_y="Ngân hàng Demo không nhắn Zalo hay gọi điện mời cài loa, không cử người tới cài ứng dụng vào điện thoại. "
+         luu_y="Ngân hàng A không nhắn Zalo hay gọi điện mời cài loa, không cử người tới cài ứng dụng vào điện thoại. "
                "Ai làm vậy là lừa đảo để chiếm điện thoại."),
     dict(ma="kiem_tra_bill", ten="Khi khách đưa bill chuyển khoản", noi_o="kiểm tra ngay trong Zalo hoặc app",
          tu_khoa="bill chuyen khoan bill gia khach dua bill anh chup man hinh chuyen tien thanh cong kiem tra tien vao",
@@ -46,14 +46,14 @@ SO_TAY = [
          buoc=["1. Ra quầy, mang giấy chứng nhận đăng ký hộ kinh doanh và căn cước của chủ hộ.",
                "2. Nhân viên cập nhật tài khoản kinh doanh đúng tên hộ theo giấy đăng ký."],
          luu_y="Từ 1/3/2026, tài khoản dùng cho kinh doanh phải đúng tên hộ theo giấy đăng ký. Thủ tục chi tiết theo hướng dẫn tại quầy."),
-    dict(ma="chuyen_tien_app", ten="Chuyển tiền trả mối hàng trong app", noi_o="làm trong app Ngân hàng Demo",
+    dict(ma="chuyen_tien_app", ten="Chuyển tiền trả mối hàng trong app", noi_o="làm trong app Ngân hàng A",
          tu_khoa="chuyen tien tra moi hang chuyen khoan trong app tra tien hang chuyen tien cho moi cach chuyen",
          buoc=["1. Mở app, chọn “Chuyển tiền”, quét mã QR của mối hoặc nhập số tài khoản.",
                "2. Kiểm tra kỹ TÊN người nhận hiện trên màn hình.",
                "3. Nhập số tiền, nội dung, rồi xác thực bằng vân tay hoặc khuôn mặt."],
          luu_y="Chuyển khoản trên app miễn phí (Biểu phí Mục 2). Không ai được yêu cầu chị đọc mã xác thực. "
                "Muốn khỏi quên, chị nhờ em đặt lời nhắc trả mối."),
-    dict(ma="thanh_toan_hoa_don", ten="Trả tiền điện, nước, internet", noi_o="làm trong app Ngân hàng Demo",
+    dict(ma="thanh_toan_hoa_don", ten="Trả tiền điện, nước, internet", noi_o="làm trong app Ngân hàng A",
          tu_khoa="thanh toan hoa don tien dien tien nuoc internet dong tien dien tra hoa don",
          buoc=["1. Mở app, chọn “Thanh toán hóa đơn”, chọn loại hóa đơn và nhà cung cấp.",
                "2. Nhập mã khách hàng in trên hóa đơn, kiểm tra tên và số tiền.",
@@ -61,7 +61,7 @@ SO_TAY = [
          luu_y="Chị có thể nhờ em nhắc ngày đóng tiền điện, nước hằng tháng."),
     dict(ma="nop_tien_mat", ten="Nộp tiền mặt vào tài khoản", noi_o="tại quầy hoặc máy nộp tiền",
          tu_khoa="nop tien mat gui tien mat vao tai khoan nop tien vao tai khoan may nop tien nap tien mat nap tien vo tai khoan",
-         buoc=["1. Ra quầy giao dịch (mang căn cước) hoặc tới máy nộp tiền tự động của Ngân hàng Demo.",
+         buoc=["1. Ra quầy giao dịch (mang căn cước) hoặc tới máy nộp tiền tự động của Ngân hàng A.",
                "2. Đọc số tài khoản kinh doanh, kiểm tra tên tài khoản trước khi nộp.",
                "3. Giữ biên nhận; tiền vào tài khoản em báo được ngay."],
          luu_y=f"Quầy làm việc {GIO_QUAY}."),
@@ -93,7 +93,7 @@ SO_TAY = [
          buoc=["1. Thấu chi cho phép chi vượt số dư trong một hạn mức, dùng khi cần vốn hàng gấp.",
                "2. Đăng ký qua cán bộ tín dụng; điều kiện và hạn mức do ngân hàng thẩm định."],
          luu_y="Em hẹn cán bộ tín dụng gọi tư vấn được."),
-    dict(ma="gui_tiet_kiem", ten="Gửi tiết kiệm trong app", noi_o="làm trong app Ngân hàng Demo",
+    dict(ma="gui_tiet_kiem", ten="Gửi tiết kiệm trong app", noi_o="làm trong app Ngân hàng A",
          tu_khoa="gui tiet kiem mo so tiet kiem tiet kiem online gui tien co ky han rut tiet kiem tat toan so",
          buoc=["1. Mở app, chọn “Tiết kiệm” rồi “Mở tiết kiệm trực tuyến”.",
                "2. Chọn kỳ hạn và số tiền, xem tiền lãi dự kiến.",
@@ -110,9 +110,9 @@ SO_TAY = [
                f"2. Quầy giao dịch: {GIO_QUAY}.",
                "3. Muốn gặp người thật ngay trong Zalo thì nhắn “gặp nhân viên”."],
          luu_y="Nhân viên thật không bao giờ hỏi mật khẩu hay mã xác thực."),
-    dict(ma="sao_ke", ten="Xem và tải sao kê tài khoản (để đối chiếu, khai thuế)", noi_o="làm trong app Ngân hàng Demo",
+    dict(ma="sao_ke", ten="Xem và tải sao kê tài khoản (để đối chiếu, khai thuế)", noi_o="làm trong app Ngân hàng A",
          tu_khoa="sao ke xuat sao ke in sao ke lich su giao dich tai sao ke file excel csv doi chieu sao ke tai khoan",
-         buoc=["1. Mở app Ngân hàng Demo, chọn “Lịch sử”.",
+         buoc=["1. Mở app Ngân hàng A, chọn “Lịch sử”.",
                "2. Chọn kỳ (hôm nay, 7 ngày, 30 ngày) và lọc tiền vào hoặc tiền ra.",
                "3. Bấm “Tải sao kê” để lưu file mở bằng Excel.",
                "4. Cần sao kê có dấu ngân hàng thì ra quầy giao dịch."],
@@ -170,7 +170,7 @@ def lai_suat(so_tien=None, ky_han_thang=None):
     bang = [dict(ky_han=f"{t} tháng", lai_suat_hien_thi=f"{nv.pt(r)}%/năm") for t, r in LAI_SUAT_TIET_KIEM.items()]
     out = dict(bang_lai_suat=bang, khong_ky_han_hien_thi=f"{nv.pt(LAI_SUAT_KHONG_KY_HAN)}%/năm",
                ap_dung_tu=NGAY_AP_DUNG_LAI_SUAT,
-               ghi_chu="Bảng giả lập của Ngân hàng Demo, gửi trực tuyến trong app, lãi trả cuối kỳ. Rút trước hạn chỉ hưởng lãi "
+               ghi_chu="Bảng giả lập của Ngân hàng A, gửi trực tuyến trong app, lãi trả cuối kỳ. Rút trước hạn chỉ hưởng lãi "
                        "không kỳ hạn. Em chỉ cung cấp thông tin, không mở sổ thay được.")
     if ky_han_thang is not None:
         t = int(ky_han_thang)
@@ -214,7 +214,9 @@ DANH_MUC = [
 ]
 
 
-def danh_muc(g):
+def danh_muc(g, ben_thu_ba=False):
     dong = "\n".join(f"{bt} **{ten}**: {vd}" for bt, ten, vd in DANH_MUC)
     return (f"Em giúp được {g} những việc sau, cứ nhắn tự nhiên hoặc nói:\n{dong}\n\n"
-            "_Em không chuyển tiền, không hỏi mật khẩu hay mã xác thực, không gửi link._")
+            + ("_Em không chuyển tiền, không hỏi mật khẩu hay mã xác thực; chỉ gửi đường dẫn tới trang ngân hàng khi "
+               f"{g} nhắn “kết nối ngân hàng”._" if ben_thu_ba else
+               "_Em không chuyển tiền, không hỏi mật khẩu hay mã xác thực, không gửi link._"))

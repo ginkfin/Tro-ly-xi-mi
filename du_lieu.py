@@ -14,7 +14,7 @@ import pandas as pd
 from am_lich import am_sang_duong
 
 TZ = ZoneInfo("Asia/Ho_Chi_Minh")
-NGAN_HANG = "Ngân hàng Demo"
+NGAN_HANG = "Ngân hàng A"
 
 HO_MAU = {
     "lan": dict(ten="Chị Lan", goi="chị", nghe="Quán bún", mo_ta="Bán buổi sáng, nhiều giao dịch nhỏ"),
@@ -22,7 +22,7 @@ HO_MAU = {
     "hoa": dict(ten="Cô Hoa", goi="cô", nghe="Sạp vải", mo_ta="Mới mở tài khoản 4 tháng, bán theo mùa Tết, mùa cưới"),
 }
 
-# Khoản vay giả lập (Hợp đồng mẫu của "Ngân hàng Demo")
+# Khoản vay giả lập (Hợp đồng mẫu của "Ngân hàng A")
 KHOAN_VAY = {
     "lan": dict(so_hd="HDV-2026-0315-***", goc=60_000_000, ngay_giai_ngan=date(2026, 3, 15),
                 so_ky=24, lai_suat=0.095, ngay_tra=25),

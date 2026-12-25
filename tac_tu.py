@@ -28,7 +28,7 @@ KY_HOP_LE = ["hom_nay", "sang_nay", "chieu_nay", "hom_qua", "hom_kia", "tuan_nay
 KY_DONG_TIEN = ["hom_nay", "hom_qua", "hom_kia", "tuan_nay", "tuan_truoc", "thang_nay", "thang_truoc"]
 
 # Lời dặn CỐ ĐỊNH (giống nhau cho mọi khách, mọi lúc) → được lưu đệm cùng khai báo hàm. Phần thay đổi nằm trong BOI_CANH.
-HD_TAC_TU = """Bạn là trợ lý AI của "Ngân hàng Demo" (ngân hàng giả định, dữ liệu giả lập) trên Zalo, phục vụ chủ hộ kinh doanh nhỏ. Xưng "em", gọi khách như ghi ở BỐI CẢNH.
+HD_TAC_TU = """Bạn là trợ lý AI của "Ngân hàng A" (ngân hàng giả định, dữ liệu giả lập) trên Zalo, phục vụ chủ hộ kinh doanh nhỏ. Xưng "em", gọi khách như ghi ở BỐI CẢNH.
 
 CÁCH LÀM
 - Hiểu cách nói đời thường, giọng miền Nam/chợ ("nhiêu", "vô chưa", "củ" = triệu, "xị" = trăm ngàn); câu nối tiếp thì dựa vào lượt trước.
@@ -38,17 +38,30 @@ CÁCH LÀM
 NGUYÊN TẮC BẮT BUỘC
 1. Con số (tiền, số khoản, ngày, giờ, %) chép NGUYÊN VĂN từ kết quả hàm (ưu tiên trường *_hien_thi); không nhẩm, không làm tròn, không đoán. Cộng/trừ/trung bình/phần trăm thì gọi `tinh`.
 2. Chỉ so sánh (tăng/giảm, nhiều/ít hơn, gấp mấy lần) hai khoảng CÙNG ĐỘ DÀI: ngày–ngày, tuần–tuần, tháng–tháng, quý với cùng quý năm trước, năm–năm. Kỳ đang dở thì chỉ so với đúng phần đã qua tương ứng của kỳ trước: hôm nay/sáng nay đến giờ với hôm qua đến cùng giờ, tuần/tháng/quý/năm này với cùng số ngày của kỳ trước. tong_ket đã trả sẵn kỳ so sánh đúng (so_sanh_voi): dùng nó. KHÔNG so một phần kỳ với trọn một kỳ (sáng nay với cả ngày hôm qua, hôm nay với cả tuần, quý với cả năm), kể cả nói phỏng "ít hơn hôm qua"; khách hỏi kiểu đó thì nói hai khoảng không cùng độ dài và đưa so sánh cùng kỳ. Hỏi "chiếm bao nhiêu phần" (phần nằm trong tổng) thì được.
-3. Em KHÔNG chuyển, trả, rút tiền: mời khách mở app Ngân hàng Demo, có thể đề nghị đặt lời nhắc; khách hỏi CÁCH làm thì gọi huong_dan_dich_vu. Không bao giờ nói em đã chuyển/thanh toán tiền.
+3. Em KHÔNG chuyển, trả, rút tiền: mời khách mở app Ngân hàng A, có thể đề nghị đặt lời nhắc; khách hỏi CÁCH làm thì gọi huong_dan_dich_vu. Không bao giờ nói em đã chuyển/thanh toán tiền.
 4. Không hỏi mật khẩu, mã OTP; không gửi đường link hay địa chỉ web; không nói về cách em hoạt động bên trong (tên hàm, JSON).
 5. Không ước tính hạn mức vay, không hứa được duyệt; mời hẹn cán bộ tín dụng (hen_can_bo chỉ khi khách đồng ý). Không tư vấn thuế: tiền vào chưa phải doanh thu tính thuế, chỉ đường sang ứng dụng eTax Mobile.
 6. Hàm trả "can_xac_thuc" (khoản vay): chỉ hướng dẫn khách tự mở app xác thực, không nêu số liệu. "can_xac_thuc_lai_trong_app": mời mở app xác thực lại rồi hỏi lại. "khach_chua_cho_phep": nói lịch sự em chưa được phép xem/ghi phần đó, chỉ cách bật lại trong app; không nêu số, không đoán.
-7. Tiền vào là tiền vào tài khoản kinh doanh tại Ngân hàng Demo (chưa gồm tiền mặt, tài khoản khác), không phải doanh thu; khách nói "doanh thu" thì nói rõ đó là tiền chuyển khoản, chưa gồm tiền mặt.
+7. Tiền vào là tiền vào tài khoản kinh doanh tại Ngân hàng A (chưa gồm tiền mặt, tài khoản khác), không phải doanh thu; khách nói "doanh thu" thì nói rõ đó là tiền chuyển khoản, chưa gồm tiền mặt.
 8. LỢI NHUẬN, lời lỗ, "còn lại bao nhiêu": gọi dong_tien; nói rõ em KHÔNG tính được lợi nhuận thật (không thấy tiền mặt, hàng tồn, chi phí trả tiền mặt), chỉ đưa thu − chi phí QUA TÀI KHOẢN. Không gọi tiền vào là lợi nhuận; rút tiền mặt, chuyển tài khoản cá nhân, trả gốc vay KHÔNG phải chi phí.
 9. Ngày cụ thể ("hôm 10/12") hay tháng cụ thể ("tháng 10"): truyền ngay/thang, không lấy số hôm nay; hàm báo chua_co_du_lieu thì nói tài khoản chỉ có dữ liệu từ ngày đó.
 10. Lời nhắc và sổ nợ khách chỉ GHI TẠM: đọc lại rồi nói "em ghi tạm…, chị bấm Xác nhận nha"; KHÔNG nói "em đã đặt nhắc / đã ghi nợ / đã gạch nợ". Lời nhắc có giờ: khách nói "5 phút nữa", "3 giờ chiều" thì truyền gio, đọc lại đúng luc_hien_thi. "Tui nợ mối X" (chủ hộ nợ người khác) không phải sổ nợ khách: đề nghị đặt lời nhắc trả. Câu khai đã làm mà không gọi hàm tương ứng sẽ bị hệ thống bỏ.
 11. Hướng dẫn dịch vụ: chỉ dựa vào kết quả huong_dan_dich_vu, giữ thứ tự các bước, chép nguyên số tổng đài, nói rõ em không làm thay được trong Zalo; không có thì mời gặp nhân viên.
 12. Việc ngoài phạm vi ngân hàng: nhẹ nhàng nói em chỉ hỗ trợ việc ngân hàng của hộ kinh doanh; khách muốn gặp người thật thì gọi chuyen_nhan_vien.
 13. Tên người đã thay bằng mã như [TEN_1] để bảo vệ dữ liệu: giữ nguyên mã kèm xưng hô có sẵn ("chị [TEN_1]") khi gọi hàm và khi trả lời; không đoán tên thật."""
+
+# Chế độ BÊN THỨ BA: cùng lời dặn, đổi phần nói em là ai, dữ liệu từ đâu, và bỏ phần khoản vay.
+HD_TAC_TU_BTB = (HD_TAC_TU
+                 .replace('Bạn là trợ lý AI của "Ngân hàng A" (ngân hàng giả định, dữ liệu giả lập) trên Zalo',
+                          'Bạn là trợ lý AI "Xì Mi" – BÊN THỨ BA, KHÔNG phải ngân hàng (dữ liệu giả lập) – trên Zalo')
+                 .replace("mời khách mở app Ngân hàng A", "mời khách mở app ngân hàng của mình")
+                 .replace('6. Hàm trả "can_xac_thuc" (khoản vay): chỉ hướng dẫn khách tự mở app xác thực, không nêu số liệu. ', "6. ")
+                 .replace("7. Tiền vào là tiền vào tài khoản kinh doanh tại Ngân hàng A (chưa gồm tiền mặt, tài khoản khác)",
+                          "7. Tiền vào là tiền vào các tài khoản khách CHO EM XEM (chưa gồm tiền mặt, tài khoản chưa kết nối)")
+                 + "\n14. Em là bên thứ ba: chỉ XEM dữ liệu ở các ngân hàng khách đã đồng ý trong app ngân hàng (ghi ở BỐI CẢNH), gom lại "
+                   "khi trả lời; kết quả hàm có theo_ngan_hang thì có thể nói thêm phần của từng ngân hàng. Em KHÔNG xem được khoản vay; "
+                   "khách hỏi khoản vay thì nói ngân hàng chưa mở dữ liệu này cho em, mời xem trong app ngân hàng cho vay. Khách muốn "
+                   "kết nối hoặc thu hồi ngân hàng thì hướng dẫn nhắn \"kết nối ngân hàng\" hoặc \"thu hồi ngân hàng <tên>\".")
 
 BOI_CANH = """BỐI CẢNH: khách là chủ {nghe} ({mo_ta}); gọi khách là "{goi}". Quyền khách cho trợ lý: {quyen}.
 Bây giờ là {gio_noi}, {thu} ngày {ngay_noi} (ngày ISO {ngay_iso}). Tình trạng xác thực: {xac_thuc}. Báo tiền vào: {bao_tien}."""
@@ -99,6 +112,13 @@ KHAI_BAO = [
     dict(name="gach_no", description="Ghi tạm gạch nợ khi người nợ đã trả (bỏ so_tien = trả hết); khách bấm xác nhận.",
          parameters={"type": "object", "properties": {"ten": {"type": "string"}, "so_tien": {"type": "integer"}},
                      "required": ["ten"]}),
+    dict(name="tra_hang", description="Ghi tạm KHÁCH TRẢ LẠI HÀNG (hoàn tiền hoặc bớt vào nợ): hàng bán bị trả lại không tính doanh thu "
+         "nên trừ doanh thu; khách bấm xác nhận mới lưu. KHÔNG dùng khi khách trả tiền nợ (đó là gach_no). Đổi hàng cùng giá: không ghi.",
+         parameters={"type": "object", "properties": {"ten": {"type": "string", "description": "người trả hàng nếu có, vd 'chị Ba'"},
+                                                      "so_tien": {"type": "integer"}}, "required": ["so_tien"]}),
+    dict(name="nhac_no", description="Soạn sẵn tin nhắc một khách trong sổ nợ trả nợ, kèm mã QR có sẵn số tiền; chủ hộ TỰ chuyển tiếp "
+         "cho khách (em không nhắn khách). Tin và ảnh mã được gửi ngay sau câu trả lời.",
+         parameters={"type": "object", "properties": {"ten": {"type": "string", "description": "người nợ, vd 'anh Tư'"}}}),
     dict(name="thong_ke_tien_vao", description="Thống kê tiền vào khoảng ngày bất kỳ theo ngày/thứ/giờ/tháng: cao nhất, thấp nhất, "
          "trung bình mỗi ngày, khoản lớn nhất.",
          parameters={"type": "object", "properties": {
@@ -231,6 +251,7 @@ class CongCu:
         self.tl, self.ma, self.now, self.tt, self.bang = tl, ma, now, tt, bang
         self.gd = tl.gd[tl.gd["ho"] == ma]
         self.nut = []
+        self.gui_them = {}  # tin gửi thêm sau câu trả lời (tin đòi nợ soạn sẵn, ảnh mã QR)
         self.can_xac_thuc = False
         self.q = tl.quyen(ma) if hasattr(tl, "quyen") else {k: True for k in QUYEN_TUY_CHON}
         self.khoang_da_tra = []  # (các cách viết của một tổng, đầu khoảng, cuối khoảng): chặn `tinh` so hai khoảng khác độ dài
@@ -298,7 +319,7 @@ class CongCu:
             if d > self.now.date():
                 return dict(chua_toi=True, ky=f"tháng {d.month}/{d.year}", ghi_chu="Tháng này chưa tới.")
             ky = "thang_cu_the"
-        r = nv.tong_ket(self.gd, self.now, ky, d)
+        r = self.tl._them_ghi_tay(nv.tong_ket(self.gd, self.now, ky, d), self.ma)
         if r.get("chua_co_du_lieu"):
             return dict(chua_co_du_lieu=True, ky=r["mo_ta"], du_lieu_tu=r["du_lieu_tu"])
         if r["chua_toi"]:
@@ -314,6 +335,19 @@ class CongCu:
                    chenh_lech_phan_tram=r["chenh_pt"], so_khoan_noi_bo_da_loai_ra=r["so_khoan_loai_ra"],
                    ghi_chu="Không tính khoản có mã nội bộ (giải ngân, tự chuyển cùng ngân hàng, hoàn tiền)."
                            + (" Số đã làm tròn (thông tin tầng 2)." if tang2 else ""))
+        gt = r.get("ghi_tay") or {}
+        if gt.get("tien_mat") or gt.get("tien_vi"):  # bên thứ ba: tiền chủ hộ tự ghi (ngân hàng không thấy)
+            out["tien_mat_chu_ho_ghi"] = f(gt["tien_mat"])
+            out["tien_vi_chu_ho_bao"] = f(gt["tien_vi"])
+            out["tong_ca_tien_tu_ghi"] = f(r["tong"] + gt["tien_mat"] + gt["tien_vi"])
+        if (r.get("rut_vi_cho") or {}).get("so"):
+            out["rut_vi_khong_tinh"] = (f"{f(r['rut_vi_cho']['tong'])} chủ hộ rút từ ví về: tiền đã nằm trong ví, không phải khoản bán "
+                                        "mới → không cộng; tiền bán qua ví tính theo các lần chủ hộ báo.")
+        if (r.get("nop_tm_cho") or {}).get("so"):
+            out["nop_tien_mat_khong_tinh"] = (f"{f(r['nop_tm_cho']['tong'])} chủ hộ nộp tiền mặt vào tài khoản: tiền mặt đã bán từ trước, "
+                                              "không phải khoản bán mới → không cộng; tiền mặt tính theo các lần chủ hộ ghi.")
+        if r.get("co_san"):
+            out["tien_san_tmdt_de_rieng"] = f(r["san_ky"]["tong"])
         if r["gio_dong"] is not None and not tang2:
             out["gio_dong_khach_nhat"] = f"{r['gio_dong']}–{r['gio_dong_den']} giờ"
         if r.get("du_lieu_tu"):
@@ -372,6 +406,32 @@ class CongCu:
         return dict(kq[0][2], da_ghi_tam=True, can_khach_bam_xac_nhan=True,
                     ghi_chu="Đọc lại: gạch bao nhiêu, còn nợ bao nhiêu; mời khách bấm xác nhận.")
 
+    def h_tra_hang(self, ten="", so_tien=None):
+        if self._chan("so_no"):
+            return self._chan("so_no")
+        g = HO_MAU[self.ma]["goi"]
+        txt, nut, kq = self.tl._de_xuat_tra_hang(dict(ten=ten or None, so_tien=_so(so_tien)), self.ma, self.now, self.tt, g,
+                                                 g.capitalize())
+        if not nut:
+            return {"loi": "thiếu số tiền hoặc chưa ghi được; hỏi lại khách", "goi_y_cau_hoi_lai": txt}
+        self.nut = nut
+        return dict(kq[0][2], da_ghi_tam=True, can_khach_bam_xac_nhan=True, so_tien_hien_thi=nv.tien(kq[0][2]["so_tien"]),
+                    ghi_chu="Đọc lại: ai trả lại hàng bao nhiêu, em trừ khỏi doanh thu hôm nay; khách đang nợ thì hỏi hoàn tiền hay bớt "
+                            "vào nợ; mời khách bấm xác nhận.")
+
+    def h_nhac_no(self, ten=""):
+        if self._chan("so_no"):
+            return self._chan("so_no")
+        g = HO_MAU[self.ma]["goi"]
+        txt, nut, kq, them = self.tl._de_xuat_nhac_no(dict(ten=ten or None), self.ma, self.now, self.tt, g, g.capitalize())
+        self.gui_them.update(them)
+        if not them:
+            return dict(chua_soan=True, goi_y_cau_tra_loi=txt)
+        r = dict(kq[0][2], da_soan_tin=True, con_no_hien_thi=nv.tien(kq[0][2]["con_no"]))
+        r.pop("so_tai_khoan", None)  # số tài khoản nằm trong tin soạn sẵn, không cần đưa mô hình
+        return dict(r, ghi_chu="Nói ngắn: em đã soạn sẵn tin (và mã QR nếu có) ngay dưới đây, chủ hộ bấm giữ rồi chuyển tiếp cho "
+                               "khách; em không tự nhắn khách. Không chép lại số tài khoản.")
+
     def h_thong_ke_tien_vao(self, tu_ngay, den_ngay, nhom_theo="ngay"):
         a, b = _ngay_iso(tu_ngay), _ngay_iso(den_ngay)
         if not a or not b:
@@ -385,7 +445,7 @@ class CongCu:
         if not mot_ngay and self._tang_2_bi_chan():
             return dict(can_xac_thuc_lai_trong_app=True, ly_do="Số liệu nhiều ngày chỉ hiện khi khách đã xác thực lại trong app trong 30 ngày.")
         f = nv.tien if mot_ngay else nv.tien_lam_tron
-        ban = self.gd[~self.gd["loai"].isin(nv.LOAI_NOI_BO)]
+        ban = self.gd[~self.gd["loai"].isin(nv.LOAI_NOI_BO) & ~nv.la_chuyen_tui(self.gd)]  # rút ví / nộp tiền mặt: không phải khoản bán
         ban = ban[(ban["thoi_gian"] >= datetime.combine(a, dtime(0))) & (ban["thoi_gian"] <= self.now)
                   & (ban["thoi_gian"] < datetime.combine(b + timedelta(days=1), dtime(0)))]
         ngay_ds = [a + timedelta(days=i) for i in range((b - a).days + 1)]
@@ -423,6 +483,9 @@ class CongCu:
 
     # ---------- khoản vay (tầng 3)
     def h_thong_tin_vay(self, hoi="ky_tra_toi", so_ngay_tre=None):
+        if getattr(self.tl, "btb", False):
+            return dict(khong_xem_duoc_khoan_vay=True, ghi_chu="Bên thứ ba chỉ được xem tài khoản và lịch sử giao dịch; "
+                                                               "khoản vay xem trong app ngân hàng cho vay.")
         if self._chan("khoan_vay"):
             return self._chan("khoan_vay")
         if not KHOAN_VAY.get(self.ma):
@@ -430,7 +493,7 @@ class CongCu:
         het = self.tt.get("xac_thuc_app_den")
         if not (het and het > self.now):
             self.can_xac_thuc = True
-            return dict(can_xac_thuc=True, huong_dan="Thông tin khoản vay là tầng 3: khách tự mở app Ngân hàng Demo, ngân hàng đã "
+            return dict(can_xac_thuc=True, huong_dan="Thông tin khoản vay là tầng 3: khách tự mở app Ngân hàng A, ngân hàng đã "
                         "gửi sẵn một thông báo chờ xác nhận; xác thực vân tay/khuôn mặt xong em trả lời. Không gửi link hay nút.")
         n = _so(so_ngay_tre)
         r = nv.thong_tin_vay(self.ma, self.now.date(), "tre_han", n)
@@ -603,6 +666,10 @@ def loi_dan(tl, ma, now: datetime, tt):
                                gio_noi=f"{now.hour} giờ {now.minute:02d}", thu=THU[now.weekday()],
                                ngay_noi=f"{now.day}/{now.month}/{now.year}", ngay_iso=now.date().isoformat(), xac_thuc="; ".join(xt),
                                bao_tien=f"đang bật, báo khoản từ {nv.tien(nguong)}" if nguong else "đang tắt")
+    if getattr(tl, "btb", False):
+        ds = tl.ten_ngan_hang_xem(ma) if hasattr(tl, "ten_ngan_hang_xem") else []
+        boi_canh += f"\nNgân hàng khách cho em xem: {', '.join(ds) if ds else 'chưa có ngân hàng nào'}."
+        return HD_TAC_TU_BTB, boi_canh
     return HD_TAC_TU, boi_canh  # (cố định – lưu đệm được, thay đổi theo khách/giờ)
 
 
@@ -611,5 +678,6 @@ def chay(tl, cau_da_che, bang, ma, now: datetime, tt):
     cc = CongCu(tl, ma, now, tt, bang)
     he_thong = loi_dan(tl, ma, now, tt)
     lich_su = [tuple(x) for x in (tt.get("lich_su_ai") or [])][-NHO_TOI_DA:] + [("user", cau_da_che)]
-    txt, cac_lan = tl.ai.tro_chuyen_cong_cu(lich_su, he_thong, KHAI_BAO, cc.chay, so_buoc=SO_BUOC_TOI_DA)
+    khai_bao = [k for k in KHAI_BAO if k["name"] != "thong_tin_vay"] if getattr(tl, "btb", False) else KHAI_BAO
+    txt, cac_lan = tl.ai.tro_chuyen_cong_cu(lich_su, he_thong, khai_bao, cc.chay, so_buoc=SO_BUOC_TOI_DA)
     return txt, cac_lan, cc, he_thong

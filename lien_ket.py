@@ -1,14 +1,14 @@
-"""LIÊN KẾT TÀI KHOẢN ZALO ↔ TÀI KHOẢN NGÂN HÀNG (giả lập, "Ngân hàng Demo").
+"""LIÊN KẾT TÀI KHOẢN ZALO ↔ TÀI KHOẢN NGÂN HÀNG (giả lập, "Ngân hàng A").
 
 Khách nhắn cho bot SỐ ĐIỆN THOẠI đã đăng ký rồi MÃ LIÊN KẾT TRỢ LÝ (6 ký tự, có cả chữ lẫn số, vd K7M-4QP) ngân hàng cấp. Đúng cả hai thì bot nhớ
 "tài khoản Zalo này là hộ nào" cho tới khi khách nhắn "hủy liên kết". Bot Zalo không đọc được số điện thoại của khách,
 nên khách phải tự nhập.
 
 Ba loại mã được chấp nhận (bot kiểm theo thứ tự này):
-0. MÃ DO APP CẤP (bản giống thật nhất): App Ngân hàng Demo (app_ngan_hang.py) cấp qua "máy chủ ngân hàng giả lập"
+0. MÃ DO APP CẤP (bản giống thật nhất): App Ngân hàng A (app_ngan_hang.py) cấp qua "máy chủ ngân hàng giả lập"
    (may_chu_gia_lap.py, tệp dùng chung trên cùng laptop): mỗi lần bấm một mã riêng, dùng được 5 phút TÍNH TỪ LÚC BẤM, một lần.
 1. MÃ THEO GIỜ (dự phòng khi không có máy chủ chung, vd web chạy trên mạng): đổi mỗi 5 phút theo mốc đồng hồ, dùng một lần.
-   Tab "App Ngân hàng Demo" trong bản web demo hiện mã này.
+   Tab "App Ngân hàng A" trong bản web demo hiện mã này.
    Web và bot KHÔNG cần kết nối với nhau: cả hai cùng giữ một khóa bí mật chung + xem giờ hiện tại rồi tự tính ra
    cùng một mã (HMAC, cùng nguyên lý ứng dụng tạo mã như Google Authenticator). Chấp nhận cả mã của khung 5 phút
    ngay trước, để khách nhập chậm vẫn kịp.

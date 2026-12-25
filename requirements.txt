@@ -7,3 +7,5 @@ pandas==3.1.2
 numpy==2.5.5
 altair==6.4.0
 tzdata
+qrcode==8.3.1
+cryptography==51.0.1

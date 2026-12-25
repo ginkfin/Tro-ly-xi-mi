@@ -1,4 +1,4 @@
-"""Giao diện App Ngân hàng Demo: bộ icon nét (tự vẽ, không lấy của ngân hàng thật nào) và CSS.
+"""Giao diện App Ngân hàng A: bộ icon nét (tự vẽ, không lấy của ngân hàng thật nào) và CSS.
 Màu: xanh đêm (thương hiệu giả định) + hổ phách (điểm nhấn duy nhất: Trợ lý trên Zalo), nền xám xanh nhạt, chữ Be Vietnam Pro.
 """
 import re
@@ -39,6 +39,9 @@ _NET = {
     "khien": '<path d="M12 3 19.5 6v5.6c0 4.6-3.2 7.7-7.5 9.4-4.3-1.7-7.5-4.8-7.5-9.4V6z"/><path d="m9 12 2.2 2.2L15.5 10"/>',
     "dang_xuat": '<path d="M14.5 4h4.5v16h-4.5M10 8l-4 4 4 4M6 12h10"/>',
     "tai_ve": '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>',
+    "van_tay": '<path d="M12 11v3.5c0 2-.6 3.8-1.8 5.3"/><path d="M8.5 9.6A4 4 0 0 1 16 11v2.2c0 2.8-.8 5.2-2.3 7"/>'
+               '<path d="M5.6 8a7 7 0 0 1 13.3 3v1.5c0 1.6-.2 3.1-.7 4.5"/><path d="M4.2 13.5c.2-.8.3-1.6.3-2.5"/>'
+               '<path d="M8 14c0 2-.5 3.7-1.5 5.2"/><path d="M7.3 4.6A8.9 8.9 0 0 1 20.6 9"/>',
 }
 NHAN_LOAI_CHI = {"nhap_hang": ("#B4530C", "#FDF0E4"), "dien": ("#A16207", "#FEF6D8"), "nuoc": ("#1D63B8", "#E6F0FC"),
                  "mat_bang": ("#6D3FB8", "#F0EAFB"), "tra_no": (NAVY, "#E7EBF4"), "rut_tien_mat": ("#4B5563", "#EEF0F3"),
@@ -95,8 +98,9 @@ def vong_dem(con, tong, co=72):
 
 _O_NHANH = [("o_chuyen", "chuyen", "#1D4ED8", "#E8EEFC"), ("o_nhan", "nhan", "#0F766E", "#E3F3F1"),
             ("o_lich_su", "lich_su", "#6D3FB8", "#F0EAFB"), ("o_vay", "vay", "#B4530C", "#FDF0E4"),
-            ("o_tiet_kiem", "tiet_kiem", XANH_LA, "#E3F4EC"), ("o_tro_ly", "tro_ly", "#8A5A00", "#FCEBC8")]
-_NAV = [("trang_chu", "nha"), ("lich_su", "lich_su"), ("tro_ly", "tro_ly"), ("tai_khoan", "nguoi")]
+            ("o_tiet_kiem", "tiet_kiem", XANH_LA, "#E3F4EC"), ("o_tro_ly", "tro_ly", "#8A5A00", "#FCEBC8"),
+            ("o_ung_dung", "khien", NAVY, "#E7EBF4")]
+_NAV = [("trang_chu", "nha"), ("lich_su", "lich_su"), ("tro_ly", "tro_ly"), ("ung_dung", "khien"), ("tai_khoan", "nguoi")]
 
 
 def _css_icon_nut():
@@ -134,6 +138,8 @@ CSS = """
 @import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap');
 #MainMenu, header[data-testid="stHeader"], footer, [data-testid="stToolbar"], [data-testid="stStatusWidget"],
 [data-testid="stSidebar"], [data-testid="collapsedControl"] { display: none !important; }
+/* dòng "Press Enter to submit form" Streamlit chèn vào ô nhập trong form: đè lên chữ gợi ý ở ô hẹp, app ngân hàng thật không có */
+[data-testid="InputInstructions"] { display: none !important; }
 [data-stale="true"], .stale-element { opacity: 1 !important; transition: none !important; }
 .stApp { background: radial-gradient(1200px 600px at 50% -10%, #E3E8F3 0%, #F4F6FA 60%) !important; }
 [data-testid="stMainBlockContainer"], .block-container { padding: 1.1rem 1rem 1.2rem !important; max-width: 760px; }
@@ -160,7 +166,7 @@ CSS = """
   border-radius: 999px; padding: 2px 8px; }
 
 /* ---------- vùng nội dung cuộn */
-.st-key-nh_than { height: clamp(380px, calc(100vh - 236px), 596px) !important; overflow-y: auto !important;
+.st-key-nh_than { height: clamp(380px, calc(100vh - 300px), 596px) !important; overflow-y: auto !important;
   overscroll-behavior: contain; padding: 14px 14px 20px !important; gap: 12px !important; flex: 0 0 auto !important;
   scrollbar-width: none; }
 .st-key-nh_than::-webkit-scrollbar { display: none; }
@@ -170,7 +176,7 @@ CSS = """
 .nh-chao b { display: block; font-size: 17px; color: CHU; }
 .nh-the { background: #fff; border-radius: 18px; padding: 14px 15px; box-shadow: 0 1px 2px rgba(20,27,45,.05), 0 6px 16px -10px rgba(20,27,45,.18); }
 .nh-muc { font-size: 15px; font-weight: 700; color: CHU; margin: 6px 2px 0; display: flex; justify-content: space-between; align-items: baseline; }
-.nh-muc small { font-size: 12px; font-weight: 500; color: CHU_PHU; }
+.nh-muc small { font-size: 12px; font-weight: 500; color: CHU_PHU; margin-left: 10px; text-align: right; }
 .nh-ghi-chu { font-size: 12px; color: CHU_PHU; line-height: 1.5; }
 .nh-dong { display: flex; justify-content: space-between; gap: 12px; font-size: 13.5px; padding: 7px 0; border-bottom: 1px solid #EEF1F6; }
 .nh-dong:last-child { border-bottom: 0; } .nh-dong span:first-child { color: CHU_PHU; } .nh-dong b { text-align: right; color: CHU; }
@@ -351,9 +357,80 @@ CSS = """
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
 """
+# Nút chọn giao diện (ngoài khung app)
+CSS_CHON = """
+<style>
+.st-key-nh_chon_gd { max-width: 1180px; margin: 0 auto 10px; align-items: center; }
+.st-key-nh_chon_gd [data-testid="stRadio"] > div { justify-content: center; }
+.st-key-nh_chon_gd [role="radiogroup"] { gap: 4px !important; background: #fff; border: 1px solid VIEN; border-radius: 999px; padding: 3px;
+  box-shadow: 0 1px 2px rgba(20,27,45,.06); }
+.st-key-nh_chon_gd [data-testid="stRadioOption"] { margin: 0 !important; padding: 5px 14px; border-radius: 999px; }
+.st-key-nh_chon_gd [data-testid="stRadioOption"] > div > div:first-child { display: none !important; }
+.st-key-nh_chon_gd [data-testid="stRadioOption"] p { font-size: 13px; font-weight: 600; color: CHU_PHU;
+  font-family: "Be Vietnam Pro", system-ui, sans-serif; }
+.st-key-nh_chon_gd [data-testid="stRadioOption"][data-selected="true"] { background: NAVY; }
+.st-key-nh_chon_gd [data-testid="stRadioOption"][data-selected="true"] p { color: #fff; }
+@media (max-width: 640px) { .st-key-nh_chon_gd { margin: 6px auto 4px; } }
+</style>
+"""
+
+# Giao diện MÁY TÍNH (kiểu ngân hàng điện tử trên web): bỏ khung điện thoại, app rộng, thanh chức năng nằm ngang ngay dưới
+# đầu trang, trang chủ chia hai cột. Chỉ đổi phần hiển thị; dữ liệu, màn hình, nút bấm dùng chung với giao diện điện thoại.
+CSS_MAY_TINH = """
+<style>
+[data-testid="stMainBlockContainer"], .block-container { max-width: 1240px !important; padding: 1.1rem 2rem 1.6rem !important; }
+.st-key-nh_khung { max-width: 1180px; border: 1px solid VIEN; border-radius: 18px;
+  box-shadow: 0 24px 48px -24px rgba(15, 24, 48, .28); }
+.nh-trang-thai { display: none; }
+.nh-dau { padding: 14px 28px; }
+.nh-logo { width: 36px; height: 36px; border-radius: 10px; font-size: 14px; }
+.nh-ten-nh { font-size: 17px; flex: none; }
+.nh-ib { flex: 1; font-size: 13px; color: rgba(255,255,255,.7); padding-left: 12px; margin-left: 4px;
+  border-left: 1px solid rgba(255,255,255,.25); }
+.st-key-nh_than { height: auto !important; overflow: visible !important; padding: 24px 32px 32px !important; gap: 16px !important; }
+/* thanh chức năng nằm ngang dưới đầu trang */
+.st-key-nh_nav { background: #fff; border-top: 0; border-bottom: 1px solid VIEN; padding: 0 20px; gap: 4px !important;
+  justify-content: flex-start; backdrop-filter: none; }
+.st-key-nh_nav > div { flex: 0 0 auto !important; }
+.st-key-nh_nav .stButton button { flex-direction: row; min-height: 52px; padding: 0 16px; gap: 8px; font-size: 14px; }
+.st-key-nh_nav .stButton button p { font-size: 14px; }
+.st-key-nh_nav .stButton button::before { width: 20px; height: 20px; }
+.st-key-nh_nav .stButton button::after { top: auto !important; bottom: 0 !important; left: 12px !important; right: 12px !important;
+  border-radius: 3px 3px 0 0 !important; }
+/* nút ẩn/hiện số dư bám đúng thẻ tài khoản trong cột trái */
+.st-key-nut_so_du button { right: 18px; }
+/* đăng nhập: khối giới thiệu bên trái */
+.dn-web { background: linear-gradient(150deg, NAVY 0%, #2B3B66 100%); color: #fff; border-radius: 20px; padding: 36px 34px;
+  min-height: 460px; display: flex; flex-direction: column; justify-content: center; gap: 14px; }
+.dn-web .nhan { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: HO_PHACH; }
+.dn-web h2 { margin: 0; font-size: 30px; line-height: 1.2; font-weight: 800; color: #fff; }
+.dn-web p { margin: 0; font-size: 14.5px; line-height: 1.55; color: rgba(255,255,255,.82); }
+.dn-web ul { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.dn-web li { font-size: 14px; color: rgba(255,255,255,.9); display: flex; gap: 10px; align-items: flex-start; }
+.dn-web li::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: HO_PHACH; margin-top: 6px; }
+.dn-web .chu-nho { font-size: 12px; color: rgba(255,255,255,.6); }
+.nh-chu-thich { max-width: 1180px; }
+@media (max-width: 900px) {
+  [data-testid="stMainBlockContainer"], .block-container { padding: .6rem .8rem 1rem !important; }
+  .st-key-nh_than { padding: 18px 16px 24px !important; }
+  .dn-web { min-height: 0; padding: 24px; }
+}
+@media (max-width: 640px) {
+  .st-key-nh_khung { border: 0; border-radius: 0; }
+  .nh-dau { padding: 12px 16px; }
+  .nh-ib { display: none; }
+  .st-key-nh_nav { padding: 0 6px; overflow-x: auto; flex-wrap: nowrap !important; }
+  .st-key-nh_nav .stButton button { padding: 0 10px; }
+  .dn-web h2 { font-size: 22px; }
+}
+</style>
+"""
+
 for _k, _v in (("NAVY_DAM", NAVY_DAM), ("NAVY", NAVY), ("HO_PHACH", HO_PHACH), ("NEN", NEN), ("CHU_PHU", CHU_PHU), ("CHU", CHU),
                ("VIEN", VIEN), ("XANH_LA", XANH_LA), ("DO", DO)):
     CSS = re.sub(r"\b" + _k + r"\b", _v, CSS)  # chỉ thay đúng tên màu đứng riêng
+    CSS_MAY_TINH = re.sub(r"\b" + _k + r"\b", _v, CSS_MAY_TINH)
+    CSS_CHON = re.sub(r"\b" + _k + r"\b", _v, CSS_CHON)
 CSS = CSS.replace("</style>", _css_icon_nut() + "\n</style>")
 
 THANH_TRANG_THAI = (  # sóng, wifi, pin – vẽ tay

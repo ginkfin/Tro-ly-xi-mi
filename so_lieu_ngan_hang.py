@@ -1,4 +1,4 @@
-"""SỐ LIỆU CHO APP NGÂN HÀNG DEMO – dùng CHUNG dữ liệu giả lập với bot (du_lieu.py), thêm phần app ngân hàng cần mà bot
+"""SỐ LIỆU CHO APP NGÂN HÀNG A – dùng CHUNG dữ liệu giả lập với bot (du_lieu.py), thêm phần app ngân hàng cần mà bot
 không có: tiền ra (trả mối hàng, nhập hàng, điện nước, trả nợ đúng lịch khoản vay) và số dư.
 
 Tiền vào lấy từ sinh_giao_dich với ĐÚNG mốc dàn dựng của bot (đọc từ máy chủ giả lập) → giao dịch trong app khớp con số bot
@@ -23,7 +23,7 @@ TAI_KHOAN = {  # thông tin tài khoản giả lập (số tài khoản, họ t�
     "hoa": dict(stk="1900261103", ho_ten="LÊ THỊ HOA", so_du_dau=45_000_000, muc_giu=55_000_000),
 }
 MO_TA_VAO = {"ban_hang": "Nhận tiền", "giai_ngan": "Giải ngân khoản vay", "tu_chuyen": "Tự chuyển vào",
-             "hoan_tien": "Hoàn tiền giao dịch"}
+             "hoan_tien": "Hoàn tiền giao dịch", "san_tmdt": "Sàn TMĐT trả doanh thu", "rut_vi": "Rút tiền ví về"}
 
 
 def gio_hien_tai(demo=None):

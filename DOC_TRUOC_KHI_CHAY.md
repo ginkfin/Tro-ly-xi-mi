@@ -4,11 +4,61 @@ Bản mẫu gồm **3 phần chạy trên cùng một laptop**:
 
 | Phần | Là gì | Cổng |
 |---|---|---|
-| **App Ngân hàng Demo** | App ngân hàng giả định: đăng nhập, xem giao dịch, cấp mã liên kết Zalo | 8502 |
+| **App Ngân hàng A** | App ngân hàng giả định: đăng nhập, xem giao dịch, cấp mã liên kết Zalo | 8502 |
 | **Bot Zalo** | Trợ lý trả lời ngay trong khung chat Zalo | (không có cổng) |
 | **Máy chủ ngân hàng giả lập** | Chỗ hai phần trên dùng chung dữ liệu — **tự tạo khi chạy, không phải cài gì** | — |
 
-> Ngân hàng Demo là **ngân hàng giả định**, mọi số liệu đều **giả lập**. Không dùng logo hay tên ngân hàng thật.
+> Ngân hàng A là **ngân hàng giả định**, mọi số liệu đều **giả lập**. Không dùng logo hay tên ngân hàng thật.
+
+### Bản Chung kết: Xì Mi là bên thứ ba, xem nhiều ngân hàng
+Mặc định bot và app chạy **chế độ bên thứ ba**: có 3 ngân hàng giả lập **A, B, C**. Ở màn đăng nhập app, chọn ngân hàng
+trước rồi mới nhập số điện thoại. Nút **📱 Điện thoại / 💻 Máy tính** trên đầu trang đổi giao diện app (chiếu lên màn hình lớn
+thì dùng **Máy tính** cho dễ nhìn); đổi giữa chừng vẫn giữ đăng nhập.
+
+**Kịch bản demo kết nối ngân hàng (khoảng 1 phút) – luồng chuyển hướng của Thông tư 64:**
+1. Trên Zalo nhắn **kết nối ngân hàng** → nhắn **3** (Ngân hàng C). Bot gửi hướng dẫn 4 bước và **một đường dẫn**.
+2. **Bấm đường dẫn** → trang **Ngân hàng C** mở ra trong trình duyệt: Xì Mi xin xem gì, bao lâu, KHÔNG được làm gì → đăng nhập
+   `0900 000 001` / `Demo@2026` ngay trên trang đó → **Đồng ý**.
+3. Trang ngân hàng hiện "Đang chuyển bạn về Xì Mi…", 1 giây sau trình duyệt **tự mở hòm thư của Xì Mi** (cổng 8503): "Xong rồi,
+   quay lại Zalo nha". Vài giây sau bot báo **✅ Đã kết nối Ngân hàng C**. Hỏi **sáng giờ bán được nhiêu** → có dòng chia A · B · C.
+4. (Tùy chọn) Mở lại app ngân hàng (http://localhost:8502), chọn **Ngân hàng C**, đăng nhập → **Ứng dụng được phép xem** →
+   **Thu hồi** → bot tự báo mất quyền xem C.
+
+Hòm thư (cổng 8503) do **bot tự mở** khi chạy: tắt bot thì bấm Đồng ý xong trình duyệt báo không vào được trang – bật bot lại.
+Cửa sổ bot in dòng `Hòm thư Xì Mi (ngân hàng chuyển khách về đây): http://…:8503/ngan-hang/ve` là đã mở.
+
+Mặc định mọi địa chỉ là `localhost` nên **chỉ bấm được trên laptop chạy demo** (dùng Zalo PC trên laptop đó). Muốn giám khảo bấm
+từ điện thoại (cùng Wi-Fi với laptop): gõ `ipconfig`, lấy dòng IPv4 (ví dụ 192.168.1.23), mở `chay_demo_zalo.bat` bằng Notepad,
+bỏ chữ `rem` ở dòng `rem set "XI_MI_DIA_CHI=192.168.1.23"` và thay số IP, rồi chạy lại. Lần đầu Windows hỏi tường lửa: chọn
+**Allow** cho mạng Private. Bot và app ngân hàng phải cùng giá trị này (file .bat đó mở cả hai; chạy riêng thì đặt ở cả hai cửa
+sổ). Wi-Fi hội trường có thể chặn máy này nói chuyện với máy kia: thử trước, không được thì dùng Zalo trên laptop. Có thể đặt thêm
+`XI_MI_LINK_ZALO=https://zalo.me/...` (đường dẫn tới bot) để trang hòm thư hiện nút **Quay lại Zalo**.
+
+**Kịch bản demo tách bạch tiền hàng (khoảng 1 phút, sau khi đã nối C):**
+1. Nhắn **tách tiền hàng** → bảng tháng này: tiền hàng *chắc chắn* (qua số phụ), *theo ghi chú TIEN HANG* của mã QR quầy,
+   *tạm tính*, và *không phải tiền hàng*. Bot nói rõ Ngân hàng C chưa có tài khoản định danh nhưng vẫn nhận ra nhờ ghi chú.
+2. Nhắn **xem khoản chưa rõ** → bot hỏi khoản 2 triệu tối 27/12 ("ME GUI CON") → nhắn **3** (tiền cá nhân, nhớ người này).
+3. Nhắn **tách tiền hàng** lại → 2 triệu đã sang nhóm "không phải tiền hàng". Nhắn **/batdau** để chạy lại từ đầu.
+
+**Kịch bản demo thuế (khoảng 1 phút, nên làm TRƯỚC khi nối C):**
+1. Nhắn **thuế năm nay** → chị Lan mới nối A + B: doanh thu khoảng 911 triệu, **91% ngưỡng 1 tỷ**, chưa phải nộp.
+2. Làm kịch bản kết nối Ngân hàng C ở trên → nhắn lại **thuế năm nay** → cộng cả C là **vượt 1 tỷ**: GTGT 3% trên toàn bộ doanh
+   thu (khoảng 32 triệu) + TNCN 1,5% phần vượt, đã giảm 30% (Nghị quyết 43/2026/QH16, Nghị định 398/2026/NĐ-CP). Đây là câu trả lời cho “1 hộ dùng nhiều ngân hàng”: thiếu một ngân hàng là tính sai thuế.
+3. Nhắn **tiền mặt hôm nay 1tr2** → bot cộng tiền mặt vào doanh thu. **danh sách giải trình** → từng khoản không tính, kèm lý do.
+4. (Nếu bị hỏi về MoMo) Nhắn **tiền momo hôm nay 800k** → bot cộng tiền ví vào doanh thu. Giải thích: khách quét QR ngân hàng bằng
+   app MoMo thì tiền vẫn về ngân hàng, bot thấy; chỉ tiền vào ví của chủ quán (loa MoMo) là phải báo. Khi chủ quán rút ví về ngân
+   hàng, bot hỏi “tiền đã báo chưa” để không cộng 2 lần. Dữ liệu demo không có khoản rút ví; bộ kiểm thử mục 13 chạy tình huống này.
+
+Tin bot TỰ gửi (lịch nền, 7–21 giờ): khoảng 1 phút sau **/batdau** chị Lan nhận “doanh thu đã tới 90% ngưỡng 1 tỷ”; nối xong C,
+phút sau nhận “đã vượt ngưỡng 1 tỷ”. Mỗi mốc gửi một lần; **/batdau** xóa cờ để chạy lại.
+
+Giới hạn **10 câu cần AI mỗi máy mỗi ngày** (lệnh quen như thuế, tách tiền hàng, tiền mặt không tính lượt). Trước giờ thi nhắn
+**/batdau** để đếm lại từ 0; tập dượt nhiều thì đặt biến môi trường `XI_MI_GIOI_HAN_AI=0` (tắt giới hạn) – nhớ bỏ khi thi.
+
+Lệnh khác trên Zalo: **ngân hàng đã kết nối**, **thu hồi ngân hàng B**, **mã QR quầy** (ảnh mã để in nằm ở
+`du_lieu_zalo/ma_qr_quay/<hộ>.html`), **chỉ hỏi khoản từ 500k**, **gia hạn ngân hàng A**. Bấm đúp **`chay_open_api.bat`** để mở trang
+`http://localhost:8600/docs` (API của 3 ngân hàng; cần cài thêm `fastapi uvicorn`, file bat tự cài).
+Muốn quay về bản Vòng 2: `chay_demo_zalo.bat ban-cu`.
 
 ---
 
@@ -24,7 +74,7 @@ Mấy file `.bat` tự lo phần còn lại: lần đầu chạy chúng tự t�
 
 Chỉ cần giải nén rồi **bấm đúp**:
 
-- **`chay_app_ngan_hang.bat`** → mở App Ngân hàng Demo ở `http://localhost:8502`
+- **`chay_app_ngan_hang.bat`** → mở App Ngân hàng A ở `http://localhost:8502`
   Đăng nhập: `0900 000 001` / mật khẩu `Demo@2026`
   (còn `0900 000 002` anh Tâm — tạp hóa, `0900 000 003` cô Hoa — sạp vải, cùng mật khẩu)
 - **`chay_local.bat`** → mở bản web của trợ lý, bấm câu hỏi gợi ý là trả lời được ngay
@@ -83,9 +133,22 @@ Hai cái bẫy của Windows:
 
 🔒 **File khóa này không bao giờ đưa lên GitHub hay gửi cho ai.** Đã có sẵn trong `.gitignore`.
 
+**Thử mã QR đòi nợ bằng tài khoản thật của mình (tùy chọn, chỉ khi tự thử).** Mặc định mã QR đòi nợ dùng tài khoản ngân hàng
+giả lập (app ngân hàng thật quét được nhưng không chuyển được). Muốn quét thử bằng app ngân hàng thật thì thêm **một dòng** vào
+`.streamlit\secrets.toml` (tên viết tắt ngân hàng hoặc mã BIN 6 số, số tài khoản, tên chủ tài khoản không dấu):
+
+```toml
+XI_MI_TK_THAT = "ACB 123456789 NGUYEN VAN A"
+```
+
+Bật lại bot, nhắn **nhắc chị Sáu trả nợ**, rồi lấy app ngân hàng khác quét ảnh mã: phải hiện đúng tên chủ tài khoản, số tiền và nội
+dung `TRA NO CHI SAU`. Chuyển thử 1.000đ để xem nội dung có về tới không (tiền chuyển vào tài khoản thật thì Xì Mi **không thấy** –
+bot chỉ đọc 3 ngân hàng giả lập). Ngân hàng không có trong bảng viết tắt (`BIN_NGAN_HANG` trong `ma_qr.py`) thì ghi mã BIN.
+**Xóa dòng này trước khi trình chiếu cho giám khảo** (tên và số tài khoản thật sẽ hiện trên màn hình).
+
 ### 3.4. Chạy
 
-Bấm đúp **`chay_demo_zalo.bat`** → mở cùng lúc App Ngân hàng Demo và bot Zalo.
+Bấm đúp **`chay_demo_zalo.bat`** → mở cùng lúc App Ngân hàng A và bot Zalo.
 
 Không có khóa Gemini thì chạy **`chay_demo_zalo.bat du-phong`** — bot không gọi AI, hiểu ý định bằng quy tắc.
 
@@ -95,7 +158,7 @@ Tắt: bấm `Ctrl+C` **một lần** ở cửa sổ bot, hiện `Terminate batc
 
 ## 4. Thử luồng liên kết Zalo (phần hay nhất)
 
-1. Mở App Ngân hàng Demo, đăng nhập `0900 000 001` / `Demo@2026`
+1. Mở App Ngân hàng A, đăng nhập `0900 000 001` / `Demo@2026`
 2. Vào mục **Trợ lý** (thanh dưới) → bấm **Lấy mã liên kết Zalo**
 3. Lần đầu app hiện **điều khoản**: tick mục bắt buộc, chọn thêm quyền sổ nợ / khoản vay / lời nhắc nếu muốn
 4. Nhập lại mật khẩu → app hiện **mã 6 ký tự**, hết hạn sau 5 phút

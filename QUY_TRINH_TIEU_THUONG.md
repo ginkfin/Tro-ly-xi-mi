@@ -40,8 +40,8 @@ Nguyên tắc viết tin:
 
 | # | Khi nào | Trợ lý nhắn (ví dụ chị Lan) |
 |---|---|---|
-| A | Khách gửi mã | "Em nhận được mã rồi. Chị mở app Ngân hàng Demo, bấm **Đúng là tôi** để hoàn tất nha." |
-| B | Khách đã xác nhận trong app | "Chào chị Lan! Em là **trợ lý AI** của Ngân hàng Demo, không phải người thật. Em đã nối với tài khoản kinh doanh đuôi 1234 của chị. Em chỉ xem giúp chị: **không chuyển tiền, không hỏi mật khẩu hay OTP, không gửi link**. Ai nhắn kiểu đó là giả mạo nha chị." |
+| A | Khách gửi mã | "Em nhận được mã rồi. Chị mở app Ngân hàng A, bấm **Đúng là tôi** để hoàn tất nha." |
+| B | Khách đã xác nhận trong app | "Chào chị Lan! Em là **trợ lý AI** của Ngân hàng A, không phải người thật. Em đã nối với tài khoản kinh doanh đuôi 1234 của chị. Em chỉ xem giúp chị: **không chuyển tiền, không hỏi mật khẩu hay OTP, không gửi link**. Ai nhắn kiểu đó là giả mạo nha chị." |
 | C | Ngay sau tin B | "Chị thử hỏi em một câu nha, ví dụ: _Sáng giờ bán được bao nhiêu?_ Gõ hoặc bấm micro trên bàn phím Zalo rồi nói cũng được." (câu mẫu đổi theo ngành hàng) |
 | D | Khách hỏi | Trả lời bằng số liệu thật |
 | E | Sau câu trả lời đầu tiên | "Chị có muốn mỗi tối 6 giờ em nhắn tổng kết tiền vào trong ngày không? Nhắn **1** là có, **2** là không." |
@@ -62,7 +62,7 @@ Tình huống lệch kịch bản:
 1. Có bước "Đúng là tôi" trong app, để chặn kiểu lừa "đọc mã cho em" rồi nối Zalo của kẻ gian vào tài khoản của khách.
 2. Tổng kết cuối ngày mặc định tắt; mời khách bật ở tin E.
 3. Khách im quá 7 ngày (giới hạn gửi tin tư vấn qua API của OA, theo nguồn bên thứ ba, cần đối chiếu tài liệu chính thức của Zalo): tạm dừng tổng kết tối, khách nhắn bất kỳ câu nào thì gửi lại. Chỉ riêng nhắc kỳ trả nợ đi bằng tin mẫu ZBS (tốn phí, khung 6–22 giờ).
-4. Bản demo giữ menu chọn hộ mẫu để BGK thử nhanh, và thêm đường liên kết bằng mã: lấy mã và bấm "Đúng là tôi" trên trang "app Ngân hàng Demo" của Streamlit.
+4. Bản demo giữ menu chọn hộ mẫu để BGK thử nhanh, và thêm đường liên kết bằng mã: lấy mã và bấm "Đúng là tôi" trên trang "app Ngân hàng A" của Streamlit.
 
 ### Bản demo (Zalo Bot Platform) — cập nhật 13/12/2026
 
@@ -77,7 +77,7 @@ BGK chỉ được phát **mã QR của bot** (không phát phiếu hướng d�
 - Phiên sau: chào một dòng. Lệnh `menu`; lệnh `/khoanla` (người trình diễn) mô phỏng khoản lạ.
 - `/ho <tên>` (người trình diễn) chọn thẳng, không qua bước liên kết.
 
-Chưa làm: liên kết bằng mã 6 số qua trang "app Ngân hàng Demo" trên Streamlit; mô phỏng luật 7 ngày cho tin chủ động.
+Chưa làm: liên kết bằng mã 6 số qua trang "app Ngân hàng A" trên Streamlit; mô phỏng luật 7 ngày cho tin chủ động.
 
 ## Chức năng cho tiểu thương (thêm 13/12/2026)
 

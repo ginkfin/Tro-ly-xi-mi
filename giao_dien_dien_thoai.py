@@ -1,7 +1,7 @@
 """Giao diện mô phỏng khung chat trên điện thoại (bật/tắt bằng công tắc ở thanh bên).
 
 Chỉ thay phần HIỂN THỊ của tab Trợ lý. Bộ lọc, AI, hàm nghiệp vụ, kiểm tra tự động dùng chung với giao diện gốc.
-Không dùng logo, tên hay biểu tượng Zalo; "Ngân hàng Demo" là tên giả định.
+Không dùng logo, tên hay biểu tượng Zalo; "Ngân hàng A" là tên giả định.
 """
 import hashlib
 import html
@@ -162,7 +162,7 @@ def _dau_may(gio: str, ho_ten: str) -> str:
         "<div class='dt-dau'>"
         f"<div class='dt-trangthai'><span>{gio}</span><span class='dt-tai'></span><span>4G ▮▮▮</span></div>"
         "<div class='dt-tieude'><span class='dt-lui'>‹</span><div class='dt-anh'>ND</div>"
-        "<div class='dt-ten'><b>Ngân hàng Demo</b>"
+        "<div class='dt-ten'><b>Ngân hàng A</b>"
         f"<small>Tài khoản chính thức · đang chat với {html.escape(ho_ten)}</small></div>"
         "<span class='dt-menu'>⋯</span></div></div>"
     )
@@ -299,7 +299,7 @@ def _khung_chat(c):
                 st.chat_input("Nhắn tin", **tham_so)
         st.markdown(
             "<div class='dt-chu-thich'>Mô phỏng giao diện chat trên điện thoại – bản mẫu chưa kết nối Zalo OA.<br>"
-            "“Ngân hàng Demo” là tên giả định, dữ liệu 100% giả lập.</div>", unsafe_allow_html=True)
+            "“Ngân hàng A” là tên giả định, dữ liệu 100% giả lập.</div>", unsafe_allow_html=True)
 
     with phai:
         _bang_bgk(c, ds, dt)

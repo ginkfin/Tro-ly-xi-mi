@@ -1,12 +1,12 @@
-"""Kho điều khoản: Hợp đồng tín dụng mẫu và Biểu phí của "Ngân hàng Demo" (GIẢ LẬP, không phải văn bản thật).
+"""Kho điều khoản: Hợp đồng tín dụng mẫu và Biểu phí của "Ngân hàng A" (GIẢ LẬP, không phải văn bản thật).
 Truy xuất bằng TF-IDF để trợ lý dẫn đúng điều khoản (RAG)."""
 import unicodedata
 
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
-HD = "Hợp đồng tín dụng mẫu – Ngân hàng Demo (giả lập)"
-BP = "Biểu phí dịch vụ – Ngân hàng Demo (giả lập)"
+HD = "Hợp đồng tín dụng mẫu – Ngân hàng A (giả lập)"
+BP = "Biểu phí dịch vụ – Ngân hàng A (giả lập)"
 
 DIEU_KHOAN = [
     dict(ma="Điều 4.1", tu_khoa="lịch trả nợ hằng tháng trả bao nhiêu kỳ trả lãi tính thế nào", nguon=HD, tieu_de="Kỳ hạn trả nợ",
