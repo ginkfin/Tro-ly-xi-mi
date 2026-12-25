@@ -13,3 +13,6 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+
+# Khóa mã hóa vé ngân hàng (bot tự tạo nếu chưa có XI_MI_KHOA_VE trong secrets.toml)
+khoa_ve_xi_mi.key

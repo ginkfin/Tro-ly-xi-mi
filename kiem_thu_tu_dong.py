@@ -29,6 +29,8 @@ import pandas as pd
 
 THU_MUC = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, THU_MUC)
+# Mục 1–10 kiểm bản Vòng 2 (trợ lý của một ngân hàng); mục 11 kiểm chế độ bên thứ ba (mặc định khi chạy bot) bằng tham số riêng.
+os.environ["XI_MI_CHE_DO"] = "ngan_hang"
 
 import nghiep_vu as nv  # noqa: E402
 from am_lich import am_sang_duong, tet_sap_toi  # noqa: E402
@@ -367,6 +369,21 @@ class ApiZaloGia:
         return b"", "audio/aac"
 
 
+def bam_duong_dan(k, tin, sdt="0900000001", dong_y=True):
+    """Khách bấm đường dẫn bot vừa gửi (đường dẫn cuối cùng trong `tin`), đăng nhập ngân hàng bằng `sdt`, bấm Đồng ý / Từ chối
+    trên trang ngân hàng → trình duyệt mở địa chỉ chuyển về = hòm thư của Xì Mi nhận. Thay cho thao tác trên app ngân hàng
+    (mục 11g chạy đúng giao diện, mục 12i gửi qua cổng mạng thật). Trả địa chỉ chuyển về."""
+    from urllib.parse import parse_qs, urlsplit
+    from hom_thu_xi_mi import _xu_ly
+    url = re.findall(r"https?://\S+", tin)[-1]
+    q = {a: b[0] for a, b in parse_qs(urlsplit(url).query).items()}
+    nh = q.pop("nh")
+    r = k.api_nh.uy_quyen(nh, q, sdt, dong_y)
+    u = urlsplit(r["chuyen_ve"])
+    _xu_ly(k.kn.kho, u.path + "?" + u.query)  # trình duyệt mở địa chỉ chuyển về = gửi tới hòm thư Xì Mi
+    return r["chuyen_ve"]
+
+
 def kenh_zalo_gia_lap():
     import re
     import tempfile
@@ -592,7 +609,7 @@ def lien_ket_gia_lap(nhan_vao):
     r = n("X9", "0900000002 T9R2XB")
     kiem("tạm khóa" in r and k.phien["X9"]["ho"] is None,
          "5 tài khoản Zalo khác nhau cùng dò mã một số điện thoại → khóa theo số điện thoại", r[:150])
-    # mã theo giờ (tab App Ngân hàng Demo): dùng một lần, nhận cả khung 5 phút trước, quá cũ → hết hạn
+    # mã theo giờ (tab App Ngân hàng A): dùng một lần, nhận cả khung 5 phút trước, quá cũ → hết hạn
     kh = lk.khung(giay[0])
     ma_nay = lk.ma_theo_gio("khoa-thu", "hoa", kh)
     r = n("T1", f"0900000003 {ma_nay}")
@@ -630,7 +647,7 @@ def lien_ket_gia_lap(nhan_vao):
 
 
 def may_chu_gia_lap_kiem():
-    """7c. App Ngân hàng Demo ↔ bot qua máy chủ giả lập: mã app cấp, hủy liên kết từ app, mốc demo dùng chung."""
+    """7c. App Ngân hàng A ↔ bot qua máy chủ giả lập: mã app cấp, hủy liên kết từ app, mốc demo dùng chung."""
     from datetime import datetime as dt
     from kenh_zalo import KenhZalo
     from may_chu_gia_lap import MayChu
@@ -695,12 +712,12 @@ def may_chu_gia_lap_kiem():
 
 
 def so_lieu_app_kiem():
-    """7d. Số liệu của app Ngân hàng Demo (app_ngan_hang.py): số dư hợp lý, tiền vào khớp câu trả lời của bot."""
+    """7d. Số liệu của app Ngân hàng A (app_ngan_hang.py): số dư hợp lý, tiền vào khớp câu trả lời của bot."""
     from datetime import datetime as dt, timedelta as td
     import so_lieu_ngan_hang as sl
     from kenh_zalo import KenhZalo
     from may_chu_gia_lap import MayChu
-    print("\n7d. SỐ LIỆU APP NGÂN HÀNG DEMO (số dư, tiền ra, khớp với bot)")
+    print("\n7d. SỐ LIỆU APP NGÂN HÀNG A (số dư, tiền ra, khớp với bot)")
     now = dt(2026, 12, 17, 15, 30)
     moc = dt(2026, 12, 17, 15, 0)
     gd = sl.tien_vao(now, moc)
@@ -978,7 +995,7 @@ def may_chu_an_toan():
         shutil.rmtree(tam, ignore_errors=True)
     # 4) nhật ký bảo mật: app + bot cùng ghi; mỗi hộ chỉ thấy của mình
     mc = MayChu()
-    giay = [1797500000.0]
+    giay = [time.time() - 60]  # gần giờ thật: bot dùng giờ thật, mã chỉ sống 5 phút từ lúc cấp (trước đây gắn cứng 17/12 nên hỏng từ hôm sau)
     mc.ghi_dang_nhap("0900000001", False, bay_gio=giay[0])
     mc.ghi_dang_nhap("0900000001", True, bay_gio=giay[0] + 5)
     ma, _ = mc.cap_ma("lan", bay_gio=giay[0] + 10)
@@ -1026,15 +1043,18 @@ def may_chu_an_toan():
 
 
 def app_ngan_hang_giao_dien():
-    """6b. App Ngân hàng Demo (app riêng) chạy bằng AppTest, dùng máy chủ giả lập ở thư mục tạm."""
+    """6b. App Ngân hàng A (app riêng) chạy bằng AppTest, dùng máy chủ giả lập ở thư mục tạm."""
     import tempfile
     from streamlit.testing.v1 import AppTest
     import lien_ket as lk
     from kenh_zalo import KenhZalo
     from may_chu_gia_lap import MayChu, ma_may
-    print("\n6b. APP NGÂN HÀNG DEMO (app_ngan_hang.py – đăng nhập, lấy mã, liên kết với bot, hủy từ app)")
+    print("\n6b. APP NGÂN HÀNG A (app_ngan_hang.py – đăng nhập, lấy mã, liên kết với bot, hủy từ app)")
     tam = tempfile.mkdtemp(prefix="nh_demo_")
     os.environ["THU_MUC_MAY_CHU_DEMO"] = tam  # không đụng liên kết thật trong du_lieu_zalo/
+    import streamlit as st
+    st.cache_resource.clear()  # mục chạy trước có thể đã giữ máy chủ giả lập ở thư mục tạm khác
+    st.cache_data.clear()
     mc = MayChu(tam)
     may_chu_ql = lambda: mc.quyen("lan")  # noqa: E731
     api = ApiZaloGia()
@@ -1244,7 +1264,7 @@ class AIGia:
         if "kỳ này" in cau:
             kq = goi("thong_tin_vay", hoi="ky_tra_toi")
             if kq.get("can_xac_thuc"):
-                return "Thông tin khoản vay cần chị xác nhận: chị mở app Ngân hàng Demo, xác thực xong em báo liền nha.", cac
+                return "Thông tin khoản vay cần chị xác nhận: chị mở app Ngân hàng A, xác thực xong em báo liền nha.", cac
             k = kq["ky_tra_toi"]
             return f"Kỳ này chị trả **{k['tong_phai_tra_hien_thi']}** vào **{k['han']}** ạ.", cac
         if "phút nữa" in cau:  # đúng lỗi đã gặp: AI ghi tạm có giờ nhưng câu đọc lại không nêu giờ cụ thể
@@ -1399,7 +1419,7 @@ def claude_gia_lap():
     kiem(all("Chị Lan" not in x["text"] for x in y1["system"]),
          "Lời dặn gửi AI không có tên chủ tài khoản (chỉ nghề và cách xưng hô)", y1["system"][1]["text"][:200])
     import tac_tu
-    kiem(len(y1["tools"]) == len(tac_tu.KHAI_BAO) == 23 and all("input_schema" in t for t in y1["tools"])
+    kiem(len(y1["tools"]) == len(tac_tu.KHAI_BAO) == 25 and all("input_schema" in t for t in y1["tools"])
          and y1["output_config"] == {"effort": "low"} and y1["max_tokens"] <= 1500,
          f"Mô hình Haiku 5.5, effort thấp, giới hạn token trả lời, đủ {len(tac_tu.KHAI_BAO)} hàm")
     tr = y2["messages"][-1]["content"]
@@ -1558,6 +1578,31 @@ def gemini_cau_hinh():
              "Zalo: AI trả lời lâu → gửi lại “đang soạn” định kỳ; gửi câu trả lời xong là thôi, không gửi thêm", (n_luc_gui, len(soan)))
     finally:
         kz.GIU_DANG_SOAN_GIAY = cu
+
+    # đọc ảnh bằng Gemini (Hùng test 25/12: ảnh lịch sử nhiều dòng báo "chưa đọc được"): chờ mỗi lần tới 30 giây, suy nghĩ ít nhất,
+    # ảnh lỗi không làm Gemini "tạm nghỉ" cho câu chữ; Content-Type lạ vẫn gửi đúng định dạng
+    import io as _io
+    from PIL import Image as _Im
+    b = _io.BytesIO()
+    _Im.new("RGB", (60, 40), "white").save(b, format="JPEG")
+    ai = tao_ai(lambda m, c, cfg, n: _phan_hoi_gia(chu='{"kieu": "lich_su", "ngan_hang": "Ngân hàng C", "cac_khoan": '
+                                                         '[{"so_tien": 60000, "gio": "08:03"}, {"so_tien": 35000, "gio": "07:37"}]}'))
+    kq = ai.doc_anh_bill(b.getvalue(), "image/jpg")
+    (m_, cfg_), noi = ai.client.models.goi[-1], None
+    kiem(kq["kieu"] == "lich_su" and [x["so_tien"] for x in kq["cac_khoan"]] == [60000, 35000]
+         and cfg_.http_options.timeout == ag.ANH_MOT_LAN_TOI_DA_MS and muc(cfg_) == "MINIMAL",
+         "Gemini đọc ảnh lịch sử: mỗi lần chờ tới 30 giây, suy nghĩ ít nhất; Content-Type “image/jpg” vẫn gửi được",
+         (cfg_.http_options.timeout, muc(cfg_)))
+
+    def kb_cham(model, contents, config, n):
+        raise TimeoutError("timed out")
+    ai = tao_ai(kb_cham)
+    for _ in range(2):
+        try:
+            ai.doc_anh_bill(b.getvalue(), "image/jpeg", cho_toi_da=3)
+        except Exception:  # noqa: BLE001
+            pass
+    kiem(ai.tam_nghi_den < time.time(), "Đọc ảnh lỗi 2 lần liền KHÔNG làm Gemini tạm nghỉ (câu chữ vẫn gọi AI bình thường)")
 
 
 
@@ -1770,17 +1815,2321 @@ def giao_dien():
     kiem(not at.exception, "Chuyển sang giao diện gốc không lỗi", at.exception and at.exception[0].message)
     for ten_tab in ("Phân cụm", "Đo kiểm"):
         kiem(not at.exception, f"Tab {ten_tab} hiển thị không lỗi")
-    # tab “App Ngân hàng Demo”: bấm lấy mã → hiện đúng mã theo giờ mà bot Zalo sẽ tính ra
+    # tab “App Ngân hàng A”: bấm lấy mã → hiện đúng mã theo giờ mà bot Zalo sẽ tính ra
     import time as _t
     import lien_ket as lk
     nut_ma = [b for b in at.button if b.key == "nh_lay_ma"]
-    if kiem(bool(nut_ma), "Tab App Ngân hàng Demo có nút “Bật Trợ lý trên Zalo – lấy mã liên kết”"):
+    if kiem(bool(nut_ma), "Tab App Ngân hàng A có nút “Bật Trợ lý trên Zalo – lấy mã liên kết”"):
         nut_ma[0].click().run()
         html = " ".join(m.value for m in at.markdown)
         so = re.search(r"class='nh-ma'>([A-Z0-9]{3})-([A-Z0-9]{3})<", html)
         dung = so and so.group(1) + so.group(2) in {lk.ma_theo_gio(None, "lan", lk.khung(_t.time()) - i) for i in (0, 1)}
         kiem(not at.exception and dung, "Bấm lấy mã → hiện mã 6 ký tự chữ + số, đếm ngược, đúng mã bot Zalo tự tính",
              so and so.group(0))
+
+
+# ------------------------------------------------------------------ 11. bên thứ ba: Open API nhiều ngân hàng
+def ben_thu_ba():
+    """11. Chế độ bên thứ ba (Thông tư 64/2024/TT-NHNN, nhóm b): gom đúng dữ liệu từ 3 ngân hàng, luồng đồng ý – token –
+    thu hồi, bot Zalo kết nối / thu hồi ngân hàng, API HTTP."""
+    import tempfile
+    from du_lieu import CauHinhDemo, sinh_giao_dich
+    from ket_noi_ngan_hang import KetNoiNganHang, chuan_hoa, khoa_nguoi
+    from open_api_gia_lap import NGUOI_NHA, SAN_TMDT_HO
+    from may_chu_gia_lap import MayChu
+    from urllib.parse import parse_qs, urlsplit
+    from ket_noi_ngan_hang import REDIRECT_URI, nhan_chuyen_ve, tham_so_uy_quyen
+    from open_api_gia_lap import (HAN_MA_UY_QUYEN_GIAY, HAN_VE_TRUY_CAP_GIAY, MA_NH, SO_NGAY_TOI_DA, TAI_KHOAN_NH, LoiApi,
+                                  OpenApiGiaLap, ma_thach_thuc, ngan_hang_nhan, tach_theo_ngan_hang)
+    print("\n11. BÊN THỨ BA – OPEN API 3 NGÂN HÀNG GIẢ LẬP (A, B, C)")
+    now = datetime.combine(NGAY_CHUNG_KET, dtime(9, 45))
+    nguon = lambda den: sinh_giao_dich(CauHinhDemo(den.date(), den.time()))  # noqa: E731
+    dh = [1_800_000_000.0]
+    mc = MayChu(tempfile.mkdtemp(prefix="btb_"))
+    api = OpenApiGiaLap(mc, nguon, dong_ho_epoch=lambda: dh[0])
+    kn = KetNoiNganHang(api, mc, dong_ho_epoch=lambda: dh[0])
+
+    def loi(f, *a, **k):
+        try:
+            f(*a, **k)
+            return None
+        except LoiApi as e:
+            return e.ma
+
+    # --- 11a. dữ liệu: gom đủ ngân hàng = dữ liệu gốc, không mất, không trùng, không đổi loại
+    kn.nap_mac_dinh({h: tuple(TAI_KHOAN_NH[h]) for h in TAI_KHOAN_NH})
+    goc = nguon(now).reset_index(drop=True)
+    t0 = time.time()
+    g = kn.giao_dich(["lan", "tam", "hoa"], now)
+    giay_gom = time.time() - t0
+    # tiền người nhà là khoản THÊM (giả lập ở phía ngân hàng, không có trong dữ liệu gốc) → so phần còn lại với dữ liệu gốc
+    khoa_nn = {khoa_nguoi(tk, ten) for ds in NGUOI_NHA.values() for ten, tk, _, _ in ds}
+    ten_nn = {ten for ds in NGUOI_NHA.values() for ten, _, _, _ in ds}
+    g_nn, g = g[g.khoa_nguoi.isin(khoa_nn)], g[~g.khoa_nguoi.isin(khoa_nn)]
+    # tiền sàn TMĐT trả doanh thu (cô Hoa bán Shopee) cũng là khoản THÊM ở phía ngân hàng → tách riêng rồi kiểm
+    khoa_san = {khoa_nguoi(x["so_tk"], x["ten"]) for x in SAN_TMDT_HO.values()}
+    g_san, g = g[g.khoa_nguoi.isin(khoa_san)], g[~g.khoa_nguoi.isin(khoa_san)]
+    kiem(len(g_san) > 0 and (g_san.loai == "san_tmdt").all() and set(g_san.ho) == set(SAN_TMDT_HO)
+         and (g_san.thoi_gian.dt.weekday == 0).all() and g_san.thoi_gian.min() >= goc[goc.ho == "hoa"].thoi_gian.min(),
+         f"Tiền sàn TMĐT ({len(g_san)} khoản, thứ Hai hằng tuần, chỉ từ ngày cô Hoa có tài khoản) → loại “sàn TMĐT”, không tính "
+         "doanh thu (sàn đã khấu trừ thuế – NĐ 117/2025)")
+    kiem(len(g_nn) > 0 and (g_nn.xac_nhan == "mac_dinh").all() and (g_nn.loai == "ban_hang").all(),
+         f"Tiền người nhà ({len(g_nn)} khoản) không bao giờ được coi là “chắc chắn tiền hàng”; chưa đánh dấu thì tạm tính là "
+         "doanh thu (như cơ quan thuế)")
+    cot = ["ho", "thoi_gian", "so_tien", "loai"]
+    a = goc[cot].assign(thoi_gian=goc["thoi_gian"].astype("datetime64[s]")).sort_values(cot).reset_index(drop=True)
+    b = g[cot].assign(thoi_gian=g["thoi_gian"].astype("datetime64[s]")).sort_values(cot).reset_index(drop=True)
+    kiem(a.equals(b), f"Gom 3 ngân hàng → đúng từng khoản của dữ liệu gốc ({len(goc):,} khoản: hộ, giờ, số tiền, loại)".replace(",", "."))
+    kiem(all(goc[goc.ho == h].so_tien.sum() == g[g.ho == h].so_tien.sum() for h in TAI_KHOAN_NH),
+         "Tổng tiền từng hộ sau khi gom = tổng gốc")
+    kiem(giay_gom < 5, f"Gom 3 hộ × các ngân hàng nhanh ({giay_gom:.1f} giây < 5)")
+    phan = {h: sorted(g[g.ho == h].ma_nh.unique()) for h in TAI_KHOAN_NH}
+    kiem(phan == {h: sorted(TAI_KHOAN_NH[h]) for h in TAI_KHOAN_NH}, "Mỗi hộ có tiền vào ở đúng các ngân hàng của mình", phan)
+    kiem(not g["nguoi_chuyen"].isin(["NGUYEN THI LAN", "TRAN VAN TAM", "LE THI HOA"]).any(),
+         "Họ tên đầy đủ của chủ tài khoản (ngân hàng trả về) đã được che trước khi dùng")
+    tho_du = tach_theo_ngan_hang(goc, den=now)
+    tho = tho_du[~tho_du.ten_doi_ung.isin(ten_nn | {x["ten"] for x in SAN_TMDT_HO.values()})]
+    vao = tho[tho.so_tien > 0]
+    kiem(len(vao) == len(goc) and (tho.so_tien < 0).sum() == (goc.loai == "tu_chuyen").sum(),
+         "Tách theo ngân hàng: mỗi khoản vào đúng 1 ngân hàng; mỗi lần tự chuyển có 1 khoản ra ở tài khoản cá nhân")
+    nh_dong = ngan_hang_nhan(goc)
+    kiem(all((nh_dong[(goc.ho == h).to_numpy()] == "a").sum() == len(vao[(vao.ho == h) & (vao.nh == "a")]) for h in TAI_KHOAN_NH),
+         "App ngân hàng và Open API chia tiền vào ngân hàng giống hệt nhau")
+    # --- 11b. 3 định dạng khác nhau → chuẩn hóa ra cùng một bảng
+    tok = kn.ket_noi("lan")
+    dung = True
+    for nh in MA_NH:
+        kq = api.lich_su_giao_dich(nh, tok[nh]["token"], TAI_KHOAN_NH["lan"][nh], now)
+        ch = chuan_hoa(nh, kq)
+        r = tho_du[(tho_du.ho == "lan") & (tho_du.nh == nh)]
+        x = sorted(zip(ch["thoi_gian"].astype("datetime64[s]").astype("int64"), ch["so_tien"].astype("int64")))
+        y = sorted(zip(r["thoi_gian"].astype("datetime64[s]").astype("int64"), r["so_tien"].astype("int64")))
+        dung &= x == y
+    cot_moi = {nh: list(api.lich_su_giao_dich(nh, tok[nh]["token"], TAI_KHOAN_NH["lan"][nh], now)["giao_dich"].columns)[:3]
+               for nh in MA_NH}
+    kiem(dung and len({tuple(v) for v in cot_moi.values()}) == 3,
+         "3 ngân hàng trả 3 định dạng khác nhau (giờ ISO / dd-mm / epoch; tiền có dấu / C-D / IN-OUT) → chuẩn hóa khớp từng khoản",
+         cot_moi)
+    # --- 11c. phân loại tự chuyển vẫn đúng khi thiếu ngân hàng chứa tài khoản cá nhân
+    kn.thu_hoi("lan", "c")
+    g2 = kn.giao_dich_ho("lan", now)[0]
+    g2 = g2[~g2.khoa_nguoi.isin(khoa_nn)]
+    so_tc = (goc[goc.ho == "lan"].loai == "tu_chuyen").sum()
+    kiem(so_tc > 0 and (g2.loai == "tu_chuyen").sum() == so_tc and not (g2.ma_nh == "c").any(),
+         f"Bỏ C (tài khoản cá nhân chị Lan): vẫn nhận ra {so_tc}/{so_tc} lần tự chuyển, không tính là tiền bán hàng")
+    kiem(g2[g2.loai == "ban_hang"].so_tien.sum() == goc[(goc.ho == "lan") & (goc.loai == "ban_hang")].so_tien.sum()
+         - vao[(vao.ho == "lan") & (vao.nh == "c")].so_tien.sum(), "Bỏ C: tiền bán hàng giảm đúng bằng phần vào C")
+
+    # --- 11d. luồng chuyển hướng (Thông tư 64, Phụ lục 01 mục 3) – đồng ý – token – thu hồi
+    sdt = "0900000001"
+    kiem(ma_thach_thuc("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+         "PKCE (S256) tính đúng ví dụ chuẩn của RFC 7636, phụ lục B")
+    ver = "Xi-Mi_bi-mat_" + "k" * 40
+    ts = tham_so_uy_quyen("trang-thai-ngau-nhien-01", ma_thach_thuc(ver))
+
+    lan_dy = [0]
+
+    def dong_y(nh="c", so=sdt, ok=True):
+        """Mỗi lần = một đường dẫn mới (code_verifier / code_challenge mới, như Xì Mi tạo): một đường dẫn chỉ đồng ý được một lần."""
+        nonlocal ver, ts
+        lan_dy[0] += 1
+        ver = f"Xi-Mi_bi-mat_{lan_dy[0]:02d}_" + "k" * 40
+        ts = tham_so_uy_quyen(f"trang-thai-ngau-nhien-{lan_dy[0]:02d}", ma_thach_thuc(ver))
+        r = api.uy_quyen(nh, ts, so, ok)
+        return r, {a: b[0] for a, b in parse_qs(urlsplit(r["chuyen_ve"]).query).items()}
+
+    def tt_dy(ma_dy):
+        return next(x["trang_thai"] for x in api.ds_dong_y_cua_khach("c", sdt) if x["ma_dong_y"] == ma_dy)
+    kiem(loi(api.kiem_yeu_cau_uy_quyen, "c", dict(ts, client_id="vi-abc")) == "chua_ky_hop_dong",
+         "Ứng dụng chưa ký hợp đồng Open API → trang ngân hàng từ chối ngay, không chuyển khách đi đâu")
+    kiem(loi(api.kiem_yeu_cau_uy_quyen, "c", dict(ts, redirect_uri="https://ke-gian.example/hung-ma")) == "sai_dia_chi_chuyen_ve",
+         "Kẻ gian sửa địa chỉ chuyển về trong đường dẫn để hứng mã ủy quyền → bị từ chối (chỉ nhận địa chỉ đã đăng ký)")
+    kiem(loi(api.kiem_yeu_cau_uy_quyen, "c", dict(ts, scope="PIS")) == "pham_vi_khong_hop_le",
+         "Xin quyền khác “xem tài khoản” (vd. thanh toán) → bị từ chối")
+    kiem(loi(api.kiem_yeu_cau_uy_quyen, "c", {a: b for a, b in ts.items() if a != "code_challenge"}) == "yeu_cau_khong_hop_le"
+         and loi(api.kiem_yeu_cau_uy_quyen, "c", dict(ts, state="ngan")) == "yeu_cau_khong_hop_le",
+         "Thiếu PKCE (code_challenge) hoặc state → bị từ chối")
+    kiem(not any(hasattr(api, f) for f in ("chuyen_tien", "thanh_toan", "khoi_tao_thanh_toan", "tao_dong_y", "duyet")),
+         "Open API giả lập không có hàm chuyển tiền / thanh toán")
+    kiem(loi(api.uy_quyen, "b", ts, "0900000003") == "khong_co_tai_khoan",
+         "Cô Hoa không có tài khoản ở B → không cấp quyền rỗng")
+    r, q = dong_y()
+    kiem(r["chuyen_ve"].startswith(REDIRECT_URI + "?") and q.get("state") == ts["state"] and q.get("code"),
+         "Khách đăng nhập, bấm Đồng ý → ngân hàng chuyển về ĐÚNG địa chỉ đã đăng ký, kèm mã ủy quyền và state ban đầu")
+    kiem(loi(api.cap_token, "c", q["code"], "doan-bua-" + "x" * 40, "Xì Mi", REDIRECT_URI) == "pkce_sai",
+         "Nhặt được mã ủy quyền mà không có code_verifier của Xì Mi → không đổi được token (PKCE)")
+    kiem(loi(api.cap_token, "c", q["code"], ver, "Xì Mi", "https://khac.example/ve") == "sai_dia_chi_chuyen_ve",
+         "Đổi mã với địa chỉ chuyển về khác lúc xin → bị từ chối")
+    t0 = api.cap_token("c", q["code"], ver, "Xì Mi", REDIRECT_URI)
+    kiem(loi(api.cap_token, "c", q["code"], ver, "Xì Mi", REDIRECT_URI) == "ma_da_dung"
+         and loi(api.ds_tai_khoan, "c", t0["access_token"]) == "da_thu_hoi"
+         and loi(api.lam_moi_token, "c", t0["refresh_token"], "Xì Mi") == "da_thu_hoi",
+         "Mã ủy quyền dùng lần hai → từ chối VÀ ngân hàng thu hồi cả hai vé đã cấp từ mã đó (RFC 6749 mục 4.1.2)")
+    r, q = dong_y()
+    dh[0] += HAN_MA_UY_QUYEN_GIAY + 1
+    kiem(loi(api.cap_token, "c", q["code"], ver, "Xì Mi", REDIRECT_URI) == "ma_het_han" and tt_dy(r["ma_dong_y"]) == "khong_hoan_tat",
+         "Mã ủy quyền quá 10 phút → không đổi được; sự đồng ý ghi “chưa hoàn tất”, không thành quyền xem treo")
+    r, q = dong_y(ok=False)
+    kiem(q.get("error") == "access_denied" and "code" not in q and q.get("state") == ts["state"] and tt_dy(r["ma_dong_y"]) == "tu_choi",
+         "Bấm Từ chối → chuyển về báo access_denied, không có mã ủy quyền")
+    r, q = dong_y()
+    t = api.cap_token("c", q["code"], ver, "Xì Mi", REDIRECT_URI)
+    tep = open(mc.duong_dan, encoding="utf-8").read()
+    kiem(t["access_token"] not in tep and t["refresh_token"] not in tep and q["code"] not in tep,
+         "Ngân hàng chỉ lưu bản băm của hai vé và của mã ủy quyền")
+    kiem(t["het_han_ve"] - dh[0] == HAN_VE_TRUY_CAP_GIAY and t["het_han"] - dh[0] == SO_NGAY_TOI_DA * 86400,
+         "Đổi mã được HAI vé: access_token sống 1 giờ, refresh_token sống tới hết sự đồng ý (180 ngày)")
+    kiem(loi(api.ds_tai_khoan, "c", t["refresh_token"]) == "token_khong_hop_le", "refresh_token không dùng để đọc dữ liệu")
+    kiem(loi(api.ds_tai_khoan, "c", "xm_sai") == "token_khong_hop_le", "Token sai → bị từ chối")
+    kiem(loi(api.ds_tai_khoan, "b", t["access_token"]) == "token_khong_hop_le", "Token của C không dùng được ở B")
+    kiem(loi(api.lich_su_giao_dich, "c", t["access_token"], TAI_KHOAN_NH["hoa"]["c"], now) == "khong_tim_thay",
+         "Token của chị Lan không đọc được tài khoản của cô Hoa")
+    n0 = sum(x["so_lan"] for x in api.nhat_ky_truy_cap("c", sdt, 100))
+    api.ds_tai_khoan("c", t["access_token"])
+    api.lich_su_giao_dich("c", t["access_token"], TAI_KHOAN_NH["lan"]["c"], now)
+    kiem(sum(x["so_lan"] for x in api.nhat_ky_truy_cap("c", sdt, 100)) == n0 + 2, "Mỗi lần đọc dữ liệu đều được ngân hàng ghi nhật ký")
+    dh[0] += HAN_VE_TRUY_CAP_GIAY + 1
+    kiem(loi(api.ds_tai_khoan, "c", t["access_token"]) == "token_het_gio" and api.kiem_tra_token("c", t["refresh_token"],
+                                                                                                "Xì Mi")["con_hieu_luc"],
+         "Quá 1 giờ: access_token hết dùng (token_het_gio), sự đồng ý vẫn còn")
+    t2 = api.lam_moi_token("c", t["refresh_token"], "Xì Mi")
+    kiem(api.ds_tai_khoan("c", t2["access_token"]) and t2["het_han"] == t["het_han"]
+         and loi(api.lam_moi_token, "c", t["refresh_token"], "Xì Mi") == "token_khong_hop_le"
+         and loi(api.lam_moi_token, "c", t2["access_token"], "Xì Mi") == "token_khong_hop_le",
+         "Làm mới (API 3.3): refresh_token đổi lấy cặp vé mới, refresh cũ dùng lại bị từ chối, access không dùng để làm mới; hạn "
+         "KHÔNG kéo dài quá hạn đã đồng ý")
+    dh[0] += SO_NGAY_TOI_DA * 86400 + 60
+    kiem(loi(api.ds_tai_khoan, "c", t2["access_token"]) == "het_han" and loi(api.lam_moi_token, "c", t2["refresh_token"], "Xì Mi")
+         == "het_han", f"Quá {SO_NGAY_TOI_DA} ngày → cả đọc lẫn làm mới đều bị từ chối, phải xin đồng ý lại")
+    r, q = dong_y()
+    t3 = api.cap_token("c", q["code"], ver, "Xì Mi", REDIRECT_URI)
+    api.thu_hoi("c", ma_dong_y=r["ma_dong_y"], sdt=sdt, boi="khach")
+    kiem(loi(api.ds_tai_khoan, "c", t3["access_token"]) == "da_thu_hoi", "Khách thu hồi trong app → Xì Mi đọc lại bị từ chối ngay")
+
+    # --- 11e. bot Zalo ở chế độ bên thứ ba
+    from kenh_zalo import KenhZalo
+    mc2 = MayChu(tempfile.mkdtemp(prefix="btb_zalo_"))
+    zl = ApiZaloGia()
+    k = KenhZalo(zl, ai=None, ghi_tep=False, may_chu=mc2, dong_ho=lambda: now, che_do="ben_thu_ba")
+    so = [0]
+
+    def n(text, chat="B1"):
+        so[0] += 1
+        dau = len(zl.da_gui)
+        k.xu_ly_su_kien({"event_name": "message.text.received", "message": {
+            "message_id": f"b{so[0]}", "text": text, "from": {"id": chat, "is_bot": False}, "chat": {"id": chat, "chat_type": "PRIVATE"}}})
+        return "\n\n".join(x for c, x in zl.da_gui[dau:] if c == chat)
+
+    def lich():
+        dau = len(zl.da_gui)
+        k.chay_lich(chi_loi_nhac=True)
+        return "\n\n".join(x for _, x in zl.da_gui[dau:])
+
+    def tong(r):
+        m = re.search(r"tổng \*\*([\d.]+) đồng\*\*", r)
+        return int(m.group(1).replace(".", "")) if m else None
+
+    r = n("/ho lan")
+    kiem("không phải ngân hàng" in r and "Ngân hàng A, Ngân hàng B" in r,
+         "Chào: nói rõ Xì Mi là bên thứ ba, không phải ngân hàng; liệt kê ngân hàng đang xem")
+    r1 = n("sáng giờ bán được nhiêu")
+    kiem("Trong đó: Ngân hàng A" in r1 and "Ngân hàng B" in r1 and "Ngân hàng C" not in r1,
+         "Tổng kết có dòng chia theo ngân hàng (chỉ các ngân hàng đã kết nối)")
+    r = n("kết nối ngân hàng")
+    kiem("3 – Ngân hàng C" in r and "(đã kết nối)" in r, "“kết nối ngân hàng” → danh sách để nhắn số chọn")
+    # Ngân hàng A: luồng chuyển hướng (đường dẫn). Hộ anh Tâm thu hồi A trước để thử kết nối lại bằng đường dẫn.
+    n("/ho tam", chat="T1")
+    n("thu hồi ngân hàng A", chat="T1")
+    n("1", chat="T1")
+    r = n("kết nối ngân hàng A", chat="T1")
+    url = (re.findall(r"https?://\S+", r) or [""])[-1]
+    cho = k.kn.dang_cho("tam")
+    st_ = next(iter(cho), "")
+    kiem(url.startswith("http://localhost:8502/?nh=a&response_type=code&client_id=xi-mi") and f"state={st_}" in url
+         and "code_challenge_method=S256" in url and "code_challenge=" in url and zl.da_gui[-1] == ("T1", url),
+         "Kết nối A → bot gửi ĐƯỜNG DẪN tới trang ủy quyền của Ngân hàng A (state + PKCE), gửi riêng dạng chữ thường để không hỏng link")
+    kiem("mã đối chiếu" not in r and "không nhắn vào Zalo" in r and "10 phút" in r and "180 ngày" in r and "giả mạo" in r
+         and "app Ngân hàng A" in r,
+         "Tin kèm đường dẫn: 4 bước (app A tự mở), mật khẩu chỉ nhập trong app / trang ngân hàng, 1 lần trong 10 phút, cảnh báo link giả mạo")
+    kiem(not lich(), "Khách chưa bấm đường dẫn → bot chưa báo gì")
+    bam_duong_dan(k, r, sdt="0900000002")
+    r = lich()
+    kiem("Đã kết nối **Ngân hàng A**" in r and "hết hạn ngày" in r,
+         "Khách đăng nhập, bấm Đồng ý ở Ngân hàng A → ngân hàng chuyển về Xì Mi → bot tự báo “Đã kết nối”, có ngày hết hạn")
+    # Ngân hàng C: mã qua tin nhắn
+    r = n("3")
+    kiem("số tài khoản" in r and "mã gửi qua tin nhắn" in r, "Chọn C → hỏi số tài khoản (Ngân hàng C xác nhận bằng mã qua tin nhắn)")
+    r = n("8860 010 001")
+    ma_c = mc2.dien_thoai("0900000001")["tin_nhan"][-1]["ma_otp"]
+    r = n(ma_c)
+    kiem("Đã kết nối **Ngân hàng C**" in r and "hết hạn ngày" in r,
+         "Nhắn mã Ngân hàng C gửi tới điện thoại → Xì Mi gửi ngân hàng kiểm → “Đã kết nối”, có ngày hết hạn")
+    r2 = n("sáng giờ bán được nhiêu")
+    kiem("Ngân hàng C" in r2 and tong(r2) > tong(r1), "Thêm C → tổng tiền vào tăng, có dòng Ngân hàng C", (tong(r1), tong(r2)))
+    k_cu = KenhZalo(ApiZaloGia(), ai=None, ghi_tep=False, may_chu=MayChu(tempfile.mkdtemp(prefix="v2_")), dong_ho=lambda: now,
+                    che_do="ngan_hang")
+    dau = len(k_cu.api.da_gui)
+    for i, c in enumerate(("/ho lan", "sáng giờ bán được nhiêu")):
+        k_cu.xu_ly_su_kien({"event_name": "message.text.received", "message": {
+            "message_id": f"v{i}", "text": c, "from": {"id": "V", "is_bot": False}, "chat": {"id": "V", "chat_type": "PRIVATE"}}})
+    r_cu = k_cu.api.da_gui[-1][1] if len(k_cu.api.da_gui) > dau else ""
+    r_cu = next((x for _, x in reversed(k_cu.api.da_gui) if "tổng **" in x), r_cu)
+    kiem(tong(r2) == tong(r_cu), "Kết nối đủ ngân hàng → con số y như kịch bản demo Vòng 2 (không mất, không trùng)",
+         (tong(r2), tong(r_cu)))
+    r = n("tháng này còn nợ trả góp bao nhiêu")
+    kiem("chưa xem được khoản vay" in r, "Hỏi khoản vay → bên thứ ba nói rõ không xem được, chỉ chỗ xem")
+    dy_sen = k.kn.ket_noi("lan")["b"]["ma_dong_y"]
+    k.api_nh.thu_hoi("b", ma_dong_y=dy_sen, sdt="0900000001", boi="khach")
+    r = lich()
+    r3 = n("sáng giờ bán được nhiêu")
+    kiem("**Ngân hàng B**" in r and "thu hồi" in r and "Ngân hàng B" not in r3,
+         "Khách thu hồi B trong app → bot tự báo, các câu sau không tính B nữa")
+    r = n("thu hồi ngân hàng C")
+    r = n("1")
+    kiem("đã **thu hồi**" in r and k.kn.da_ket_noi("lan") == ["a"], "Nhắn “thu hồi ngân hàng C” → xác nhận → bot tự thu hồi token")
+    r = n("ngân hàng đã kết nối")
+    kiem("Ngân hàng A" in r and "Chưa kết nối: Ngân hàng B, Ngân hàng C" in r, "“ngân hàng đã kết nối” → liệt kê đúng, có hạn")
+    r = n("hôm nay bán được nhiêu")
+    kiem(tong(r) is not None and "Trong đó" not in r, "Còn một ngân hàng → không hiện dòng chia theo ngân hàng")
+
+    # --- 11f. API HTTP (FastAPI – tùy chọn)
+    try:
+        from fastapi.testclient import TestClient
+    except ImportError:
+        print("  [--]  Bỏ qua API HTTP: chưa cài fastapi (pip install fastapi uvicorn httpx)")
+        return
+    os.environ["THU_MUC_MAY_CHU_DEMO"] = tempfile.mkdtemp(prefix="btb_http_")
+    import importlib
+    import api_http
+    importlib.reload(api_http)
+    c = TestClient(api_http.app)
+    H = {"X-Client-Id": "xi-mi", "X-Client-Secret": "demo-secret-xi-mi"}
+    ver = "http-bi-mat-" + "z" * 40
+    ts = tham_so_uy_quyen("trang-thai-http-0001", ma_thach_thuc(ver))
+    r = c.get("/c/open-api/v1/authorize", params=ts)
+    kiem(r.status_code == 200 and r.json()["trang_dang_nhap"].startswith("http://localhost:8502/?nh=c&response_type=code"),
+         "HTTP: GET /authorize (API Xác nhận và lấy sự đồng ý) → trỏ tới trang đăng nhập / đồng ý của ngân hàng")
+    r = c.get("/c/open-api/v1/authorize", params=ts, headers={"Accept": "text/html"}, follow_redirects=False)
+    kiem(r.status_code == 302 and r.headers["location"].startswith("http://localhost:8502/?nh=c"),
+         "HTTP: trình duyệt mở /authorize → ngân hàng chuyển sang trang đăng nhập (302)")
+    kiem(c.get("/c/open-api/v1/authorize", params=dict(ts, redirect_uri="https://ke-gian.example/x")).status_code == 400,
+         "HTTP: địa chỉ chuyển về lạ → 400, không chuyển đi đâu")
+    cv = c.post("/c/demo/customer/authorize", json={"so_dien_thoai": sdt, "tham_so": ts}).json()["chuyen_ve"]
+    code = parse_qs(urlsplit(cv).query)["code"][0]
+    kiem(c.post("/c/open-api/v1/token", json={"code": code, "code_verifier": ver}, headers={**H, "X-Client-Secret": "sai"}).status_code
+         == 401, "HTTP: sai client_secret → 401")
+    r = c.post("/c/open-api/v1/token", json={"code": code, "code_verifier": "sai-" + "q" * 40}, headers=H)
+    kiem(r.status_code == 400 and r.json().get("loi") == "pkce_sai", "HTTP: code_verifier sai → 400 pkce_sai")
+    t = c.post("/c/open-api/v1/token", json={"code": code, "code_verifier": ver}, headers=H).json()
+    A = {**H, "Authorization": "Bearer " + t["access_token"]}
+    gd_http = c.get(f"/c/open-api/v1/accounts/{TAI_KHOAN_NH['lan']['c']}/transactions", params={"gioi_han": 3}, headers=A).json()
+    kiem(gd_http.get("dinh_dang") == "c-json" and len(gd_http.get("giao_dich", [])) == 3 and "direction" in gd_http["giao_dich"][0],
+         "HTTP: /authorize → khách đồng ý trên trang ngân hàng → /token (PKCE) → đọc lịch sử giao dịch (định dạng riêng của C)")
+    kiem(c.post("/c/open-api/v1/payments", headers=A).status_code == 404, "HTTP: không có API chuyển tiền")
+    t2 = c.post("/c/open-api/v1/token", json={"grant_type": "refresh_token", "refresh_token": t["refresh_token"]}, headers=H)
+    A = {**H, "Authorization": "Bearer " + t2.json().get("access_token", "")}
+    kiem(t2.status_code == 200 and c.get("/c/open-api/v1/accounts", headers=A).status_code == 200,
+         "HTTP: POST /token với grant_type=refresh_token → cặp vé mới, đọc được")
+    c.post("/c/open-api/v1/revoke", headers=A)
+    r = c.get("/c/open-api/v1/accounts", headers=A)
+    kiem(r.status_code == 401 and r.json().get("loi") == "da_thu_hoi", "HTTP: sau khi thu hồi → 401, lỗi “da_thu_hoi”")
+    kiem(c.get("/openapi.json").status_code == 200, "HTTP: có trang tài liệu /docs (OpenAPI)")
+    # kiểu mã qua tin nhắn (C) và duyệt trên app (B) qua HTTP
+    kiem([x["kieu_dong_y"] for x in c.get("/").json()["ngan_hang"]] == ["chuyen_huong", "tren_app", "otp"],
+         "HTTP: danh mục nói rõ kiểu đồng ý của từng ngân hàng")
+    r = c.post("/c/open-api/v1/consents/otp", json={"so_tai_khoan": TAI_KHOAN_NH["lan"]["c"]}, headers=H)
+    ma_yc = r.json()["ma_yeu_cau"]
+    sms = c.get("/c/demo/customer/sms", params={"so_dien_thoai": "0900000001"}).json()["tin_nhan"][-1]["noi_dung"]
+    ma_otp = re.search(r"Ma OTP (\d{6})", sms).group(1)
+    kiem(r.status_code == 200 and ma_otp not in r.text and "XI MI XEM" in sms
+         and c.post("/c/open-api/v1/consents/otp", json={"so_tai_khoan": "1"}, headers=H).status_code == 404
+         and c.post("/c/open-api/v1/consents/otp", json={"so_tai_khoan": "1"}).status_code == 422,
+         "HTTP: POST /consents/otp → ngân hàng nhắn mã tới điện thoại (kết quả trả bên thứ ba không có mã); số tài khoản lạ → 404; "
+         "thiếu xác thực → bị từ chối")
+    r_sai = c.post(f"/c/open-api/v1/consents/otp/{ma_yc}/verify", json={"otp": "000000" if ma_otp != "000000" else "111111"}, headers=H)
+    r = c.post(f"/c/open-api/v1/consents/otp/{ma_yc}/verify", json={"otp": ma_otp}, headers=H)
+    A = {**H, "Authorization": "Bearer " + r.json().get("access_token", "")}
+    kiem(r_sai.status_code == 400 and r_sai.json().get("con_lai") == 4 and r.status_code == 200
+         and c.get("/c/open-api/v1/accounts", headers=A).json()["tai_khoan"][0]["ten_chu_tk"] == "NGUYEN THI LAN",
+         "HTTP: /consents/otp/{ma}/verify: sai mã → 400 kèm số lần còn lại; đúng mã → vé, đọc được tài khoản")
+    r = c.post("/b/open-api/v1/consents/app", json={"so_dien_thoai": "0900000001"}, headers=H).json()
+    cho = c.get(f"/b/open-api/v1/consents/app/{r['ma_yeu_cau']}", headers=H).json()
+    c.post("/b/demo/customer/app-approve", json={"so_dien_thoai": "0900000001", "ma_yeu_cau": r["ma_yeu_cau"], "so_chon": r["so_khop"]})
+    xong = c.get(f"/b/open-api/v1/consents/app/{r['ma_yeu_cau']}", headers=H).json()
+    lan2 = c.get(f"/b/open-api/v1/consents/app/{r['ma_yeu_cau']}", headers=H)
+    kiem(cho == {"trang_thai": "cho"} and 10 <= r["so_khop"] <= 99 and xong.get("trang_thai") == "da_duyet" and "access_token" in xong
+         and lan2.status_code == 400,
+         "HTTP: /consents/app → số khớp; hỏi kết quả: 'cho' → khách duyệt đúng số trong app → 'da_duyet' + vé (chỉ một lần)")
+
+
+def tach_bach_tien_hang():
+    """11h. Tách bạch tiền hàng (thuế 2026): mặc định tính là doanh thu; qua mã QR quầy (tài khoản định danh) = chắc chắn;
+    chủ hộ đánh dấu tiền cá nhân (nhớ người); ngân hàng KHÔNG có tài khoản định danh vẫn chạy; báo tiền vào có tên ngân hàng."""
+    import tempfile
+    import tach_bach as tb
+    import y_dinh_du_phong as ydp
+    from kenh_zalo import KenhZalo
+    from ket_noi_ngan_hang import khoa_nguoi
+    from may_chu_gia_lap import MayChu
+    from open_api_gia_lap import NGUOI_NHA, TAI_KHOAN_NH, TK_DINH_DANH, ngan_hang_nhan
+    print("\n11h. TÁCH BẠCH TIỀN HÀNG (2 tầng: Open API cơ bản + tài khoản định danh)")
+    now = datetime.combine(NGAY_CHUNG_KET, dtime(9, 45))
+    zl = ApiZaloGia()
+    k = KenhZalo(zl, ai=None, ghi_tep=False, may_chu=MayChu(tempfile.mkdtemp(prefix="tach_")), dong_ho=lambda: now, che_do="ben_thu_ba")
+    k.kn.nap_mac_dinh({"lan": ("a", "b", "c")}, lam_lai=True)
+    so = [0]
+
+    def n(text, chat="T1"):
+        so[0] += 1
+        dau = len(zl.da_gui)
+        k.xu_ly_su_kien({"event_name": "message.text.received", "message": {
+            "message_id": f"t{so[0]}", "text": text, "from": {"id": chat, "is_bot": False}, "chat": {"id": chat, "chat_type": "PRIVATE"}}})
+        return "\n\n".join(x for c, x in zl.da_gui[dau:] if c == chat)
+
+    g = k.kn.giao_dich_ho("lan", now)[0]
+    ban = g[g.loai == "ban_hang"]
+    ty = ban.groupby("ma_nh").apply(lambda x: (x.xac_nhan == "qr_quay").mean(), include_groups=False).round(2).to_dict()
+    kiem(ty.get("a", 0) > 0.9 and ty.get("b", 0) > 0.9 and ty.get("c", 1) == 0,
+         "A, B có tài khoản định danh → >90% tiền hàng “chắc chắn” (qua số phụ); C không có → 0% chắc chắn", ty)
+    tc = ban[ban.ma_nh == "c"]
+    ty_c = round(float((tc.xac_nhan == "qr_ghi_chu").mean()), 2)
+    kiem(ty_c > 0.85, f"C không có tài khoản định danh vẫn nhận ra {ty_c:.0%} tiền hàng nhờ ghi chú “TIEN HANG” của mã QR quầy")
+    goc = g[g.khoa_nguoi.isin({khoa_nguoi(tk, ten) for ten, tk, _, _ in NGUOI_NHA["lan"]})]
+    kiem(len(goc) and (~goc.xac_nhan.isin(["qr_quay", "qr_ghi_chu"])).all(),
+         "Tiền người nhà không bao giờ lọt vào nhóm tiền hàng theo mã QR quầy (số phụ hay ghi chú)")
+    tu, den = tb.ky_thang(now)[:2]
+    ds = tb.khoan_can_xem(g, tu, den)
+    kiem(ds and ds[0]["so_tien"] == 2_000_000 and "ME GUI CON" in ds[0]["noi_dung"] and all(x["so_tien"] >= tb.NGUONG_CAN_XEM for x in ds),
+         "Khoản cần hỏi: lớn trước (2 triệu mẹ chị Lan chuyển tối 27/12), chỉ khoản ≥ 200 ngàn không có dấu hiệu mã QR quầy")
+
+    r = n("/ho lan")
+    r = n("tách tiền hàng")
+    kiem("Chắc chắn – qua số phụ" in r and "ghi chú “TIEN HANG”" in r and "Tạm tính là tiền hàng" in r
+         and "Ngân hàng C chưa có tài khoản định danh" in r
+         and "cơ quan thuế là bên quyết định" in r, "“tách tiền hàng” → bảng: chắc chắn / theo ghi chú QR / tạm tính / không phải")
+    tong_truoc = tb.bao_cao(g, tu, den)["tien_hang"]["tong"]
+    r = n("xem khoản chưa rõ")
+    kiem("2.000.000 đồng" in r and "1 – Tiền hàng" in r and "3 – Tiền cá nhân, và nhớ người này" in r, "“xem khoản chưa rõ” → hỏi từng khoản, nhắn số")
+    r = n("3")
+    g2 = k.kn.giao_dich_ho("lan", now)[0]
+    r2 = tb.bao_cao(g2, tu, den)
+    me = g2[g2.khoa_nguoi == ds[0]["khoa_nguoi"]]
+    kiem("nhớ" in r and r2["tien_hang"]["tong"] < tong_truoc and r2["khong_phai"]["ca_nhan"]["tong"] >= 2_000_000
+         and (me[me.xac_nhan != "qr_quay"].loai == "ca_nhan").all(),
+         "Chọn 3: khoản 2 triệu và MỌI khoản khác của người này (không qua mã QR quầy) thành tiền cá nhân, không tính doanh thu")
+    r = n("0")
+    r = n("tháng này bán được bao nhiêu")
+    kiem("tiền cá nhân chị đã đánh dấu" in r and "tách tiền hàng" in r, "Tổng kết tháng không tính tiền cá nhân đã đánh dấu, chỉ đường sang “tách tiền hàng”")
+    # khoản qua mã QR quầy vẫn là tiền hàng dù người đó đã bị nhớ là người nhà (họ mua hàng thật)
+    k.kn.gan_nhan("lan", "ca_nhan", khoa_nguoi_=ban[ban.xac_nhan == "qr_quay"].iloc[0]["khoa_nguoi"])
+    g3 = k.kn.giao_dich_ho("lan", now)[0]
+    kiem((g3[g3.xac_nhan == "qr_quay"].loai == "ban_hang").all(), "Khoản qua mã QR quầy luôn là tiền hàng (ưu tiên hơn “nhớ người”)")
+    r = n("mã QR quầy")
+    kiem(TK_DINH_DANH["lan"]["a"] in r and TK_DINH_DANH["lan"]["b"] in r and TAI_KHOAN_NH["lan"]["c"] in r and r.count("TIEN HANG") >= 3,
+         "“mã QR quầy” → A, B trỏ vào số phụ; C trỏ vào tài khoản; cả 3 có ghi chú in sẵn TIEN HANG")
+    n("/batdau")
+    kiem(not k.kn.doc_nhan("lan")["khoan"] and not k.kn.doc_nhan("lan")["nguoi"], "/batdau xóa các khoản đã đánh dấu (chạy lại demo được)")
+    # báo tiền vào theo ngưỡng: hiểu đúng nhiều cách nói, tin báo có tên ngân hàng
+    cau = ["báo tiền vào khi có khoản từ 50 ngàn", "có khoản nào từ 500k thì báo chị", "khi nào có tiền vào trên 1 triệu thì nhắn chị"]
+    kq = [ydp.phan_tich(c)["y_dinh"][0]["loai"] for c in cau]
+    kiem(kq == ["bao_tien_vao"] * 3 and ydp.phan_tich("có khoản 150 ngàn nào vào không")["y_dinh"][0]["loai"] == "tra_tien_vao",
+         "Hiểu đúng các cách nhờ báo tiền vào (không nhầm thành tra cứu)", kq)
+    dh = [datetime.combine(NGAY_CHUNG_KET, dtime(6, 50))]
+    zl2 = ApiZaloGia()
+    k2 = KenhZalo(zl2, ai=None, ghi_tep=False, may_chu=MayChu(tempfile.mkdtemp(prefix="bao_")), dong_ho=lambda: dh[0], che_do="ben_thu_ba")
+    k2.kn.nap_mac_dinh({"lan": ("a", "b", "c")}, lam_lai=True)
+    for i, c in enumerate(("/ho lan", "báo em khi có khoản từ 50 ngàn trở lên")):
+        k2.xu_ly_su_kien({"event_name": "message.text.received", "message": {
+            "message_id": f"b{i}", "text": c, "from": {"id": "B", "is_bot": False}, "chat": {"id": "B", "chat_type": "PRIVATE"}}})
+    dau = len(zl2.da_gui)
+    while dh[0] < datetime.combine(NGAY_CHUNG_KET, dtime(11, 0)):
+        dh[0] += timedelta(minutes=5)
+        k2.chay_lich(chi_loi_nhac=False)
+    bao = "\n".join(x for _, x in zl2.da_gui[dau:] if "vừa có" in x)
+    gg = k2.kn.giao_dich_ho("lan", dh[0])[0]
+    can = gg[(gg.thoi_gian > datetime.combine(NGAY_CHUNG_KET, dtime(7, 0))) & (gg.so_tien >= 50_000) & (gg.loai == "ban_hang")]
+    nh_bao = {x for x in ("Ngân hàng A", "Ngân hàng B", "Ngân hàng C") if f"(vào {x})" in bao}
+    kiem(bao.count("đồng** –") == len(can) and nh_bao == set(can.ngan_hang_nhan),
+         f"Báo tiền vào theo ngưỡng gộp cả 3 ngân hàng ({len(can)}/{len(can)} khoản), mỗi khoản ghi vào ngân hàng nào", sorted(nh_bao))
+
+
+def tien_vi_dien_tu():
+    """13. Tiền ví điện tử (MoMo). Theo sao kê ACB thật (23/12/2026): tiền qua MoMo mang tên công ty ví "CTCP DICH VU DI DONG
+    TRUC TUYEN" (khách trả hay chủ ví rút về đều vậy); chủ ví rút về có nội dung "RUT TIEN TU VI MOMO"; khách trả qua MoMo giữ
+    nguyên ghi chú "TIEN HANG". Kiểm: báo tiền ví → cộng doanh thu 1 lần; rút ví về → luôn hỏi (đã báo / chưa báo / tiền riêng);
+    khoản qua công ty ví → không có "nhớ người này"."""
+    import tempfile
+    import open_api_gia_lap as oa
+    import tach_bach as tb
+    import thue_ho as th
+    from kenh_zalo import KenhZalo, lenh_xi_mi
+    from ket_noi_ngan_hang import khoa_nguoi
+    from may_chu_gia_lap import MayChu
+    from tri_thuc import bo_dau
+    print("\n13. TIỀN VÍ ĐIỆN TỬ (MoMo: báo tiền ví, rút ví về, tiền qua công ty ví)")
+
+    def lx(c):
+        t = bo_dau(c).lower()
+        return lenh_xi_mi(t, t)
+    kiem(lx("tiền momo hôm nay 1tr2") == ("ghi_tien_vi", 1_200_000, 0, "MoMo") and lx("momo hôm qua 500k")[:3] == ("ghi_tien_vi", 500_000, 1)
+         and lx("shopeepay hôm nay 200 nghìn")[3] == "ShopeePay", "“tiền momo hôm nay 1tr2” → ghi tiền ví (hôm qua, ShopeePay cũng hiểu)")
+    kiem(lx("rút tiền momo 500k") is None and lx("chuyển momo cho mẹ 300k") is None and lx("nạp momo 200k") is None
+         and lx("vì sao 500k") is None, "Rút / chuyển / nạp ví KHÔNG bị ghi thành doanh thu; “vì sao” không bị hiểu là “ví”")
+    kiem(lx("xóa tiền momo vừa ghi") == ("xoa_tien_vi",) and lx("xem tiền ví")[0] == "xem_tien_vi"
+         and lx("tiền mặt hôm nay 1tr2") == ("ghi_tien_mat", 1_200_000, 0), "Xem / xóa tiền ví; lệnh tiền mặt giữ nguyên")
+    # Hùng test 25/12: "tiền momo hôm nay 800" (không có k) → bot hiểu thành hỏi tiền vào. Số trần 1–4 chữ số = ngàn (cách nói ở chợ)
+    kiem(lx("tiền momo hôm nay 800") == ("ghi_tien_vi", 800_000, 0, "MoMo", "hieu_la_ngan")
+         and lx("tiền mặt hôm nay 1200") == ("ghi_tien_mat", 1_200_000, 0, "hieu_la_ngan")
+         and lx("tiền mặt lúc 9 giờ 200")[:2] == ("ghi_tien_mat", 200_000) and lx("tiền momo 800 đồng") is None
+         and lx("rút tiền momo 500") is None and lx("tiền mặt hôm nay 0") is None,
+         "Số trần không đơn vị (“tiền momo hôm nay 800”) → hiểu là 800 ngàn, đánh dấu để nói rõ; giờ, “đồng”, rút ví không bị nhầm")
+
+    now = datetime.combine(NGAY_CHUNG_KET, dtime(9, 45))
+    cty = "CTCP DICH VU DI DONG TRUC TUYEN"
+    oa.GIAO_DICH_THEM.clear()
+    try:
+        oa.them_giao_dich("lan", "a", "2026-12-27 21:40", 3_000_000, cty, "CK, RUT TIEN TU VI MOMO")
+        oa.them_giao_dich("lan", "a", "2026-12-27 12:05", 150_000, cty, "TIEN HANG")
+        oa.them_giao_dich("lan", "a", "2026-12-27 13:05", 650_000, cty, "chuyen tien")
+        oa.them_giao_dich("lan", "b", "2026-12-27 22:10", 120_000, oa.ten_chu_tk("lan"), "RUT TIEN TU VI MOMO")
+        oa.them_giao_dich("lan", "a", "2026-11-20 20:00", 500_000, cty, "CK, RUT TIEN TU VI MOMO")  # tháng trước, chưa hỏi
+        zl = ApiZaloGia()
+        k = KenhZalo(zl, ai=None, ghi_tep=False, may_chu=MayChu(tempfile.mkdtemp(prefix="vi_")), dong_ho=lambda: now, che_do="ben_thu_ba")
+        k.kn.nap_mac_dinh({"lan": ("a", "b", "c")}, lam_lai=True)
+        so = [0]
+
+        def n(text, chat="V1"):
+            so[0] += 1
+            dau = len(zl.da_gui)
+            k.xu_ly_su_kien({"event_name": "message.text.received", "message": {
+                "message_id": f"v{so[0]}", "text": text, "from": {"id": chat, "is_bot": False}, "chat": {"id": chat, "chat_type": "PRIVATE"}}})
+            return "\n\n".join(x for c, x in zl.da_gui[dau:] if c == chat)
+
+        def mo(g):
+            return {int(r.so_tien): r for r in g[g.thoi_gian.dt.date == date(2026, 12, 27)].itertuples()
+                    if r.so_tien in (3_000_000, 150_000, 650_000, 120_000) and (r.la_vi or "RUT TIEN TU VI" in r.noi_dung)}
+        g = k.kn.giao_dich_ho("lan", now)[0]
+        m = mo(g)
+        kiem(m[3_000_000].loai == "ban_hang" and m[3_000_000].xac_nhan == "rut_vi" and m[3_000_000].nguoi_chuyen == "Công ty ví MoMo",
+             "Sao kê ACB thật: “CTCP DICH VU DI DONG TRUC TUYEN” + “RUT TIEN TU VI MOMO” → nhận ra là rút ví (tạm tính, chờ hỏi)")
+        kiem(m[150_000].xac_nhan == "qr_ghi_chu" and m[150_000].la_vi and m[650_000].xac_nhan == "mac_dinh" and m[650_000].la_vi,
+             "Khách trả qua MoMo: tên công ty ví nhưng ghi chú “TIEN HANG” → tiền hàng như mọi khoản quét mã QR quầy")
+        kiem(m[120_000].loai == "ban_hang" and m[120_000].xac_nhan == "rut_vi",
+             "Rút ví về mà sao kê ghi TÊN CHỦ HỘ → vẫn là rút ví cần hỏi, không bị coi là tự chuyển (mất doanh thu)")
+        tu, den = tb.ky_thang(now)[:2]
+        ds = tb.khoan_can_xem(g, tu, den)
+        kiem(any(x["so_tien"] == 120_000 and x["rut_vi"] for x in ds),
+             "Rút ví về luôn được hỏi, kể cả dưới ngưỡng hỏi 200 ngàn (để lâu thì có thể bị cộng 2 lần)")
+        x500 = [x for x in ds if x["so_tien"] == 500_000 and x["rut_vi"]]
+        x3tr = [x for x in ds if x["so_tien"] == 3_000_000][0]
+        kiem(x500 and x500[0]["thoi_gian"].startswith("2026-11-20") and x3tr["rut_truoc"].startswith("2026-11-20")
+             and not x500[0]["rut_truoc"], "Khoản rút ví THÁNG TRƯỚC chưa trả lời vẫn được hỏi lại; mỗi khoản biết lần rút ví trước đó")
+
+        n("/ho lan")
+        r = n("tiền momo hôm qua 1tr8")
+        kiem("1.800.000 đồng" in r and "MoMo" in r and "hỏi lại để khỏi cộng 2 lần" in r and len(k.so.tien_vi("lan")) == 1
+             and not k.so.tien_mat("lan"), "Báo tiền ví → ghi riêng (không lẫn tiền mặt), nói trước sẽ hỏi lại khi rút ví về")
+        r = n("tiền momo hôm nay 800")
+        kiem("800.000 đồng" in r and "Em hiểu **800** là **800.000 đồng**" in r and "xóa tiền ví vừa ghi" in r
+             and len(k.so.tien_vi("lan")) == 2, "Nhắn số trần “800” → ghi 800 ngàn tiền ví và nói rõ em hiểu thế nào, cách sửa", r[-250:])
+        n("xóa tiền ví vừa ghi")
+        kiem(len(k.so.tien_vi("lan")) == 1, "Xóa lần ghi số trần vừa rồi → về như cũ")
+        d0 = th.doanh_thu_nam(g, now.year, now, ())
+        d1 = th.doanh_thu_nam(g, now.year, now, k.so.ghi_tay("lan"))
+        kiem(d1["tong"] - d0["tong"] == 1_800_000 and d1["tien_vi"] == 1_800_000 and d1["tien_mat"] == 0 and d1["rut_vi_cho"] == 3_620_000,
+             "Doanh thu năm cộng tiền ví đã báo; khoản rút ví chưa hỏi được đếm riêng", (d1["tien_vi"], d1["rut_vi_cho"]))
+        r = n("tách tiền hàng")
+        kiem("rút từ ví về, em chưa hỏi" in r and "Tiền bán qua ví (MoMo…) chị báo: **1.800.000 đồng**" in r
+             and "tiền hàng + tiền ví" in r and "Tiền mặt chị tự ghi" not in r,
+             "Bảng tách tiền hàng: có dòng rút ví chưa hỏi, dòng tiền ví đã báo (không hiện dòng tiền mặt 0 đồng)")
+        r = n("thuế năm nay")
+        kiem("rút từ ví về, em chưa hỏi" in r and "cộng 2 lần" in r and "Tiền bán qua ví" in r, "“thuế năm nay” cảnh báo tiền rút ví chưa hỏi có thể bị cộng 2 lần")
+
+        r = n("xem khoản chưa rõ")
+        kiem("rút từ ví về" in r and "Từ lần rút ví trước (20/11) tới giờ, chị đã báo tiền ví:" in r and "• 27/12: 1.800.000 đồng (MoMo)" in r
+             and "Tổng **1.800.000 đồng**" in r and "nhiều hơn 1.200.000 đồng" in r and "1 – Tiền bán hàng chị **đã báo**" in r
+             and "nhớ người này" not in r,
+             "Hỏi khoản rút ví: liệt kê từng lần báo tiền ví từ lần rút trước, tổng và chênh lệch, rồi 3 lựa chọn")
+        r_cu = tb.tin_hoi_khoan(x500[0], 1, 1, "chị", "Chị", k.so.tien_vi("lan"))
+        kiem("30 ngày trước đó, chị chưa báo tiền ví lần nào." in r_cu,
+             "Lần rút ví đầu tiên (không có lần trước): xét 30 ngày trước đó")
+        r = n("1")
+        g2 = k.kn.giao_dich_ho("lan", now)[0]
+        d2 = th.doanh_thu_nam(g2, now.year, now, k.so.ghi_tay("lan"))
+        kiem("không cộng lần nữa" in r and mo(g2)[3_000_000].loai == "rut_vi" and d1["tong"] - d2["tong"] == 3_000_000
+             and d2["rut_vi_da_bao"] == 3_000_000, "Chọn 1 (đã báo) → khoản rút ví 3 triệu ra khỏi doanh thu, không đếm 2 lần")
+        # đi tới khoản 650 ngàn qua công ty ví
+        for _ in range(8):
+            if "650.000 đồng" in r.split("❓")[-1]:
+                break
+            q = r.split("❓")[-1]
+            r = n("2" if "rút từ ví về" not in q else "3")
+        q = r.split("❓")[-1]
+        kiem("650.000 đồng" in q and "qua ví" in q and "nhớ người này" not in q.split("👉")[1],
+             "Khoản khách trả qua MoMo (không ghi chú): không có lựa chọn “nhớ người này”")
+        r = n("3")
+        nhan = k.kn.doc_nhan("lan")
+        kiem("không nhớ người được" in r and "650.000 đồng" in r and khoa_nguoi("", cty) not in nhan["nguoi"],
+             "Lỡ nhắn 3 → hỏi lại, KHÔNG nhớ công ty ví là người nhà")
+        r = n("1")
+        k.kn.gan_nhan("lan", "ca_nhan", khoa_nguoi_=mo(g2)[650_000].khoa_nguoi)  # nhãn người cũ (trước bản sửa) cho công ty ví
+        g3 = k.kn.giao_dich_ho("lan", now)[0]
+        kiem(mo(g3)[650_000].xac_nhan == "chu_ho" and mo(g3)[650_000].loai == "ban_hang" and mo(g3)[150_000].loai == "ban_hang",
+             "Nhãn “nhớ người” gắn nhầm cho công ty ví bị bỏ qua: khách trả qua MoMo vẫn là tiền hàng")
+        r = n("danh sách giải trình")
+        kiem("Rút tiền ví về" in r and "tiền ví đã báo" in r, "Danh sách giải trình có nhóm rút tiền ví về kèm lý do")
+        try:
+            k.kn.gan_nhan("lan", "rut_vi", khoa_nguoi_="x")
+            ok = False
+        except ValueError:
+            ok = True
+        kiem(ok, "Nhãn “đã báo tiền ví” chỉ gắn cho từng khoản, không gắn cho người")
+        r = n("xóa tiền ví vừa ghi")
+        kiem("1.800.000 đồng" in r and not k.so.tien_vi("lan"), "“xóa tiền ví vừa ghi” → xóa lần báo gần nhất")
+    finally:
+        oa.GIAO_DICH_THEM.clear()
+
+
+def sua_logic_23_12():
+    """14. Sửa logic sau lần rà soát 23/12: (2) tên tài khoản hộ kinh doanh theo Thông tư 25/2025; (3) "hôm nay bán được" không cộng
+    khoản rút ví / nộp tiền mặt chưa hỏi, có dòng tính cả tiền tự ghi; (4) chỉ trùng họ tên chủ hộ → vẫn coi là tự chuyển nhưng
+    hỏi một lần, nhớ câu trả lời; (5) ghép tiền ra ↔ vào phải đúng tài khoản đích; (6) nộp tiền mặt vào tài khoản → hỏi đã ghi chưa."""
+    import tempfile
+    import types
+    import open_api_gia_lap as oa
+    import tach_bach as tb
+    import thue_ho as th
+    from kenh_zalo import KenhZalo
+    from ket_noi_ngan_hang import KetNoiNganHang, ten_khong_dau
+    from may_chu_gia_lap import MayChu
+    print("\n14. SỬA LOGIC 23/12 (tên hộ kinh doanh, doanh thu ngày, trùng tên, ghép tự chuyển, nộp tiền mặt)")
+
+    # --- (2) tên chủ tài khoản hộ kinh doanh
+    kiem({ten_khong_dau(x) for x in ("Hộ kinh doanh Nguyễn Thị Lan", "HO KINH DOANH NGUYEN THI LAN", "HKD Nguyễn Thị Lan",
+                                     "Hộ KD Nguyễn Thị Lan", "nguyen  thi lan")} == {"NGUYEN THI LAN"} and ten_khong_dau(None) == "",
+         "Chuẩn hóa tên: bỏ dấu, bỏ tiền tố “Hộ kinh doanh” / “HKD” / “Hộ KD”")
+
+    class ApiGia:
+        def __init__(s, ten):
+            s.ten, s.thu = ten, []
+
+        def cap_token(s, nh, code, ver, ben, uri):
+            return dict(access_token="a", refresh_token="r")
+
+        def ds_tai_khoan(s, nh, tok):
+            return [dict(stk="1", ten_chu_tk=s.ten)]
+
+        def thu_hoi(s, nh, token=None, boi=None):
+            s.thu.append(token)
+
+    def doi(ten, ma_ho="lan"):
+        a = ApiGia(ten)
+        kq, ho = KetNoiNganHang._kiem_chu(types.SimpleNamespace(api=a, ho_theo_ten=KetNoiNganHang.ho_theo_ten), ma_ho, "a",
+                                          dict(access_token="a", refresh_token="r"))
+        return (kq, a.thu) if ma_ho else (kq, ho, a.thu)
+    kiem(doi("Hộ kinh doanh Nguyễn Thị Lan") == ("ok", []) and doi("NGUYEN THI LAN") == ("ok", []),
+         "Kết nối tài khoản đặt tên “Hộ kinh doanh Nguyễn Thị Lan” (Thông tư 25/2025) → nhận, không bị thu hồi nhầm")
+    kiem(doi("HO KINH DOANH TRAN VAN BINH") == ("sai_chu_tk", ["r"]),
+         "Tài khoản hộ kinh doanh của người KHÁC → vẫn từ chối và thu hồi vé ngay")
+    kiem(doi("Hộ kinh doanh Nguyễn Thị Lan", None) == ("ok", "lan", []) and doi("TRAN VAN BINH", None) == ("khong_ro_ho", None, ["r"]),
+         "Máy Zalo mới (chưa biết hộ): nhận ra hộ từ tên chủ tài khoản, kể cả tên “Hộ kinh doanh …”; tên lạ → thu hồi vé ngay")
+
+    now = datetime.combine(NGAY_CHUNG_KET, dtime(9, 45))
+    ten = oa.ten_chu_tk("lan")
+    tk_a, tk_b = oa.TAI_KHOAN_NH["lan"]["a"], oa.TAI_KHOAN_NH["lan"]["b"]
+    cty = "CTCP DICH VU DI DONG TRUC TUYEN"
+    oa.GIAO_DICH_THEM.clear()
+    try:
+        oa.them_giao_dich("lan", "a", "2026-12-27 15:00", 2_500_000, ten, "chuyen tien", "0711000123456", "Vietcombank")  # trùng tên
+        oa.them_giao_dich("lan", "a", "2026-12-27 15:30", 1_700_000, ten, "chuyen tien", tk_b, "Ngân hàng B")  # TK của mình
+        oa.them_giao_dich("lan", "b", "2026-12-27 16:00", -900_000, "TRAN VAN KHANH", "thanh toan", "0123498765", "ACB")  # trả người khác
+        oa.them_giao_dich("lan", "a", "2026-12-27 16:02", 900_000, "PHAM VAN DUC", "ck")  # khách trả trùng số tiền, trùng giờ
+        oa.them_giao_dich("lan", "b", "2026-12-27 16:30", -1_300_000, ten, "chuyen sang a", tk_a, "Ngân hàng A")
+        oa.them_giao_dich("lan", "a", "2026-12-27 16:31", 1_300_000, ten, "chuyen sang a")  # tự chuyển thật (ghép đúng đích)
+        oa.them_giao_dich("lan", "a", "2026-12-27 17:00", 5_000_000, ten, "NOP TIEN MAT TAI QUAY")
+        oa.them_giao_dich("lan", "a", "2026-12-28 08:30", 2_000_000, cty, "CK, RUT TIEN TU VI MOMO")
+        oa.them_giao_dich("lan", "a", "2026-12-28 09:10", 800_000, ten, "chuyen tien", "0711000123456", "Vietcombank")  # cùng TK lạ
+        zl = ApiZaloGia()
+        k = KenhZalo(zl, ai=None, ghi_tep=False, may_chu=MayChu(tempfile.mkdtemp(prefix="sl_")), dong_ho=lambda: now, che_do="ben_thu_ba")
+        k.kn.nap_mac_dinh({"lan": ("a", "b", "c")}, lam_lai=True)
+        so = [0]
+
+        def n(text, chat="S1"):
+            so[0] += 1
+            dau = len(zl.da_gui)
+            k.xu_ly_su_kien({"event_name": "message.text.received", "message": {
+                "message_id": f"s{so[0]}", "text": text, "from": {"id": chat, "is_bot": False}, "chat": {"id": chat, "chat_type": "PRIVATE"}}})
+            return "\n\n".join(x for c, x in zl.da_gui[dau:] if c == chat)
+
+        def mo(g):
+            x = g[g.thoi_gian.dt.date.isin([date(2026, 12, 27), date(2026, 12, 28)])]
+            return {int(r.so_tien): r for r in x.itertuples() if r.so_tien in (2_500_000, 1_700_000, 900_000, 1_300_000, 5_000_000, 2_000_000)
+                    and r.ma_nh == "a"}
+        g = k.kn.giao_dich_ho("lan", now)[0]
+        m = mo(g)
+        kiem(m[2_500_000].loai == "tu_chuyen" and m[2_500_000].xac_nhan == "trung_ten" and "trùng tên" in m[2_500_000].nguoi_chuyen,
+             "Chỉ trùng họ tên chủ hộ (tài khoản lạ) → vẫn coi là tự chuyển nhưng đánh dấu để HỎI")
+        kiem(m[1_700_000].loai == "tu_chuyen" and m[1_700_000].xac_nhan != "trung_ten",
+             "Số tài khoản người chuyển là tài khoản đã kết nối của chủ hộ → tự chuyển chắc chắn, không hỏi")
+        kiem(m[900_000].loai == "ban_hang",
+             "Tiền ra đi tới tài khoản NGƯỜI KHÁC cùng số tiền, cùng lúc → KHÔNG ghép, khoản khách trả vẫn là tiền hàng")
+        kiem(m[1_300_000].loai == "tu_chuyen" and m[1_300_000].xac_nhan != "trung_ten",
+             "Tiền ra đi ĐÚNG vào tài khoản nhận → ghép được, tự chuyển chắc chắn (không hỏi)")
+        kiem(m[5_000_000].loai == "ban_hang" and m[5_000_000].xac_nhan == "nop_tm",
+             "Nộp tiền mặt vào tài khoản (sao kê ghi tên chủ hộ) → tạm tính tiền hàng, chờ hỏi – không bị coi là tự chuyển")
+
+        tu, den = tb.ky_thang(now)[:2]
+        ds = tb.khoan_can_xem(g, tu, den)
+        vt = {x["so_tien"]: i for i, x in enumerate(ds)}
+        kiem(2_500_000 in vt and 5_000_000 in vt and 1_700_000 not in vt and 1_300_000 not in vt
+             and {vt[2_500_000], vt[800_000]} == {len(ds) - 1, len(ds) - 2} and ds[-1]["trung_ten"] and ds[-2]["trung_ten"],
+             "Khoản chưa rõ: có nộp tiền mặt và khoản trùng tên; khoản trùng tên hỏi SAU CÙNG; tự chuyển chắc chắn không hỏi")
+
+        n("/ho lan", chat="S1")
+        r = n("tiền mặt hôm qua 3tr")
+        r = n("tiền mặt hôm nay 400k")
+        # --- (3) doanh thu ngày
+        r = n("hôm nay bán được nhiêu")
+        kiem("2.000.000 đồng chị rút từ ví về" in r and "không cộng vào đây" in r,
+             "“hôm nay bán được”: khoản rút ví chưa hỏi không bị cộng như bán mới, có ghi chú vì sao", r[-400:])
+        kiem("Tính cả phần chị tự ghi thì hôm nay bán được" in r and "• Tiền mặt chị ghi: 400.000 đồng" in r,
+             "“hôm nay bán được” có dòng tính cả tiền mặt / tiền ví chủ hộ tự ghi")
+        d0 = th.doanh_thu_nam(g, now.year, now, k.so.ghi_tay("lan"))
+        kiem(d0["nop_tm_cho"] == 5_000_000 and d0["trung_ten_cho"] == 3_300_000,
+             "Doanh thu năm đếm riêng tiền mặt nộp vào chưa hỏi và khoản trùng tên chưa xác nhận", (d0["nop_tm_cho"], d0["trung_ten_cho"]))
+        r = n("thuế năm nay")
+        kiem("tiền mặt chị nộp vào tài khoản, em chưa hỏi" in r and "trùng họ tên chị" in r,
+             "“thuế năm nay” cảnh báo tiền mặt nộp vào chưa hỏi (có thể cộng 2 lần) và khoản trùng tên chưa cộng")
+        r = n("tách tiền hàng")
+        kiem("Tiền mặt chị nộp vào tài khoản, em chưa hỏi" in r and "chỉ trùng họ tên chị, chưa xác nhận" in r,
+             "Bảng tách tiền hàng có dòng nộp tiền mặt chưa hỏi và ghi chú khoản trùng tên")
+
+        # --- (6) hỏi nộp tiền mặt
+        r = n("xem khoản chưa rõ")
+        for _ in range(12):
+            q = r.split("❓")[-1]
+            if "5.000.000 đồng" in q or "trùng họ tên" in q:
+                break
+            r = n("3" if ("rút từ ví về" in q or "nộp vào tài khoản" in q) else "1")
+        q = r.split("❓")[-1]
+        kiem("5.000.000 đồng" in q and "nộp vào tài khoản" in q and "3.000.000 đồng" in q and "đã ghi" in q,
+             "Hỏi khoản nộp tiền mặt: liệt kê các lần chủ hộ ghi tiền mặt trước đó, 3 lựa chọn (đã ghi / chưa ghi / tiền riêng)")
+        r = n("1")
+        g2 = k.kn.giao_dich_ho("lan", now)[0]
+        d1 = th.doanh_thu_nam(g2, now.year, now, k.so.ghi_tay("lan"))
+        kiem("không cộng lần nữa" in r and mo(g2)[5_000_000].loai == "nop_tm" and d0["tong"] - d1["tong"] == 5_000_000
+             and d1["nop_tm_da_ghi"] == 5_000_000, "Chọn 1 (đã ghi) → khoản nộp tiền mặt ra khỏi doanh thu, không cộng 2 lần")
+
+        # --- (4) hỏi khoản trùng tên (cuối cùng)
+        for _ in range(12):
+            q = r.split("❓")[-1]
+            if "trùng họ tên" in q:
+                break
+            r = n("3" if ("rút từ ví về" in q or "nộp vào tài khoản" in q) else "1")
+        q = r.split("❓")[-1]
+        kiem(("2.500.000 đồng" in q or "800.000 đồng" in q) and "trùng họ tên với chị" in q and "Vietcombank" in q
+             and "khách trùng tên" in q,
+             "Hỏi khoản trùng tên: nói rõ đang coi là tự chuyển, lựa chọn 1 (tài khoản của mình) / 2 (khách trùng tên)")
+        d_tr = th.doanh_thu_nam(k.kn.giao_dich_ho("lan", now)[0], now.year, now, k.so.ghi_tay("lan"))
+        r = n("2")
+        g3 = k.kn.giao_dich_ho("lan", now)[0]
+        d2 = th.doanh_thu_nam(g3, now.year, now, k.so.ghi_tay("lan"))
+        x8 = g3[(g3.so_tien == 800_000) & (g3.ma_nh == "a") & (g3.thoi_gian == pd.Timestamp("2026-12-28 09:10"))].iloc[0]
+        kiem("khách trùng tên" in r and mo(g3)[2_500_000].loai == "ban_hang" and x8.loai == "ban_hang"
+             and d2["tong"] - d_tr["tong"] == 3_300_000 and d2["trung_ten_cho"] == 0,
+             "Chọn 2 (khách trùng tên) → cộng cả 2 khoản từ tài khoản đó (2,5 triệu + 800 ngàn) vào doanh thu",
+             (mo(g3)[2_500_000].loai, x8.loai, d2["tong"] - d_tr["tong"], d2["trung_ten_cho"]))
+        kiem("trùng họ tên" not in r.split("❓")[-1] and "Xong các khoản cần xem" in r,
+             "Đã nhớ theo tài khoản → không hỏi lại khoản kia của cùng người chuyển")
+        k.kn.gan_nhan("lan", "tu_chuyen", khoa_nguoi_=x8.khoa_nguoi, mo_ta="tài khoản của chủ hộ")  # như trả lời "1"
+        g5 = k.kn.giao_dich_ho("lan", now)[0]
+        y8 = g5[(g5.so_tien == 800_000) & (g5.ma_nh == "a") & (g5.thoi_gian == pd.Timestamp("2026-12-28 09:10"))].iloc[0]
+        kiem(y8.loai == "tu_chuyen" and y8.xac_nhan == "chu_ho" and mo(g5)[2_500_000].loai == "ban_hang",
+             "Trả lời “tài khoản của mình” → nhớ theo tài khoản: tự chuyển, không hỏi nữa (khoản đã đánh dấu riêng giữ nguyên)")
+    finally:
+        oa.GIAO_DICH_THEM.clear()
+
+
+def tinh_nang_24_12():
+    """15. Bảy tính năng leader chốt 24/12: sổ nợ nối doanh thu (bán chịu tính ngày bán, khách trả nợ không cộng lại, nợ cũ tính lúc
+    trả), khách trả hàng, tin đòi nợ kèm mã QR đúng số tiền, tổng kết tối hỏi tối đa 2 khoản, nhắc hạn báo doanh thu, chỉ ra ngày
+    thiếu, xem / sửa / quên người, sổ S1a bằng tin chữ, gửi sổ trước khi hủy, ghi khoản từ ảnh ngân hàng chưa nối."""
+    import tempfile
+    from urllib.parse import parse_qs, urlsplit
+    import ai_gemini
+    import cau_hinh_thue as ct
+    import dong_tien as dtn
+    import ma_qr
+    import open_api_gia_lap as oa
+    import tach_bach as tb
+    import thue_ho as th
+    from kenh_zalo import KenhZalo, lenh_xi_mi, chuan_lenh
+    from may_chu_gia_lap import MayChu
+    from tri_thuc import bo_dau
+    from tro_ly import doc_ngay_ban
+    from y_dinh_du_phong import phan_tich
+    print("\n15. TÍNH NĂNG 24/12 (sổ nợ ↔ doanh thu, trả hàng, đòi nợ kèm QR, tổng kết tối, nhắc hạn, ngày thiếu, dữ liệu, sổ S1a, ảnh)")
+
+    # --- bộ quy tắc
+    yd = {c: phan_tich(c)["y_dinh"][0] for c in ("chị Ba trả lại hàng 100 ngàn", "anh Tư trả lại 2 món 60 ngàn", "khách trả hàng 50k",
+                                                 "chị Ba trả 100 ngàn rồi", "nhắc anh Tư trả nợ", "đòi nợ chị Sáu",
+                                                 "thứ Sáu nhắc tui trả mối rau 3 triệu", "trả hàng có mất phí không")}
+    kiem(yd["chị Ba trả lại hàng 100 ngàn"]["loai"] == "tra_hang" and yd["chị Ba trả lại hàng 100 ngàn"]["tham_so"]["so_tien"] == 100_000
+         and yd["anh Tư trả lại 2 món 60 ngàn"]["tham_so"]["so_tien"] == 60_000 and yd["khách trả hàng 50k"]["loai"] == "tra_hang",
+         "Bộ quy tắc: “trả lại hàng / trả 2 món” là khách trả hàng (số tiền đúng, không lấy nhầm số lượng)")
+    kiem(yd["chị Ba trả 100 ngàn rồi"]["loai"] == "gach_no" and yd["trả hàng có mất phí không"]["loai"] != "tra_hang",
+         "“Chị Ba trả 100 ngàn rồi” vẫn là gạch nợ; hỏi chính sách trả hàng không bị ghi")
+    kiem(yd["nhắc anh Tư trả nợ"] == {"loai": "nhac_no", "tham_so": {"ten": "anh Tư"}} and yd["đòi nợ chị Sáu"]["loai"] == "nhac_no"
+         and yd["thứ Sáu nhắc tui trả mối rau 3 triệu"]["loai"] == "dat_nhac",
+         "“Nhắc anh Tư trả nợ” = soạn tin đòi nợ; “thứ Sáu nhắc tui trả mối” vẫn là lời nhắc")
+    n0 = datetime(2026, 12, 24, 10)
+    kiem(doc_ngay_ban("15/12", n0) == date(2026, 12, 15) and doc_ngay_ban("28/12", n0) == date(2025, 12, 28)
+         and doc_ngay_ban("3 ngày trước", n0) == date(2026, 12, 21) and doc_ngay_ban("năm trước", n0) == "nam_truoc"
+         and doc_ngay_ban("thôi", n0) is None, "Đọc ngày bán chịu: 15/12, ngày chưa tới → năm trước, “3 ngày trước”, “năm trước”")
+    lx = {c: lenh_xi_mi(chuan_lenh(c), bo_dau(c).lower()) for c in (
+        "tiền mặt ngày 15/12 500k", "nghỉ ngày 15/12, 16/12", "tôi nghỉ chủ nhật", "bỏ nghỉ chủ nhật", "Xì Mi đang giữ gì của tôi",
+        "sửa khoản 2tr hôm qua", "quên người", "sổ doanh thu tháng 11", "gửi sổ cả năm", "xóa ảnh ngân hàng vừa ghi", "ai còn nợ tui")}
+    kiem(lx["tiền mặt ngày 15/12 500k"] == ("ghi_tien_mat", 500_000, (15, 12, None)) and lx["nghỉ ngày 15/12, 16/12"][0] == "nghi_ngay"
+         and lx["tôi nghỉ chủ nhật"] == ("nghi_thu", 6, False) and lx["bỏ nghỉ chủ nhật"] == ("nghi_thu", 6, True)
+         and lx["Xì Mi đang giữ gì của tôi"] == ("du_lieu",) and lx["sửa khoản 2tr hôm qua"] == ("sua_khoan", 2_000_000, 1)
+         and lx["quên người"] == ("quen_nguoi",) and lx["sổ doanh thu tháng 11"] == ("so_doanh_thu", 11)
+         and lx["gửi sổ cả năm"] == ("so_doanh_thu", "ca_nam") and lx["xóa ảnh ngân hàng vừa ghi"] == ("xoa_anh_nh",)
+         and lx["ai còn nợ tui"] is None, "Lệnh mới: tiền mặt theo ngày, ngày nghỉ, xem dữ liệu, sửa khoản, quên người, sổ doanh thu, xóa ảnh")
+
+    # --- kênh Zalo bên thứ ba
+    now = datetime.combine(NGAY_CHUNG_KET, dtime(10, 0))
+    oa.GIAO_DICH_THEM.clear()
+    try:
+        oa.them_giao_dich("lan", "a", "2026-12-28 10:20", 333_000, "HO VAN TUAN", "ck")  # anh Tuấn trả nợ (chuyển khoản, sau lúc ghi nợ)
+        oa.them_giao_dich("lan", "a", "2026-12-28 07:50", 2_600_000, "DO VAN M", "ck")  # TRƯỚC lúc ghi nợ chị Mười: không phải tiền trả nợ
+        oa.them_giao_dich("lan", "a", "2026-12-28 08:20", 135_000, "PHAN THI SAU", "TRA NO CHI SAU")  # chị Sáu (nợ mẫu) trả theo mã QR
+        oa.them_giao_dich("lan", "a", "2026-12-28 09:00", 2_700_000, "LE VAN B", "chuyen tien")
+        oa.them_giao_dich("lan", "a", "2026-12-28 10:40", 2_600_000, "LE VAN C", "chuyen tien")  # chị Mười trả (sau lúc ghi nợ)
+        oa.them_giao_dich("lan", "a", "2026-12-28 09:20", 2_500_000, "LE VAN D", "chuyen tien")
+        zl = ApiZaloGia()
+        mc = MayChu(tempfile.mkdtemp(prefix="tn_"))
+        gio = [now]
+        k = KenhZalo(zl, ai=None, ghi_tep=False, may_chu=mc, dong_ho=lambda: gio[0], che_do="ben_thu_ba")
+        so = [0]
+
+        def n(text, chat="N1"):
+            so[0] += 1
+            dau = len(zl.da_gui)
+            k.xu_ly_su_kien({"event_name": "message.text.received", "message": {
+                "message_id": f"n{so[0]}", "text": text, "from": {"id": chat, "is_bot": False}, "chat": {"id": chat, "chat_type": "PRIVATE"}}})
+            return "\n\n".join(x for c, x in zl.da_gui[dau:] if c == chat)
+
+        def dt(nam=2026):
+            return th.doanh_thu_nam(k.kn.giao_dich_ho("lan", gio[0])[0], nam, gio[0], k.so.ghi_tay("lan"))
+
+        def khoan(st):
+            g = k.kn.giao_dich_ho("lan", gio[0])[0]
+            return g[(g.so_tien == st) & (g.thoi_gian.dt.date == NGAY_CHUNG_KET)].sort_values("thoi_gian").iloc[-1]
+        n("/ho lan")
+        d0 = dt()["tong"]
+        # bán chịu: doanh thu ngày bán
+        r = n("anh Tuấn nợ 333 ngàn tiền bún")
+        kiem("doanh thu của ngày bán" in r and "1 – ✅ Đúng, bán hôm nay" in r and "Nợ cũ – bán ngày khác" in r,
+             "Ghi nợ (bên thứ ba): nói rõ bán chịu là doanh thu ngày bán, hỏi bán hôm nay hay ngày khác", r[:200])
+        r = n("1")
+        kiem("cộng **333.000 đồng** vào doanh thu ngày **28/12/2026**" in r and dt()["tong"] - d0 == 333_000 and dt()["ban_chiu"] == 333_000,
+             "Xác nhận → doanh thu tăng đúng 333 ngàn vào ngày bán (Nghị định 68 Điều 5: tính cả khoản chưa thu tiền)", r[:200])
+        r = n("chị Năm nợ 100k")
+        n("2")
+        r = n("15/12")
+        bc = [m for m in k.so.ghi_tay("lan") if m.get("nguon") == "ban_chiu" and m.get("ten") == "chị Năm"]
+        kiem("15/12/2026" in r and bc and bc[0]["ngay"] == "2026-12-15" and dt()["tong"] - d0 == 433_000,
+             "Nợ cũ bán ngày 15/12 → doanh thu cộng vào đúng ngày 15/12", r[:160])
+        n("cô Hạnh nợ 90 ngàn")
+        n("2")
+        r = n("năm trước")
+        kiem("không** cộng vào doanh thu năm 2026" in r and dt()["tong"] - d0 == 433_000 and dtn.tim_no(mc.doc_so_no("lan"), "cô Hạnh"),
+             "Bán chịu từ năm trước → vẫn ghi sổ nợ, KHÔNG cộng vào doanh thu năm nay", r[:200])
+        # khách trả nợ bằng chuyển khoản: khoản 333 ngàn đã vào → đánh dấu là trả nợ, không cộng lần nữa
+        gio[0] = datetime.combine(NGAY_CHUNG_KET, dtime(10, 30))
+        r = n("anh Tuấn trả rồi")
+        kiem("tiền mặt" in r and "chuyển khoản" in r and "Ghi nhầm – bỏ khoản nợ" in r,
+             "Gạch nợ: hỏi trả tiền mặt / chuyển khoản / ghi nhầm", r[:200])
+        r = n("2")
+        x = khoan(333_000)
+        kiem(x.loai == "thu_no" and "lúc 10 giờ 20" in r and dt()["tong"] - d0 == 433_000 and dt()["thu_no"] == 333_000,
+             "Trả chuyển khoản → khoản 333 ngàn vào lúc 10:20 được đánh dấu “khách trả nợ”, doanh thu KHÔNG tăng thêm",
+             (x.loai, dt()["tong"] - d0, r[:300]))
+        # nợ cũ (sổ nợ mẫu, ghi trước khi dùng Xì Mi): trả tiền mặt → tính doanh thu lúc trả
+        r = n("anh Bảy trả rồi")
+        r = n("1")
+        kiem("lúc bán chưa tính" in r and dt()["no_cu"] == 240_000 and dt()["tong"] - d0 == 673_000,
+             "Nợ cũ ghi trước khi dùng Xì Mi, trả tiền mặt → tính doanh thu vào ngày trả (một lần)", r[:300])
+        # ghi nhầm → bỏ khoản nợ và phần doanh thu bán chịu đã cộng
+        n("chị Tám nợ 70k")
+        n("1")
+        d1 = dt()["tong"]
+        n("chị Tám trả rồi")
+        r = n("3")
+        kiem("ghi nhầm" in r and "trừ **70.000 đồng**" in r and d1 - dt()["tong"] == 70_000,
+             "Gạch nợ “ghi nhầm” → bỏ cả 70 ngàn doanh thu bán chịu đã cộng", r[:200])
+        # trả hàng
+        d2 = dt()["tong"]
+        r = n("khách trả lại hàng 50 ngàn")
+        kiem("trừ 50.000 đồng" in r and "Đổi hàng cùng giá thì không cần ghi" in r, "Khách trả hàng: đọc lại, nói rõ sẽ trừ doanh thu", r[:200])
+        r = n("1")
+        kiem(d2 - dt()["tong"] == 50_000 and dt()["tra_hang"] == 50_000, "Xác nhận → doanh thu năm trừ 50 ngàn (hàng bán bị trả lại)", r[:120])
+        n("chị Năm trả lại hàng 40 ngàn")
+        r = n("2")
+        x = dtn.tim_no(mc.doc_so_no("lan"), "chị Năm")
+        kiem("Đã bớt **40.000 đồng** vào nợ" in r and x["con_lai"] == 60_000 and d2 - dt()["tong"] == 90_000,
+             "Khách đang nợ trả hàng → bớt vào nợ (100k → 60k) và trừ doanh thu 40 ngàn", r[:200])
+        r = n("cô Út trả lại hàng 30 ngàn")
+        r = n("2")
+        kiem("nợ cũ chưa tính doanh thu nên không phải trừ" in r and d2 - dt()["tong"] == 90_000,
+             "Trả hàng bớt vào nợ cũ (chưa tính doanh thu) → không trừ doanh thu", r[:200])
+        # khoản chưa rõ: nội dung "TRA NO CHI SAU" (mã QR đòi nợ) → lựa chọn 4 = trả nợ
+        r = n("xem khoản chưa rõ")
+        q = r.split("❓")[-1]
+        kiem("135.000 đồng" in q and "trả nợ chị Sáu" in q and "4 – Chị Sáu trả nợ" in q,
+             "Khoản ghi “TRA NO CHI SAU” được hỏi TRƯỚC, có lựa chọn 4 – chị Sáu trả nợ", q[:300])
+        d3 = dt()["tong"]
+        r = n("4")
+        kiem(khoan(135_000).loai == "thu_no" and not dtn.tim_no(mc.doc_so_no("lan"), "chị Sáu") and dt()["tong"] == d3
+             and dt()["no_cu"] == 375_000, "Chọn 4 → gạch nợ chị Sáu, khoản tiền vào thành “trả nợ”; nợ cũ tính doanh thu đúng một lần",
+             (khoan(135_000).loai, dt()["tong"] - d3))
+        n("0")
+        # chuyển khoản mà chưa thấy tiền về → nhớ, khi tiền về thì hỏi
+        n("chị Mười nợ 2.600.000")
+        n("1")
+        gio[0] = datetime.combine(NGAY_CHUNG_KET, dtime(10, 45))
+        n("chị Mười trả rồi")
+        r = n("2")
+        g_ = k.kn.giao_dich_ho("lan", gio[0])[0]
+        hai = g_[(g_.so_tien == 2_600_000) & (g_.thoi_gian.dt.date == NGAY_CHUNG_KET)].set_index("thoi_gian")["loai"]
+        kiem("Em đã đánh dấu khoản **2.600.000 đồng** lúc 10 giờ 40" in r and hai[pd.Timestamp("2026-12-28 10:40")] == "thu_no"
+             and hai[pd.Timestamp("2026-12-28 07:50")] == "ban_hang",
+             "Trả chuyển khoản: chọn khoản đúng số tiền vào SAU lúc ghi nợ (khoản 7:50 trước lúc ghi nợ thì không)", r[-300:])
+        n("cô Ba nợ 777 ngàn")
+        n("1")
+        n("cô Ba trả rồi")
+        r = n("2")
+        kiem("Em chưa thấy khoản 777.000 đồng" in r and k.so.cho_thu_no("lan") and k.so.cho_thu_no("lan")[0]["so_tien"] == 777_000,
+             "Trả chuyển khoản mà chưa thấy tiền về → nhớ để hỏi khi tiền về", r[-200:])
+        ds = tb.khoan_can_xem(k.kn.giao_dich_ho("lan", now)[0], *tb.ky_thang(now)[:2], no=[dict(ten="cô Ba", so_tien=777_000, nguon="cho",
+                                                                                             id="x")])
+        kiem(all(x.get("no_ten") != "cô Ba" for x in ds), "Chưa có khoản 777 ngàn nào thì không hỏi nhầm khoản khác")
+
+        # --- tin đòi nợ kèm mã QR
+        r = n("nhắc chị Năm trả nợ")
+        kiem("em không tự nhắn khách" in r and "Chị Năm ơi" in r and "TRA NO CHI NAM" in r and "60.000 đồng" in r
+             and "Em chưa gửi được ảnh mã QR" in r, "Đòi nợ: tin soạn sẵn có số tiền, số tài khoản, nội dung TRA NO; API không gửi ảnh → câu dự phòng",
+             r[-400:])
+        kiem("http" not in r.split("Chị Năm ơi")[-1], "Tin đòi nợ không chứa đường dẫn nào (giữ lời hứa chỉ gửi link khi kết nối ngân hàng)")
+
+        class ApiCoAnh(ApiZaloGia):
+            def __init__(s, loi_dau=0):
+                super().__init__()
+                s.anh, s.loi_dau = [], loi_dau
+
+            def gui_anh(s, chat_id, url, chu_thich=""):
+                if s.loi_dau:
+                    s.loi_dau -= 1
+                    raise RuntimeError("zalo không tải được ảnh")
+                s.anh.append((url, chu_thich))
+                return {}
+        za = ApiCoAnh(loi_dau=1)
+        k2 = KenhZalo(za, ai=None, ghi_tep=False, may_chu=mc, dong_ho=lambda: gio[0], che_do="ben_thu_ba",
+                      tk_that="ACB 123456789 Nguyen Van Hung")
+        k2.xu_ly_su_kien({"event_name": "message.text.received", "message": {"message_id": "q1", "text": "/ho lan",
+                          "from": {"id": "Q1", "is_bot": False}, "chat": {"id": "Q1", "chat_type": "PRIVATE"}}})
+        dau = len(za.da_gui)
+        k2.xu_ly_su_kien({"event_name": "message.text.received", "message": {"message_id": "q2", "text": "nhắc chị Năm trả nợ",
+                          "from": {"id": "Q1", "is_bot": False}, "chat": {"id": "Q1", "chat_type": "PRIVATE"}}})
+        r = "\n\n".join(x for c, x in za.da_gui[dau:])
+        url = za.anh[0][0] if za.anh else ""
+        chuoi = (parse_qs(urlsplit(url).query).get("text") or parse_qs(urlsplit(url).query).get("data") or [""])[0]
+        d = ma_qr.doc_chuoi(chuoi) if chuoi else {}
+        kiem(len(za.anh) == 1 and "quickchart.io" in url and ma_qr.crc_dung(chuoi) and d.get("54") == "60000"
+             and d["38"]["01"]["00"] == "970416" and d["38"]["01"]["01"] == "123456789" and d["62"]["08"] == "TRA NO CHI NAM"
+             and "Em chưa gửi được ảnh" not in r and "ACB 123456789" in r,
+             "Có tài khoản thật (XI_MI_TK_THAT): dịch vụ ảnh thứ nhất lỗi → thử dịch vụ thứ hai; mã VietQR đúng ngân hàng, số tài khoản, "
+             "60.000 đồng, nội dung TRA NO CHI NAM, CRC đúng", (url[:80], d))
+        kiem(ma_qr.doc_tk_that("970416|123|X") is None and ma_qr.doc_tk_that("VCB 0071000123456")["bin"] == "970436",
+             "Khai tài khoản thật: sai số tài khoản → bỏ; tên viết tắt ngân hàng → đúng mã BIN")
+
+        # --- tổng kết tối: hỏi kèm tối đa 2 khoản chưa rõ trong ngày
+        gio[0] = datetime.combine(NGAY_CHUNG_KET, dtime(19, 0))
+        p = k.phien["N1"]
+        p["tt"]["tong_ket_cuoi_ngay"] = True
+        p["cho_tach"] = None
+        dau = len(zl.da_gui)
+        k.chay_lich_mot_may("N1", p, gio[0], bat_ke_gio=True)
+        r = "\n\n".join(x for c, x in zl.da_gui[dau:] if c == "N1")
+        kiem("Tổng kết cuối ngày" in r and "em hỏi 2 khoản lớn nhất" in r and "❓ Khoản 1/2: **2.700.000 đồng**" in r
+             and "chị Mười" not in r.split("🔎")[-1]
+             and p["cho_tach"] and len(p["cho_tach"]["ds"]) == 2,
+             "Tổng kết tối: gắn câu hỏi 2 khoản chưa rõ lớn nhất trong ngày (không nhắn lắt nhắt)", r[-700:])
+        kiem("Bán chịu (ghi sổ nợ, chưa thu tiền)" in r and "Nợ cũ khách trả" in r and "Trừ hàng khách trả lại" in r,
+             "Tổng kết tối tách dòng bán chịu, nợ cũ khách trả, hàng trả lại", r[:900])
+        n("1")
+        r = n("2")
+        kiem("Xong 2 khoản hôm nay rồi" in r and "Còn **" in r and "xem khoản chưa rõ" in r and p["cho_tach"] is None,
+             "Trả lời xong 2 khoản → báo còn khoản khác, không hỏi thêm", r[-300:])
+
+        # --- xem / sửa / quên người / sổ S1a
+        gio[0] = now
+        r = n("Xì Mi giữ gì của tôi")
+        kiem("Em **không lưu** giao dịch ngân hàng" in r and "bán chịu" in r and "Sổ nợ:" in r and "sửa khoản 200k" in r
+             and "xóa toàn bộ" in r, "“Xì Mi giữ gì của tôi”: kể quyền xem, phần tự ghi, nhãn, sổ nợ, cách sửa, cách lấy sổ, cách xóa", r[:400])
+        d4 = dt()["tong"]
+        r = n("sửa khoản 2.500.000")
+        kiem("đang là: **tiền hàng (tạm tính)**" in r and "4 – Khách trả nợ" in r, "“Sửa khoản 2.500.000”: một khoản → hỏi nhãn mới", r[:300])
+        r = n("2")
+        kiem("thành **tiền cá nhân**" in r and khoan(2_500_000).loai == "ca_nhan" and d4 - dt()["tong"] == 2_500_000,
+             "Đổi nhãn → tiền cá nhân, doanh thu giảm đúng 2,5 triệu", r[:200])
+        n("sửa khoản 2.500.000")
+        n("5")
+        kiem(khoan(2_500_000).loai == "ban_hang" and dt()["tong"] == d4, "“Bỏ nhãn” → em tự phân loại lại như ban đầu")
+        g0 = k.kn.giao_dich_ho("lan", now)[0]
+        kn_ = str(khoan(2_700_000).khoa_nguoi)
+        k.kn.gan_nhan("lan", "ca_nhan", khoa_nguoi_=kn_, mo_ta="LE V*** B")
+        r = n("quên người")
+        kiem("LE V••• B" in r and "tiền cá nhân" in r, "“Quên người”: liệt kê người em đã nhớ", r[:200])
+        n("1")
+        kiem(kn_ not in (k.kn.doc_nhan("lan").get("nguoi") or {}), "Chọn số → em quên người đó")
+        r = n("sổ doanh thu")
+        d28 = next((x for x in r.splitlines() if x.startswith("• 28/12 ·")), "")
+        d15 = next((x for x in r.splitlines() if x.startswith("• 15/12 ·")), "")
+        kiem("SỔ DOANH THU BÁN HÀNG HÓA, DỊCH VỤ" in r and "S1a-HKD" in r and "Tổng cộng tháng 12/2026" in r and "bán chịu" in d28
+             and "trả hàng −" in d28 and "nợ cũ thu" in d28 and "bán chịu 100.000" in d15 and "http" not in r,
+             "Sổ doanh thu tháng này theo mẫu S1a-HKD, gửi bằng tin chữ: dòng ngày có bán chịu, nợ cũ thu, trả hàng; nợ cũ ghi đúng ngày bán",
+             (d28, d15))
+        cn = k._tin_so_doanh_thu("lan", k.kn.giao_dich_ho("lan", now)[0], now, "ca_nam")
+        tong_so = sum(tb.so_doanh_thu(g0, k.so.ghi_tay("lan"), date(2026, m, 1),
+                                      min(now.date(), (date(2026, m + 1, 1) if m < 12 else date(2027, 1, 1)) - timedelta(days=1)))["tong"]
+                      for m in range(1, 13))
+        kiem(len(cn) == 13 and f"khớp số “thuế năm nay”: {nv.tien(dt()['tong'])}" in cn[-1] and tong_so == dt()["tong"],
+             "Sổ cả năm: 12 tháng + dòng cộng; tổng các sổ tháng KHỚP doanh thu năm", (tong_so, dt()["tong"]))
+
+        # --- ngày thiếu
+        gd_gia = pd.DataFrame(dict(thoi_gian=pd.to_datetime(["2026-12-14 09:00", "2026-12-16 09:00", "2026-12-17 10:00"]),
+                                   so_tien=[100_000, 200_000, 50_000], loai=["ban_hang", "ban_hang", "tu_chuyen"]))
+        ds = tb.ngay_thieu(gd_gia, [dict(ngay="2026-12-18", so_tien=1, nguon="tien_mat")], date(2026, 12, 14), date(2026, 12, 20),
+                           dict(thu=[6], ngay=["2026-12-19"]))
+        kiem(ds == [date(2026, 12, 15), date(2026, 12, 17)],
+             "Ngày thiếu: không tiền vào (tự chuyển không tính), không ghi tay, trừ Chủ nhật nghỉ cố định và ngày đã báo nghỉ", ds)
+        xt = k._tin_ngay_thieu("lan", now, gd_gia, "chị", "Chị")
+        kiem(xt and "Thứ Hai 21/12" in xt[1] and "tiền mặt ngày 21/12 500k" in xt[1] and "nghỉ ngày 21/12" in xt[1]
+             and "tôi nghỉ chủ nhật" in xt[1],
+             "Tin hỏi ngày thiếu: cách ghi tiền mặt theo ngày, báo nghỉ, nghỉ cố định", xt and xt[1][:200])
+        k.so.danh_dau_gui("lan", *xt[0])
+        kiem(k._tin_ngay_thieu("lan", now, gd_gia, "chị", "Chị") is None, "Mỗi tuần hỏi một lần, ngày đã hỏi không hỏi lại")
+        n("tôi nghỉ chủ nhật")
+        kiem(k.so.ngay_nghi("lan")["thu"] == [6], "“Tôi nghỉ chủ nhật” → nhớ thứ nghỉ cố định")
+
+        # --- nhắc hạn báo doanh thu (năm 2026: hạn 01/02/2027)
+        d26 = th.doanh_thu_nam(g0, 2026, datetime(2026, 12, 31, 23, 59, 59), k.so.ghi_tay("lan"))
+        t7 = th.tin_nhac_han(d26, ct.han_thong_bao_doanh_thu(2026), 7, "an_uong", "chị", "Chị")
+        kiem("còn **7 ngày** nữa (hạn 01/02/2027)" in t7 and nv.tien(d26["tong"]) in t7 and "không phải nộp" in t7
+             and "đại lý thuế" in t7, "Nhắc hạn báo doanh thu: hạn 01/02/2027, con số điền, dưới 1 tỷ không nộp, nói rõ em không nộp thay", t7[:300])
+        tq = th.tin_nhac_han(dict(d26, tong=1_200_000_000), ct.han_khai_quy(2026, 3), 1, "hang_hoa", "cô", "Cô", quy=3,
+                             d_truoc=dict(d26, tong=900_000_000))
+        kiem("khai thuế quý 3/2026" in tq and "300.000.000 đồng" in tq and ct.han_khai_quy(2026, 3) == date(2026, 11, 2),
+             "Hộ trên 1 tỷ: nhắc khai quý kèm doanh thu riêng của quý (hạn quý 3/2026 dời sang thứ Hai 02/11)", tq[:200])
+        ht = k._tin_han_thue("lan", datetime(2027, 1, 25, 9), g0, "chị", "Chị")
+        kiem(len(ht) == 1 and "han_thue:2026:nam:7" in ht[0][0] and "báo doanh thu năm 2026" in ht[0][1],
+             "Lịch nền 25/01/2027: đúng một tin nhắc báo doanh thu năm 2026 (mốc 7 ngày)", ht and ht[0][0])
+        k.so.danh_dau_gui("lan", *ht[0][0])
+        kiem(not k._tin_han_thue("lan", datetime(2027, 1, 26, 9), g0, "chị", "Chị")
+             and len(k._tin_han_thue("lan", datetime(2027, 1, 31, 9), g0, "chị", "Chị")) == 1,
+             "Mốc 7 ngày gửi rồi không gửi lại; còn 1 ngày thì nhắc lần nữa")
+
+        # --- /batdau: sổ nợ về sổ mẫu cùng lúc tiền tự ghi bị xóa (không để nợ mới còn mà doanh thu bán chịu đã mất)
+        n("/batdau")
+        sn = mc.doc_so_no("lan", mau=lambda: dtn.so_no_mau("lan", now))
+        kiem(not k.so.ghi_tay("lan") and {x["ten"] for x in sn} == {"chị Sáu", "anh Bảy", "cô Út"}
+             and all(x["chua_tinh"] == x["con_lai"] for x in sn),
+             "/batdau: xóa tiền tự ghi VÀ đưa sổ nợ về sổ mẫu (nợ mới, doanh thu bán chịu cùng mất – không lệch nhau)")
+        # --- hủy liên kết máy cuối: gửi sổ trước rồi mới xóa
+        mc.huy("Q1", "máy thử mã QR đã xong")
+        r = n("hủy liên kết")
+        kiem("3 – Gửi sổ doanh thu năm nay trước, rồi hủy" in r and "ít nhất 5 năm" in r,
+             "Hủy liên kết máy cuối: có lựa chọn gửi sổ năm nay trước (luật bắt giữ sổ 5 năm)", r[-300:])
+        r = n("3")
+        kiem(r.count("SỔ DOANH THU BÁN HÀNG HÓA") == 12 and not k.so.ghi_tay("lan") and k.phien["N1"]["ho"] is None,
+             "Chọn 3 → gửi đủ 12 sổ tháng, rồi mới hủy liên kết và xóa dữ liệu", r[-200:])
+    finally:
+        oa.GIAO_DICH_THEM.clear()
+
+    # --- ảnh lịch sử giao dịch của ngân hàng chưa nối
+    class AnhGia:
+        ten, model = "Claude", "giả lập"
+
+        def __init__(s):
+            s.kq = {}
+
+        def doc_anh_bill(s, du_lieu, mime, cho_toi_da=12):
+            return ai_gemini.lam_sach_anh(s.kq)
+    ai = AnhGia()
+    za = ApiZaloGia()
+    k3 = KenhZalo(za, ai=ai, ghi_tep=False, may_chu=MayChu(tempfile.mkdtemp(prefix="anh_")), dong_ho=lambda: now, che_do="ben_thu_ba")
+
+    def anh(kq, chat="A1"):
+        ai.kq = kq
+        dau = len(za.da_gui)
+        k3.xu_ly_su_kien({"event_name": "message.image.received", "message": {"message_id": f"a{len(za.da_gui)}",
+                          "photo_url": "https://zalo.example/ls.jpg", "from": {"id": chat, "is_bot": False}, "chat": {"id": chat, "chat_type": "PRIVATE"}}})
+        return "\n\n".join(x for c, x in za.da_gui[dau:] if c == chat)
+
+    def n3(text, chat="A1"):
+        dau = len(za.da_gui)
+        k3.xu_ly_su_kien({"event_name": "message.text.received", "message": {"message_id": f"t{len(za.da_gui)}", "text": text,
+                          "from": {"id": chat, "is_bot": False}, "chat": {"id": chat, "chat_type": "PRIVATE"}}})
+        return "\n\n".join(x for c, x in za.da_gui[dau:] if c == chat)
+    n3("/ho lan")
+    ls = dict(kieu="lich_su", ngan_hang="ACB", cac_khoan=[
+        dict(so_tien=450_000, gio="09:15", ngay="27/12/2026", noi_dung="tien bun"), dict(so_tien=-200_000, gio="09:30", ngay="27/12/2026"),
+        dict(so_tien="1.000.000", gio="10:00", ngay="27/12/2026", noi_dung="me gui"), dict(so_tien=120_000, gio="11:00", ngay=None)])
+    r = anh(ls)
+    kiem("**3 khoản tiền vào**" in r and "**ACB**" in r and "tự khai" in r and "bỏ 2 4" in r and "200.000" not in r
+         and "không thấy ngày, tính hôm nay" in r, "Ảnh lịch sử ngân hàng chưa nối: liệt kê đúng 3 khoản tiền VÀO (bỏ tiền ra), hỏi xác nhận", r[:500])
+    r = n3("bỏ 2")
+    gt = [m for m in k3.so.ghi_tay("lan") if m.get("nguon") == "anh_nh"]
+    kiem(len(gt) == 2 and sum(m["so_tien"] for m in gt) == 570_000 and "Đã ghi **2 khoản" in r,
+         "“bỏ 2” → ghi 2 khoản còn lại (450k + 120k) như chủ hộ tự khai, bỏ khoản mẹ gửi", r[:200])
+    r = anh(ls)
+    kiem("**1 khoản tiền vào**" in r and "2 khoản đã ghi từ ảnh trước" in r, "Gửi lại cùng ảnh → không ghi trùng 2 khoản đã ghi", r[:300])
+    n3("0")
+    r = anh(dict(ls, ngan_hang="Ngân hàng A"))
+    kiem("ngân hàng em đang xem rồi" in r and "không ghi" in r, "Ảnh của ngân hàng ĐANG nối → không ghi (tránh cộng 2 lần)", r[:200])
+    d = th.doanh_thu_nam(k3.kn.giao_dich_ho("lan", now)[0], 2026, now, k3.so.ghi_tay("lan"))
+    kiem(d["anh_nh"] == 570_000, "Doanh thu năm có dòng tiền vào ngân hàng chưa nối (chủ hộ gửi ảnh)")
+    r = n3("xóa ảnh ngân hàng vừa ghi")
+    kiem("xóa 2 khoản" in r and not [m for m in k3.so.ghi_tay("lan") if m.get("nguon") == "anh_nh"],
+         "“Xóa ảnh ngân hàng vừa ghi” → xóa cả lô ghi từ ảnh", r[:120])
+    r = anh(dict(kieu="bill", la_bill=True, so_tien=150_000, gio="09:40", cac_khoan=[]))
+    kiem("chưa nhận" in r or "đã nhận" in r, "Ảnh bill một lần chuyển → vẫn đối chiếu tiền đã vào chưa như cũ", r[:160])
+    kiem(ai_gemini.lam_sach_anh({"kieu": "lich_su", "cac_khoan": [{"so_tien": "abc"}, {"so_tien": True}, {"so_tien": 5}]})["cac_khoan"]
+         == [dict(so_tien=5, gio=None, ngay=None, noi_dung=None)], "Làm sạch kết quả đọc ảnh: bỏ dòng số tiền hỏng")
+    # Hùng test 25/12: gửi 2 ảnh chụp app C → "em chưa đọc được ảnh này". Chuẩn hóa ảnh trước khi gửi mô hình: nhận định dạng từ
+    # dữ liệu (Content-Type lạ), thu nhỏ ảnh to; báo "đang đọc ảnh" để khách chờ
+    import io as _io
+    from PIL import Image as _Im
+    b_png, b_to = _io.BytesIO(), _io.BytesIO()
+    _Im.new("RGB", (40, 30), "white").save(b_png, format="PNG")
+    _Im.new("RGB", (4000, 3000), "white").save(b_to, format="JPEG")
+    d1, m1 = ai_gemini.thu_nho_anh(b_png.getvalue(), "application/octet-stream")
+    d2, m2 = ai_gemini.thu_nho_anh(b_to.getvalue(), "image/jpg")
+    kiem(m1 == "image/png" and d1 == b_png.getvalue() and m2 == "image/jpeg" and max(_Im.open(_io.BytesIO(d2)).size) == ai_gemini.ANH_CANH_TOI_DA,
+         "Ảnh gửi AI: nhận đúng định dạng từ dữ liệu (Zalo ghi Content-Type lạ vẫn đọc), ảnh to được thu nhỏ còn cạnh 1568 px")
+    kiem("đang đọc ảnh" in anh(dict(kieu="bill", la_bill=True, so_tien=150_000, gio="09:40", cac_khoan=[])),
+         "Gửi ảnh → bot báo “đang đọc ảnh” trước (AI đọc ảnh nhiều dòng mất 10–30 giây)")
+
+    # Hùng 25/12: ghi từ ảnh lịch sử của ngân hàng CHƯA nối, sau đó kết nối chính ngân hàng đó → không được cộng 2 lần
+    while k3.so.ghi_tay("lan", nguon="anh_nh"):
+        k3.so.xoa_lo_cuoi("lan")
+
+    # Hùng 25/12: trả lời danh sách ảnh bằng lời thường ("ghi 7 khoản này vào doanh thu"), hoặc nhắn "ghi" trước khi ảnh tới
+    from kenh_zalo import la_lenh_ghi_anh
+    mau_ghi = {"ghi 7 khoan nay vao doanh thu": True, "ghi het": True, "luu lai": True, "ghi cac khoan trong anh": True,
+               "ghi no chi ba 200k": False, "xoa anh ngan hang vua ghi": False, "ghi tien mat 500k": False, "ghi chu khoan nay": False,
+               "tien momo hom nay 800": False}
+    kiem(all(la_lenh_ghi_anh(x) == y for x, y in mau_ghi.items()), "Nhận ra lời bảo ghi các khoản đọc từ ảnh; không lẫn ghi nợ, "
+         "tiền mặt, xóa ảnh, ghi chú", {x: la_lenh_ghi_anh(x) for x in mau_ghi})
+
+    def ls3(a):
+        return dict(kieu="lich_su", ngan_hang="Ngân hàng D", cac_khoan=[{"so_tien": a, "gio": "08:00"}, {"so_tien": a + 1000, "gio": "08:10"},
+                                                                       {"so_tien": a + 2000, "gio": "08:20"}])
+    anh(ls3(51_000))
+    r = n3("ghi 7 khoản này vào doanh thu")
+    kiem("Đã ghi **3 khoản" in r and len(k3.so.ghi_tay("lan", nguon="anh_nh")) == 3,
+         "Đang chờ xác nhận ảnh mà nhắn “ghi 7 khoản này vào doanh thu” → ghi luôn (không cần đúng số 1)", r[:200])
+    anh(ls3(61_000))
+    r = n3("chỉ ghi 1 3")
+    kiem("Đã ghi **2 khoản" in r and len(k3.so.ghi_tay("lan", nguon="anh_nh")) == 5, "“chỉ ghi 1 3” → ghi đúng khoản 1 và 3", r[:200])
+    anh(ls3(71_000))
+    r = n3("sáng giờ bán được nhiêu")
+    kiem("chưa ghi** 3 khoản" in r and len(k3.so.ghi_tay("lan", nguon="anh_nh")) == 5 and not k3.phien["A1"]["cho_anh"],
+         "Đang chờ mà hỏi câu khác → nói rõ CHƯA ghi các khoản từ ảnh, rồi trả lời câu đó", r[:200])
+    r = n3("ghi các khoản này vào doanh thu")
+    kiem("gửi **ảnh lịch sử giao dịch**" in r and "ghi luôn" in r and "Hôm nay" not in r,
+         "Nhắn “ghi …” khi chưa có ảnh (Zalo gửi chữ trước ảnh) → không hiểu nhầm thành hỏi doanh thu; dặn gửi ảnh, đọc xong ghi luôn", r[:200])
+    r = anh(ls3(81_000))
+    kiem("đã dặn **ghi** nên em ghi luôn" in r and "Đã ghi **3 khoản" in r and len(k3.so.ghi_tay("lan", nguon="anh_nh")) == 8
+         and not k3.phien["A1"]["cho_anh"], "Ảnh tới ngay sau lời “ghi” → đọc xong ghi luôn, gửi danh sách kèm cách xóa", r[-300:])
+    while k3.so.ghi_tay("lan", nguon="anh_nh"):
+        k3.so.xoa_lo_cuoi("lan")
+    k3.phien["A1"]["muon_ghi_anh"] = None
+    with k3.so.kho._sua() as d_:  # các ảnh thử ở trên đã dùng hết 10 lượt AI/ngày của máy này → đếm lại cho phần sau
+        k3.so._x(d_)["luot_ai"].clear()
+
+    def noi_c():
+        n3("kết nối ngân hàng C")
+        n3("8860 010 001")
+        return n3(k3.may_chu.dien_thoai("0900000001")["tin_nhan"][-1]["ma_otp"])
+    noi_c()
+    gc = k3.kn.giao_dich_ho("lan", now)[0]
+    vc = gc[(gc["ma_nh"] == "c") & (gc["so_tien"] > 0)].sort_values("thoi_gian", ascending=False)
+    x1, x2, x3 = [vc.iloc[i] for i in range(3)]
+    ngay_dau_c = vc["thoi_gian"].min().date()
+    n3("thu hồi ngân hàng C")
+    n3("1")
+
+    def k_(x):
+        return {"so_tien": int(x.so_tien), "gio": f"{x.thoi_gian:%H:%M}", "ngay": f"{x.thoi_gian:%d/%m/%Y}"}
+    anh(dict(kieu="lich_su", ngan_hang="Ngân hàng C", cac_khoan=[k_(x1), k_(x2), {"so_tien": 90_000, "gio": "10:00", "ngay": "01/01/2020"}]))
+    n3("1")
+    anh(dict(kieu="lich_su", ngan_hang=None, cac_khoan=[k_(x3), {"so_tien": 77_000, "gio": "09:59", "ngay": now.strftime("%d/%m/%Y")}]))
+    n3("1")
+    truoc = k3.so.ghi_tay("lan", nguon="anh_nh")
+    r = noi_c()
+    con = k3.so.ghi_tay("lan", nguon="anh_nh")
+    tong_bo = int(x1.so_tien) + int(x2.so_tien) + int(x3.so_tien)
+    kiem(len(truoc) == 5 and sorted(int(m["so_tien"]) for m in con) == [77_000, 90_000] and "Đã kết nối **Ngân hàng C**" in r
+         and "bỏ 3 khoản" in r and tb.nv.tien(tong_bo) in r and f"trước ngày {ngay_dau_c:%d/%m/%Y}" in r,
+         "Ghi từ ảnh lúc C chưa nối rồi kết nối C → bỏ các khoản ảnh của C (và khoản ảnh không rõ ngân hàng trùng đúng một giao dịch C), "
+         "giữ khoản cũ hơn dữ liệu C trả và khoản không trùng; báo rõ cho chủ hộ", (len(truoc), [int(m["so_tien"]) for m in con], r[-400:]))
+    while k3.so.ghi_tay("lan", nguon="anh_nh"):
+        k3.so.xoa_lo_cuoi("lan")
+
+
+def xi_mi_vong_3():
+    """12. Các lỗ hổng nhỏ vá trước chung kết: thuế 1 tỷ, tiền mặt, tiền sàn TMĐT, danh sách giải trình, ngưỡng hỏi, giới hạn lượt
+    AI, nhắc gia hạn 180 ngày, nhắc cuối tháng, gộp tin theo quy định Zalo OA, số điện thoại ngân hàng, mã hóa vé, xóa dữ liệu,
+    mã QR quầy, phiếu liên kết."""
+    import json
+    import tempfile
+    import cau_hinh_thue as ct
+    import ma_qr
+    import tach_bach as tb
+    import thue_ho as th
+    from kenh_zalo import KenhZalo
+    from ket_noi_ngan_hang import KetNoiNganHang
+    from ma_hoa_ve import BoMaHoaVe, LoiKhoaVe
+    from may_chu_gia_lap import MayChu
+    from open_api_gia_lap import TAI_KHOAN_NH
+    print("\n12. VÁ LỖ HỔNG TRƯỚC CHUNG KẾT (thuế, tiền mặt, sàn TMĐT, giới hạn AI, gia hạn, Zalo OA, mã hóa, xóa dữ liệu, mã QR)")
+    now = datetime.combine(NGAY_CHUNG_KET, dtime(9, 45))
+
+    # --- 12a. cấu hình thuế + công thức (Nghị định 68/2026 sửa bởi 141/2026; Luật 33/2026 từ 2027)
+    t1 = th.uoc_tinh_thue(900_000_000, "an_uong", 2026)
+    t2 = th.uoc_tinh_thue(2_000_000_000, "hang_hoa", 2026)
+    t3 = th.uoc_tinh_thue(3_500_000_000, "hang_hoa", 2026)
+    t4 = th.uoc_tinh_thue(1_030_000_000, "an_uong", 2026)
+    kiem(t1["tong"] == 0 and not t1["vuot"] and t2["gtgt"] == 20_000_000 and t2["tncn"] == 3_500_000 and t3["tncn"] is None
+         and t4["gtgt"] == 30_900_000 and t4["tncn"] == 315_000,
+         "Thuế: ≤ 1 tỷ không nộp; vượt → GTGT tính trên TOÀN BỘ doanh thu (2 tỷ × 1% = 20 triệu), TNCN trên phần vượt 1 tỷ rồi "
+         "giảm 30% (1 tỷ × 0,5% × 0,7 = 3,5 triệu); trên 3 tỷ không ước tính TNCN (bắt buộc tính theo thu nhập)",
+         (t2["gtgt"], t2["tncn"], t4["gtgt"], t4["tncn"]))
+    t5 = th.uoc_tinh_thue(1_500_000_000, "an_uong", 2028)
+    kiem(t2["giam_tncn"] == 0.3 and "Nghị quyết 43/2026/QH16" in " ".join(t2["ghi_chu"]) and t5["tncn"] == 7_500_000
+         and ct.ty_le_giam_tncn(2027, 10_000_000_000) == 0.3 and ct.ty_le_giam_tncn(2027, 10_000_000_001) == 0,
+         "Giảm 30% TNCN chỉ năm 2026, 2027 và hộ doanh thu không quá 10 tỷ (Nghị quyết 43/2026/QH16, Nghị định 398/2026/NĐ-CP); "
+         "GTGT không giảm")
+    kiem(ct.han_thong_bao_doanh_thu(2026) == date(2027, 2, 1) and ct.han_thong_bao_doanh_thu(2027) == date(2028, 1, 31)
+         and "01/02/2027" in t1["ghi_chu"][0],
+         "Hạn thông báo doanh thu 2026 là 01/02/2027 (31/01/2027 rơi vào Chủ nhật, dời sang thứ Hai)")
+    kiem(ct.nguong(2026)["tinh_theo_thu_nhap_tren"] == 3_000_000_000 and ct.nguong(2027)["tinh_theo_thu_nhap_tren"] == 10_000_000_000
+         and ct.nguong(2030)["nam_ap_dung"] == 2027 and th.muc_canh_bao(850_000_000, 2026) == 0.8
+         and th.muc_canh_bao(950_000_000, 2026) == 0.9 and th.muc_canh_bao(1_000_000_000, 2026) == 1.0
+         and th.muc_canh_bao(700_000_000, 2026) is None,
+         "Ngưỡng theo năm để một chỗ (2027: được chọn cách tính tới 10 tỷ); mốc cảnh báo 80% / 90% / 100%")
+
+    zl = ApiZaloGia()
+    dh = [1_800_000_000.0]
+    mc = MayChu(tempfile.mkdtemp(prefix="vong3_"))
+    gio = [now]
+    k = KenhZalo(zl, ai=None, ghi_tep=False, may_chu=mc, dong_ho=lambda: gio[0], dong_ho_epoch=lambda: dh[0], che_do="ben_thu_ba")
+    so = [0]
+
+    def n(text, chat="V1"):
+        so[0] += 1
+        dau = len(zl.da_gui)
+        k.xu_ly_su_kien({"event_name": "message.text.received", "message": {
+            "message_id": f"v{so[0]}", "text": text, "from": {"id": chat, "is_bot": False}, "chat": {"id": chat, "chat_type": "PRIVATE"}}})
+        return "\n\n".join(x for c, x in zl.da_gui[dau:] if c == chat)
+
+    # --- 12b. thuế năm nay: chị Lan (A + B) dưới 1 tỷ → kết nối thêm C → vượt 1 tỷ
+    n("/ho lan")
+    r = n("thuế năm nay")
+    kiem("Chưa tới 1 tỷ" in r and "Ngân hàng A, Ngân hàng B" in r and "cơ quan thuế xác định" in r and "Luật 33/2026" in r,
+         "“thuế năm nay” (chị Lan, mới nối A + B) → doanh thu dưới 1 tỷ, nói rõ đang xem ngân hàng nào, số chỉ là ước tính")
+    d_ab = th.doanh_thu_nam(k.kn.giao_dich_ho("lan", now)[0], 2026, now)
+    n("kết nối ngân hàng C")
+    n(TAI_KHOAN_NH["lan"]["c"])
+    n(k.may_chu.dien_thoai("0900000001")["tin_nhan"][-1]["ma_otp"])  # mã Ngân hàng C nhắn tới điện thoại chị Lan
+    r = n("thuế năm nay")
+    d_abc = th.doanh_thu_nam(k.kn.giao_dich_ho("lan", now)[0], 2026, now)
+    kiem(d_ab["tong"] < 1_000_000_000 < d_abc["tong"] and "Đã vượt 1 tỷ" in r and "GTGT 3%" in r and "TNCN 1,5%" in r,
+         f"Nối thêm Ngân hàng C → doanh thu {d_abc['tong']:,} vượt 1 tỷ: GTGT 3% trên toàn bộ + TNCN 1,5% phần vượt (quán ăn)"
+         .replace(",", "."))
+    kiem("tạm tính" in r and "xem khoản chưa rõ" in r,
+         "Vượt ngưỡng mà có phần tạm tính → chỉ chủ hộ cách xem lại từng khoản (tiền nhà loại ra)")
+
+    # --- 12c. tiền mặt: ghi, xem, xóa; không ghi nhầm "rút tiền mặt"; cộng vào doanh thu tháng và năm
+    r = n("tiền mặt hôm nay 1tr2")
+    r2 = n("bán tiền mặt hôm qua 350k")
+    kiem("1.200.000 đồng" in r and "28/12" in r and "27/12" in r2 and "1.550.000 đồng" in r2,
+         "“tiền mặt hôm nay 1tr2”, “… hôm qua 350k” → ghi đúng số, đúng ngày, cộng dồn trong tháng")
+    so_truoc = len(k.so.tien_mat("lan"))
+    r = n("rút tiền mặt 2 triệu")
+    kiem(len(k.so.tien_mat("lan")) == so_truoc, "“rút tiền mặt 2 triệu” KHÔNG bị ghi thành doanh thu")
+    r = n("tách tiền hàng")
+    kiem("Tiền mặt chị tự ghi: **1.550.000 đồng** (2 lần)" in r, "Bảng tách tiền hàng tháng cộng thêm tiền mặt đã ghi")
+    r = n("thuế năm nay")
+    kiem("Tiền mặt chị tự ghi: **1.550.000 đồng** (2 lần ghi)" in r, "Doanh thu năm để tính thuế gồm cả tiền mặt")
+    r = n("xóa tiền mặt vừa ghi")
+    r2 = n("xem tiền mặt")
+    kiem("350.000 đồng" in r and "1.200.000 đồng" in r2 and "(1 lần ghi)" in r2, "Ghi nhầm → “xóa tiền mặt vừa ghi” bỏ đúng lần cuối")
+
+    # --- 12d. tiền sàn TMĐT (cô Hoa bán Shopee): VẪN tính doanh thu năm (ngưỡng 1 tỷ cộng mọi kênh), trừ thuế sàn đã khấu trừ
+    n("/ho hoa", chat="V3")
+    gh = k.kn.giao_dich_ho("hoa", now)[0]
+    san = gh[gh.loai == "san_tmdt"]
+    tk = th.doanh_thu_nam(gh, 2026, now)
+    kiem(len(san) > 0 and tk["san_tmdt"] == int(san.so_tien.sum()) and tk["chuyen_khoan"] == int(gh[gh.loai == "ban_hang"].so_tien.sum())
+         and tk["tong"] == tk["chuyen_khoan"] + tk["tien_mat"] + tk.get("tien_vi", 0) + tk["san_tmdt"],
+         f"Tiền Shopee trả ({len(san)} khoản, {int(san.so_tien.sum()):,} đồng) CỘNG vào doanh thu năm (ngưỡng 1 tỷ tính mọi kênh bán)"
+         .replace(",", "."))
+    t_s = th.uoc_tinh_thue(1_500_000_000, "hang_hoa", 2026, san=200_000_000)
+    t_0 = th.uoc_tinh_thue(1_500_000_000, "hang_hoa", 2026)
+    kiem(t_s["tong"] == t_0["tong"] and t_s["san_khau_tru"]["tong"] > 0
+         and t_s["con_nop"] == t_s["tong"] - t_s["san_khau_tru"]["tong"],
+         "Ước tính thuế: thuế cả năm tính trên doanh thu gồm sàn, rồi trừ phần sàn đã khấu trừ thay → số còn phải nộp")
+    t_d = th.uoc_tinh_thue(900_000_000, "hang_hoa", 2026, san=200_000_000)
+    kiem(t_d["tong"] == 0 and t_d["nop_thua"] == t_d["san_khau_tru"]["tong"] > 0,
+         "Cả năm ≤ 1 tỷ: phần sàn đã khấu trừ là nộp thừa (xin hoàn)")
+    r = n("thuế năm nay", chat="V3")
+    kiem("Tiền sàn TMĐT trả về" in r and "vẫn tính vào doanh thu" in r and "28/08/2026" in r,
+         "“thuế năm nay” (cô Hoa) cộng tiền sàn, nói rõ lý do và ngân hàng chỉ có dữ liệu từ ngày mở tài khoản")
+    kiem(("đã khấu trừ" in r) and ("nộp thừa" in r or "còn phải nộp" in r),
+         "“thuế năm nay” (cô Hoa) nhắc phần thuế sàn đã khấu trừ thay (trừ đi hoặc xin hoàn)")
+    r = n("tháng này bán được bao nhiêu", chat="V3")
+    kiem("sàn TMĐT" in r, "Tổng kết tháng của bot để riêng tiền sàn, có ghi chú vẫn cộng khi tính thuế năm")
+    r = n("danh sách giải trình", chat="V3")
+    kiem("SHOPEE THANH TOAN DOANH THU" not in r,
+         "“danh sách giải trình” không còn liệt kê tiền sàn (tiền sàn là doanh thu, không phải khoản loại ra)")
+
+    # --- 12e. danh sách giải trình ghi cả lúc chủ hộ đánh dấu tiền cá nhân
+    n("xem khoản chưa rõ")
+    n("2")
+    r = n("danh sách giải trình")
+    kiem("Đã đánh dấu là tiền cá nhân" in r and "chị đánh dấu khoản này ngày" in r and "tự chuyển" in r.lower(),
+         "Tiền cá nhân trong danh sách giải trình ghi “chị đánh dấu ngày …” (bằng chứng), tự chuyển ghi tài khoản nguồn")
+
+    # --- 12f. ngưỡng hỏi khoản chưa rõ do chủ hộ đặt
+    r = n("chỉ hỏi khoản từ 3 triệu")
+    r2 = n("xem khoản chưa rõ")
+    g_l = k.kn.giao_dich_ho("lan", now)[0]
+    con = tb.khoan_can_xem(g_l, *tb.ky_thang(now)[:2], nguong=3_000_000)
+    kiem("3.000.000 đồng" in r and k.so.nguong_hoi("lan") == 3_000_000 and (("❓" in r2) == bool(con)),
+         "“chỉ hỏi khoản từ 3 triệu” → lưu cho hộ; “xem khoản chưa rõ” chỉ hỏi khoản từ mức đó")
+    r = n("đổi ngưỡng hỏi 10k")
+    kiem(k.so.nguong_hoi("lan") == 3_000_000 and "50.000 đồng" in r, "Ngưỡng ngoài khoảng 50 ngàn – 50 triệu bị từ chối")
+    n("đổi ngưỡng hỏi 200k")
+
+    # --- 12g. cảnh báo ngưỡng thuế chủ động: mốc cao nhất, mỗi mốc một lần mỗi năm; nhắc cuối tháng
+    dau = len(zl.da_gui)
+    k.tin_theo_ho(now)
+    k.tin_theo_ho(now)
+    tin = [x for c, x in zl.da_gui[dau:] if c == "V1"]
+    kiem(sum("đã vượt ngưỡng 1 tỷ" in x for x in tin) == 1 and not any("90% ngưỡng" in x for x in tin)
+         and not any("đồng** –" in x or "vừa có" in x for x in tin),
+         "Doanh thu vượt 1 tỷ → tin chủ động báo một lần (không gửi lại các mốc 80%, 90% đã qua), không trùng mẫu tin báo tiền vào")
+    gio[0] = datetime.combine(NGAY_CHUNG_KET + timedelta(days=1), dtime(10, 0))  # 29/12: 3 ngày cuối tháng
+    dau = len(zl.da_gui)
+    k.tin_theo_ho(gio[0])
+    k.tin_theo_ho(gio[0])
+    tin = [x for c, x in zl.da_gui[dau:] if c == "V1"]
+    kiem(sum("Sắp hết tháng 12" in x for x in tin) == 1, "29/12 còn khoản chưa rõ → nhắc xem lại trước khi chốt sổ tháng, một lần")
+    gio[0] = now
+
+    # --- 12h. nhắc gia hạn quyền xem 180 ngày (còn 7 ngày, còn 1 ngày) → “gia hạn ngân hàng A” → vé cũ bị hủy, không gián đoạn
+    hh = k.kn.ket_noi("lan")["a"]["het_han"]
+    dh[0] = hh - 6.5 * 86400
+    k.phien["V1"]["tuong_tac"] = dh[0] - 3600  # khách vẫn dùng hằng ngày (Zalo OA chỉ cho nhắn khách đã tương tác trong 7 ngày)
+    dau = len(zl.da_gui)
+    k.tin_theo_ho(now)
+    k.tin_theo_ho(now)
+    tin = [x for c, x in zl.da_gui[dau:] if c == "V1" and "Quyền xem" in x]
+    kiem(len([x for x in tin if "Ngân hàng A" in x]) == 1 and "còn **7 ngày**" in tin[0] and "gia hạn ngân hàng A" in tin[0],
+         "Còn ≤ 7 ngày → nhắc gia hạn một lần, kèm câu cần nhắn")
+    dh[0] = hh - 0.5 * 86400
+    k.phien["V1"]["tuong_tac"] = dh[0] - 3600
+    dau = len(zl.da_gui)
+    k.tin_theo_ho(now)
+    tin = [x for c, x in zl.da_gui[dau:] if c == "V1" and "Quyền xem **Ngân hàng A**" in x]
+    kiem(len(tin) == 1 and "còn **1 ngày**" in tin[0], "Còn ≤ 1 ngày → nhắc lần hai")
+    ve_cu = k.kn.ket_noi("lan")["a"]["token"]
+    r = n("gia hạn ngân hàng A")
+    bam_duong_dan(k, r)
+    dau = len(zl.da_gui)
+    k.bao_ket_noi()
+    tin = "\n".join(x for c, x in zl.da_gui[dau:] if c == "V1")
+    ve_moi = k.kn.ket_noi("lan")["a"]
+    con_cu = k.api_nh.kiem_tra_token("a", ve_cu, "Xì Mi")["con_hieu_luc"]
+    kiem("đường dẫn **gia hạn**" in r and "Đã **gia hạn**" in tin and not con_cu and ve_moi["het_han"] > hh
+         and k.api_nh.kiem_tra_token("a", ve_moi["token"], "Xì Mi")["con_hieu_luc"],
+         "“gia hạn ngân hàng A” → bấm đường dẫn, đồng ý trên trang ngân hàng → vé mới 180 ngày; vé cũ bị hủy ở ngân hàng "
+         "(không để 2 vé cùng sống)")
+    r = n("kết nối ngân hàng A")
+    kiem("đã kết nối rồi" in r and "em sẽ nhắc" in r, "Còn nhiều ngày thì “kết nối ngân hàng A” chỉ báo hạn, không tạo vé thừa")
+    dh[0] = 1_800_000_000.0
+
+    # --- 12i. luồng chuyển hướng (Ngân hàng A): không cần số điện thoại; đường dẫn bị chuyển cho người khác; quá hạn; giả mạo; từ chối
+    import urllib.error
+    import urllib.request
+    from urllib.parse import parse_qs, urlsplit
+    from hom_thu_xi_mi import HomThu
+    from ket_noi_ngan_hang import REDIRECT_URI, nhan_chuyen_ve
+    n("thu hồi ngân hàng A")
+    n("1")
+    r = n("kết nối ngân hàng A số 0912 345 678")
+    kiem(re.search(r"https?://\S+nh=a&", r) and "091" not in r and "số điện thoại" not in r.lower(),
+         "“kết nối ngân hàng A số 0912…” → vẫn gửi đường dẫn tới Ngân hàng A, không cần số (ngân hàng nhận ra khách khi đăng nhập)")
+    bam_duong_dan(k, r, sdt="0900000002")  # đường dẫn của chị Lan bị chuyển cho anh Tâm (có tài khoản ở A) đăng nhập
+    dau = len(zl.da_gui)
+    k.bao_ket_noi()
+    tin = "\n".join(x for c, x in zl.da_gui[dau:] if c == "V1")
+    dy_tam = k.api_nh.ds_dong_y_cua_khach("a", "0900000002")
+    kiem("không đứng tên chủ hộ" in tin and "a" not in k.kn.da_ket_noi("lan")
+         and any(x["trang_thai"] == "da_thu_hoi" for x in dy_tam) and "a" in k.kn.da_ket_noi("tam"),
+         "Đường dẫn bị chuyển cho người khác đăng nhập (tên chủ tài khoản ≠ chủ hộ) → Xì Mi hủy quyền vừa cấp ngay, không đọc "
+         "giao dịch, báo chủ hộ; kết nối riêng của người kia không bị đụng")
+    r = n("kết nối ngân hàng A")
+    dh[0] += 601
+    dau = len(zl.da_gui)
+    k.bao_ket_noi()
+    tin = "\n".join(x for c, x in zl.da_gui[dau:] if c == "V1")
+    bam_duong_dan(k, r)  # bấm đường dẫn cũ sau khi đã hết hạn
+    k.bao_ket_noi()
+    kiem("đã hết hạn" in tin and "đường dẫn mới" in tin and "a" not in k.kn.da_ket_noi("lan"),
+         "Đường dẫn quá 10 phút → bot báo hết hạn; bấm đường dẫn cũ sau đó cũng không kết nối được")
+    dh[0] = 1_800_000_000.0
+    r = n("kết nối ngân hàng A")
+    st_that = next(iter(k.kn.dang_cho("lan")))
+    nhan_chuyen_ve(k.kn.kho, REDIRECT_URI + "?code=ma-bia&state=state-gia-mao-0000")
+    nhan_chuyen_ve(k.kn.kho, "https://ke-gian.example/ve?code=ma-bia&state=" + st_that)
+    dau = len(zl.da_gui)
+    k.bao_ket_noi()
+    kiem(len(zl.da_gui) == dau and st_that in k.kn.dang_cho("lan"),
+         "Kết quả chuyển về với state lạ, hoặc không qua đúng địa chỉ của Xì Mi → bỏ qua, đường dẫn thật vẫn dùng được")
+    bam_duong_dan(k, r, dong_y=False)
+    dau = len(zl.da_gui)
+    k.bao_ket_noi()
+    tin = "\n".join(x for c, x in zl.da_gui[dau:] if c == "V1")
+    kiem("**từ chối**" in tin and "a" not in k.kn.da_ket_noi("lan"), "Bấm Từ chối trên trang ngân hàng → bot báo, không xem gì")
+    r = n("kết nối ngân hàng A")
+    r2 = n("ngân hàng đã kết nối")
+    kiem("Đang chờ" in r2 and "Ngân hàng A (bấm đường dẫn, còn 10 phút)" in r2, "“ngân hàng đã kết nối” → nói đường dẫn còn mấy phút")
+    # hòm thư thật qua cổng mạng (như bot mở khi chạy): trình duyệt mở địa chỉ chuyển về → hòm thư nhận → bot báo
+    ht = HomThu(k.kn.kho, cong=0, may="127.0.0.1").bat()
+
+    def mo(duong):
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{ht.cong}{duong}", timeout=5) as tl:
+                return tl.status, tl.read().decode("utf-8"), dict(tl.headers)
+        except urllib.error.HTTPError as loi_:
+            return loi_.code, loi_.read().decode("utf-8"), dict(loi_.headers)
+    try:
+        url = re.findall(r"https?://\S+", r)[-1]
+        q = {a: b[0] for a, b in parse_qs(urlsplit(url).query).items()}
+        cv = urlsplit(k.api_nh.uy_quyen(q.pop("nh"), q, "0900000001", True)["chuyen_ve"])
+        ma, trang_, dau_ = mo(cv.path + "?" + cv.query)
+        dau = len(zl.da_gui)
+        k.bao_ket_noi()
+        tin = "\n".join(x for c, x in zl.da_gui[dau:] if c == "V1")
+        ma_uq = parse_qs(cv.query)["code"][0]
+        kiem(ma == 200 and "Xong rồi, quay lại Zalo" in trang_ and ma_uq not in trang_ and dau_.get("Referrer-Policy") == "no-referrer"
+             and "Đã kết nối **Ngân hàng A**" in tin and "a" in k.kn.da_ket_noi("lan"),
+             "Hòm thư thật (cổng mạng): trình duyệt mở địa chỉ chuyển về → trang “quay lại Zalo” (không in lại mã, không để lộ qua "
+             "Referer) → bot báo đã kết nối")
+        ma2, trang2, _ = mo(cv.path + "?" + cv.query)
+        kiem(ma2 == 200 and "đã dùng hoặc đã hết hạn" in trang2, "Mở lại địa chỉ chuyển về lần hai → hòm thư báo đường dẫn đã dùng")
+        kiem(mo("/khac")[0] == 404 and mo("/ngan-hang/ve")[0] == 400,
+             "Hòm thư chỉ có một đường /ngan-hang/ve; thiếu code/state → 400, đường khác → 404")
+    finally:
+        ht.tat()
+
+    # --- 12j. giới hạn lượt hỏi cần AI mỗi máy mỗi ngày
+    class TroLyGia:
+        def __init__(self):
+            self.goi = []
+
+        def xu_ly(self, cau, ma, now_, tt, dung_ai=True, vet_truoc=None):
+            self.goi.append(dung_ai)
+            return dict(tra_loi="ok", nut=[], vet=[], y_dinh=[], kiem_tra={}, thoi_gian_ms=0,
+                        nguon_y_dinh="Gemini – tác tử gọi hàm" if dung_ai else "bộ dự phòng (quy tắc)")
+
+        def loi_chao(self, *a, **kw):
+            return ""
+
+    gia = TroLyGia()
+    k.dung_ai, k.ai = True, object()
+    goc_tro_ly = k.tro_ly
+    k.tro_ly = lambda *a, **kw: gia
+    k.phien["V1"]["lan_cuoi"] = now
+    ra = [n(f"câu hỏi số {i}") for i in range(ct.GIOI_HAN_AI_MOI_NGAY + 2)]
+    n("thuế năm nay")
+    kiem(gia.goi == [True] * ct.GIOI_HAN_AI_MOI_NGAY + [False, False] and "hết" in ra[ct.GIOI_HAN_AI_MOI_NGAY]
+         and "hết" not in ra[-1] and k.so.luot_ai("V1", now.date()) == ct.GIOI_HAN_AI_MOI_NGAY,
+         f"Mỗi máy tối đa {ct.GIOI_HAN_AI_MOI_NGAY} câu cần AI/ngày; câu thứ {ct.GIOI_HAN_AI_MOI_NGAY + 1} trả lời bằng quy tắc, báo "
+         "một lần; lệnh quen (thuế, tách tiền hàng…) không tính lượt")
+    gio[0] = now + timedelta(days=1)
+    n("câu hỏi ngày mai")
+    kiem(gia.goi[-1] is True, "Sang ngày mới thì có lượt lại")
+    gio[0] = now
+    k.tro_ly, k.dung_ai, k.ai = goc_tro_ly, False, None
+
+    # --- 12k. quy định tin chủ động của Zalo OA: im 48 giờ → gộp báo tiền vào 1 tin/ngày; im 7 ngày → dừng
+    zl2 = ApiZaloGia()
+    gio2 = [datetime.combine(NGAY_CHUNG_KET, dtime(6, 50))]
+    dh2 = [1_800_000_000.0]
+    k2 = KenhZalo(zl2, ai=None, ghi_tep=False, may_chu=MayChu(tempfile.mkdtemp(prefix="oa_")), dong_ho=lambda: gio2[0],
+                  dong_ho_epoch=lambda: dh2[0], che_do="ben_thu_ba")
+    for i, c in enumerate(("/ho lan", "báo em khi có khoản từ 50 ngàn trở lên")):
+        k2.xu_ly_su_kien({"event_name": "message.text.received", "message": {
+            "message_id": f"o{i}", "text": c, "from": {"id": "O", "is_bot": False}, "chat": {"id": "O", "chat_type": "PRIVATE"}}})
+    k2.so.danh_dau_gui("lan", *[f"thue:2026:{m}" for m in ct.MOC_CANH_BAO])  # bỏ tin cảnh báo thuế cho gọn phần kiểm này
+    dh2[0] += 3 * 86400  # 3 ngày không nhắn
+    dau = len(zl2.da_gui)
+    while gio2[0] < datetime.combine(NGAY_CHUNG_KET, dtime(19, 0)):
+        gio2[0] += timedelta(minutes=10)
+        k2.chay_lich(chi_loi_nhac=False)
+    tin = [x for _, x in zl2.da_gui[dau:]]
+    gop = [x for x in tin if "📬" in x]
+    kiem(not any("vừa có" in x for x in tin) and len(gop) == 1 and "gộp lại thành 1 tin mỗi ngày" in gop[0],
+         "Khách im quá 48 giờ (tin tính phí) → không báo từng khoản, gộp thành 1 tin sau 18 giờ")
+    dh2[0] += 5 * 86400  # tổng 8 ngày
+    gio2[0] = datetime.combine(NGAY_CHUNG_KET, dtime(9, 0))
+    dau = len(zl2.da_gui)
+    k2.chay_lich(chi_loi_nhac=False)
+    kiem(len(zl2.da_gui) == dau and k2._cua_so(k2.phien["O"]) == "dong",
+         "Khách im quá 7 ngày → dừng mọi tin chủ động (Zalo OA không cho gửi; ngoài đời phải dùng tin mẫu trả phí)")
+
+    # --- 12l. mã hóa vé khi lưu
+    tho = json.load(open(mc.duong_dan, encoding="utf-8"))
+    ve = [v[k_] for ds in tho["xi_mi"]["ket_noi"].values() for v in ds.values() for k_ in ("token", "lam_moi")]
+    kiem(ve and all(x.startswith("enc:v1:") for x in ve) and os.path.exists(os.path.join(os.path.dirname(mc.duong_dan),
+                                                                                        "khoa_ve_xi_mi.key")),
+         f"Tệp dữ liệu chỉ chứa vé đã mã hóa ({len(ve)} vé: access + refresh, Fernet); khóa nằm ở tệp riêng (ngoài đời: "
+         "dịch vụ quản lý khóa)")
+    kiem(k.api_nh.kiem_tra_token("a", k.kn.ket_noi("lan")["a"]["lam_moi"], "Xì Mi")["con_hieu_luc"],
+         "Giải mã đúng: vé đọc từ tệp vẫn gọi được Open API")
+    v0 = k.kn.ket_noi("lan")["a"]
+    goc_dh = dh[0]
+    dh[0] = v0["het_han_ve"] + 2 * 3600  # 2 giờ sau khi access_token đang giữ hết giờ
+    tk_ = k.kn.so_phu("lan")
+    v1 = k.kn.ket_noi("lan")["a"]
+    kiem(any(x["nh"] == "a" for x in tk_) and v1["token"] != v0["token"] and v1["lam_moi"] != v0["lam_moi"]
+         and v1["het_han_ve"] > dh[0] and v1["het_han"] == v0["het_han"]
+         and k.api_nh.kiem_tra_token("a", v0["lam_moi"], "Xì Mi")["ly_do"] == "token_khong_hop_le",
+         "Access_token quá giờ → Xì Mi tự đổi refresh_token lấy cặp vé mới rồi đọc tiếp, khách không phải làm gì; vé cũ hết dùng")
+    dh[0] = goc_dh
+    mc3 = MayChu(None)
+    api3 = k.api_nh.__class__(mc3, k._nguon_gd)
+    kn_tho = KetNoiNganHang(api3, mc3, ma_hoa=BoMaHoaVe(khoa=None))
+    kn_tho.nap_mac_dinh({"tam": ("a",)})
+    with mc3._sua() as d:  # giả vé cũ lưu chữ thường (bản trước khi có mã hóa)
+        v = d["xi_mi"]["ket_noi"]["tam"]["a"]
+        v["token"] = kn_tho.mh.mo(v["token"])
+    so_doi = kn_tho.chuyen_doi_ve()
+    kiem(so_doi == 1 and mc3.doc()["xi_mi"]["ket_noi"]["tam"]["a"]["token"].startswith("enc:v1:") and kn_tho.da_ket_noi("tam") == ["a"],
+         "Vé cũ lưu chữ thường được mã hóa lại khi bot khởi động")
+    kn_sai = KetNoiNganHang(api3, mc3, ma_hoa=BoMaHoaVe(khoa=None))  # khóa khác
+    kiem(kn_sai.da_ket_noi("tam") == [] and any(e["ly_do"] == "khong_mo_duoc_ve" for e in kn_sai.lay_su_kien()),
+         "Khóa sai (đổi khóa, mất tệp khóa) → không đọc được vé, bỏ kết nối và báo khách kết nối lại, không sập")
+    try:
+        BoMaHoaVe(khoa=None).mo("enc:v1:hong")
+        hong = False
+    except LoiKhoaVe:
+        hong = True
+    kiem(hong, "Vé bị sửa trong tệp → phát hiện (HMAC), không dùng")
+
+    # --- 12m. xóa dữ liệu: thu hồi một ngân hàng → xóa khoản đã đánh dấu của ngân hàng đó; hết hạn → giữ 30 ngày
+    g_l = k.kn.giao_dich_ho("lan", now)[0]
+    x_a = g_l[(g_l.ma_nh == "a") & (g_l.loai == "ban_hang")].iloc[0]
+    x_c = g_l[(g_l.ma_nh == "c") & (g_l.loai == "ban_hang")].iloc[0]
+    k.kn.gan_nhan("lan", "tien_hang", ma_gd=x_a.ma_gd)
+    k.kn.gan_nhan("lan", "tien_hang", ma_gd=x_c.ma_gd, ma_nh="c")
+    k.kn.gan_nhan("lan", "ca_nhan", khoa_nguoi_="nguoi_x")
+    n("thu hồi ngân hàng C")
+    n("1")
+    nh_l = k.kn.doc_nhan("lan")
+    kiem(x_c.ma_gd not in nh_l["khoan"] and x_a.ma_gd in nh_l["khoan"] and "nguoi_x" in nh_l["nguoi"],
+         "Thu hồi Ngân hàng C → xóa các khoản đã đánh dấu thuộc C; giữ khoản của A và nhãn “người này là người nhà” (lời chủ hộ)")
+    with mc._sua() as d:  # giả quyền xem A hết hạn 180 ngày
+        d["xi_mi"]["het_han_cho_xoa"].setdefault("lan", {})["a"] = dh[0]
+    k.kn.don_het_han()
+    giu = x_a.ma_gd in k.kn.doc_nhan("lan")["khoan"]
+    dh[0] += 31 * 86400
+    k.kn.don_het_han()
+    kiem(giu and x_a.ma_gd not in k.kn.doc_nhan("lan")["khoan"],
+         f"Quyền xem hết hạn → giữ khoản đã đánh dấu {ct.NGAY_GIU_SAU_HET_HAN} ngày chờ gia hạn, quá hạn thì xóa")
+    dh[0] = 1_800_000_000.0
+
+    # --- 12n. hủy liên kết máy Zalo cuối cùng → thu hồi mọi vé ở ngân hàng, xóa toàn bộ dữ liệu phía Xì Mi của hộ
+    n("/ho lan", chat="V2")  # máy thứ hai của hộ (người nhà)
+    ve_l = {nh: v["lam_moi"] for nh, v in k.kn.ket_noi("lan").items()}
+    r = n("hủy liên kết", chat="V2")
+    n("1", chat="V2")
+    kiem("máy Zalo cuối cùng" not in r and k.kn.ket_noi("lan") and k.so.tien_mat("lan"),
+         "Hủy một máy khi hộ còn máy khác → giữ nguyên kết nối và dữ liệu")
+    r = n("hủy liên kết")
+    r2 = n("1")
+    con_ve = [nh for nh, t in ve_l.items() if k.api_nh.kiem_tra_token(nh, t, "Xì Mi")["con_hieu_luc"]]
+    kiem("máy Zalo cuối cùng" in r and "xóa dữ liệu" in r2 and not k.kn.ket_noi("lan") and not con_ve and not k.so.tien_mat("lan")
+         and not k.kn.doc_nhan("lan")["khoan"] and not k.kn.doc_nhan("lan")["nguoi"]
+         and any(x["loai"] == "xoa_du_lieu" for x in mc.nhat_ky("lan", so=20)),
+         "Hủy máy cuối → báo trước khi xác nhận; ngân hàng hủy mọi vé; xóa tiền mặt, nhãn, cài đặt; ghi nhật ký bảo mật")
+    r = n("/ho lan")
+    kiem("nối lại sẵn" in r and k.kn.da_ket_noi("lan") == ["a", "b"] and not k.so.tien_mat("lan"),
+         "Hộ mẫu dùng chung cho giám khảo: người sau vào được nối lại kết nối mẫu (A, B), dữ liệu cũ vẫn đã xóa")
+
+    # --- 12o. mã QR quầy chuẩn VietQR + ảnh in được
+    kiem(ma_qr.crc16_ccitt("123456789") == "29B1", "CRC16-CCITT-FALSE đúng chuẩn (vector kiểm “123456789” → 29B1)")
+    s = ma_qr.chuoi_vietqr("999001", "9630261101")
+    d = ma_qr.doc_chuoi(s)
+    kiem(ma_qr.crc_dung(s) and d["38"]["00"] == "A000000727" and d["38"]["01"] == {"00": "999001", "01": "9630261101"}
+         and d["38"]["02"] == "QRIBFTTA" and d["53"] == "704" and d["58"] == "VN" and d["62"]["08"] == "TIEN HANG" and d["01"] == "11",
+         "Chuỗi VietQR đúng cấu trúc EMVCo: định danh NAPAS, BIN + số phụ tiền hàng, ghi chú TIEN HANG, CRC hợp lệ")
+    tm = tempfile.mkdtemp(prefix="qr_")
+    kq = ma_qr.tao_ma_quay("lan", tm, k.kn.so_phu("tam") or [dict(nh="a", ten="Ngân hàng A", stk=TAI_KHOAN_NH["lan"]["a"],
+                                                                     so_phu="9630261101")], "Quán bún chị Lan")
+    doc_duoc = None
+    try:
+        import cv2
+        doc_duoc = cv2.QRCodeDetector().detectAndDecode(cv2.imread(kq["anh"][0]))[0]
+    except ImportError:
+        pass
+    kiem(kq and all(os.path.getsize(x) > 1000 for x in kq["anh"]) and os.path.exists(kq["trang_in"])
+         and (doc_duoc is None or doc_duoc == list(kq["chuoi"].values())[0]),
+         "Ảnh PNG + trang in A4 tạo được; quét lại ảnh ra đúng chuỗi VietQR" + ("" if doc_duoc else " (máy không có OpenCV để quét)"))
+
+    class ZaloCoAnh(ApiZaloGia):
+        def gui_anh(self, chat_id, url, chu_thich=""):
+            self.da_gui.append((chat_id, f"[ảnh] {url}"))
+
+    zq = ZaloCoAnh()
+    tm2 = tempfile.mkdtemp(prefix="qrbot_")
+    kq3 = KenhZalo(zq, ai=None, ghi_tep=True, thu_muc=tm2, dong_ho=lambda: now, che_do="ben_thu_ba")
+    os.environ["XI_MI_URL_ANH"] = "https://xi-mi.example/qr"
+    try:
+        for i, c in enumerate(("/ho tam", "mã QR quầy")):
+            kq3.xu_ly_su_kien({"event_name": "message.text.received", "message": {
+                "message_id": f"q{i}", "text": c, "from": {"id": "Q", "is_bot": False}, "chat": {"id": "Q", "chat_type": "PRIVATE"}}})
+    finally:
+        os.environ.pop("XI_MI_URL_ANH", None)
+    cuoi = [x for _, x in zq.da_gui[-3:]]
+    kiem("ngay dưới đây" in cuoi[0] and cuoi[1:] == ["[ảnh] https://xi-mi.example/qr/tam_a.png", "[ảnh] https://xi-mi.example/qr/tam_b.png"]
+         and os.path.exists(os.path.join(tm2, "ma_qr_quay", "tam.html")),
+         "Bot: “mã QR quầy” → tạo ảnh cho từng ngân hàng đã nối; có máy chủ ảnh công khai thì gửi ảnh vào Zalo SAU tin chữ")
+
+    # --- 12p. phiếu liên kết mới cho ban giám khảo
+    import subprocess
+    try:
+        chu = subprocess.run(["pdftotext", os.path.join(THU_MUC, "Phieu_lien_ket_demo_BGK.pdf"), "-"], capture_output=True, text=True,
+                             timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        chu = None
+    if chu is not None:
+        kiem("Xì Mi" in chu and "Ngân hàng Demo" not in chu and "K7M-4QP" in chu and "thuế năm nay" in chu,
+             "Phiếu liên kết PDF đã theo sản phẩm mới (bot Xì Mi, 3 ngân hàng, câu thử theo vai), không còn “Ngân hàng Demo”")
+
+
+def ben_thu_ba_giao_dien():
+    """11g. App ngân hàng ở chế độ bên thứ ba: chọn ngân hàng; TRANG ỦY QUYỀN (khách bấm đường dẫn Xì Mi gửi → đăng nhập → đồng ý →
+    ngân hàng chuyển về Xì Mi); xem, thu hồi trong màn “Ứng dụng được phép xem”."""
+    import html
+    import tempfile
+    from urllib.parse import parse_qs, urlsplit
+    from streamlit.testing.v1 import AppTest
+    from hom_thu_xi_mi import _xu_ly
+    from ket_noi_ngan_hang import REDIRECT_URI
+    from kenh_zalo import KenhZalo
+    from may_chu_gia_lap import MayChu
+    print("\n11g. APP NGÂN HÀNG – CHẾ ĐỘ BÊN THỨ BA (chọn ngân hàng, trang ủy quyền theo luồng chuyển hướng, thu hồi)")
+    tam = tempfile.mkdtemp(prefix="nh_btb_")
+    cu = os.environ.get("THU_MUC_MAY_CHU_DEMO"), os.environ.get("XI_MI_CHE_DO")
+    os.environ["THU_MUC_MAY_CHU_DEMO"], os.environ["XI_MI_CHE_DO"] = tam, "ben_thu_ba"
+    import streamlit as st
+    st.cache_resource.clear()  # mục 6b đã mở app với máy chủ ở thư mục tạm khác (máy chủ được giữ trong cache_resource)
+    st.cache_data.clear()
+    try:
+        mc = MayChu(tam)
+        zl = ApiZaloGia()
+        k = KenhZalo(zl, ai=None, ghi_tep=False, may_chu=mc, che_do="ben_thu_ba")
+        so = [0]
+
+        def n(text):
+            so[0] += 1
+            dau = len(zl.da_gui)
+            k.xu_ly_su_kien({"event_name": "message.text.received", "message": {
+                "message_id": f"g{so[0]}", "text": text, "from": {"id": "G", "is_bot": False}, "chat": {"id": "G", "chat_type": "PRIVATE"}}})
+            return "\n".join(x for c, x in zl.da_gui[dau:] if c == "G")
+
+        def bam(at, nhan=None, key=None):
+            for b in at.button:
+                if (nhan and b.label == nhan) or (key and b.key == key):
+                    return b.click().run()
+            raise KeyError(nhan or key)
+
+        n("/ho lan")
+        n("thu hồi ngân hàng A")
+        n("1")
+        url = re.findall(r"https?://\S+", n("kết nối ngân hàng A"))[-1]
+        q = {a: b[0] for a, b in parse_qs(urlsplit(url).query).items()}
+        at = AppTest.from_file(os.path.join(THU_MUC, "app_ngan_hang.py"), default_timeout=180)
+        at.query_params["gd"] = "may_tinh"  # trang web (máy tính): đăng nhập chọn ngân hàng; giao diện điện thoại = điện thoại giả lập
+        at.run()
+        md = lambda: " ".join(m.value for m in at.markdown)  # noqa: E731
+        kiem(not at.exception and at.radio(key="dn_nh").options == ["Ngân hàng A", "Ngân hàng B", "Ngân hàng C"],
+             "Màn đăng nhập có chọn ngân hàng (A, B, C)", at.exception and at.exception[0].message)
+        at.radio(key="dn_nh").set_value("b").run()
+        at.text_input(key="dn_sdt").set_value("0900000003")
+        at.text_input[1].set_value("Demo@2026")
+        at = bam(at, "Đăng nhập")
+        kiem(any("chưa mở tài khoản ở Ngân hàng B" in e.value for e in at.error), "Cô Hoa đăng nhập B → báo chưa có tài khoản ở đó")
+        # đường dẫn bị sửa địa chỉ chuyển về → trang ngân hàng từ chối, không hiện ô đăng nhập
+        at = AppTest.from_file(os.path.join(THU_MUC, "app_ngan_hang.py"), default_timeout=180)
+        for a_, b_ in dict(q, redirect_uri="https://ke-gian.example/hung-ma").items():
+            at.query_params[a_] = b_
+        at.run()
+        kiem(not at.exception and any("Yêu cầu không hợp lệ" in e.value for e in at.error) and not at.text_input,
+             "Đường dẫn bị sửa địa chỉ chuyển về → trang ngân hàng báo không hợp lệ, không cho đăng nhập")
+        # khách bấm đường dẫn thật
+        at = AppTest.from_file(os.path.join(THU_MUC, "app_ngan_hang.py"), default_timeout=180)
+        for a_, b_ in q.items():
+            at.query_params[a_] = b_
+        at.run()
+        kiem(not at.exception and "Xì Mi muốn xem dữ liệu tài khoản của bạn" in md() and "Ngân hàng A" in md()
+             and "Không chuyển tiền, không thanh toán" in md() and "180 ngày" in md() and "localhost:8503" in md()
+             and "Đăng nhập Ngân hàng A để tiếp tục" in md(),
+             "Bấm đường dẫn (không mở điện thoại giả lập) → trang ủy quyền trên web của Ngân hàng A: ai xin, xin xem gì, KHÔNG được làm "
+             "gì, bao lâu, chuyển về đâu; đăng nhập ngay trên trang ngân hàng", at.exception and at.exception[0].message)
+        at.text_input(key="uq_sdt").set_value("0900000001")
+        at.text_input(key="uq_mk").set_value("sai")
+        at = bam(at, "Đăng nhập")
+        kiem(any("chưa đúng" in e.value for e in at.error) and lich_rong(k, zl), "Sai mật khẩu → không qua bước đồng ý, bot không báo gì")
+        at.text_input(key="uq_mk").set_value("Demo@2026")
+        at = bam(at, "Đăng nhập")
+        kiem(not at.exception and "NGUYEN THI LAN" in md() and "•••1101" in md(),
+             "Đăng nhập đúng → màn xác nhận: đang đăng nhập ai, tài khoản nào được xem")
+        at = bam(at, "Đồng ý")
+        meta = re.search(r'http-equiv="refresh" content="1;url=([^"]+)"', md())
+        dich = html.unescape(meta.group(1)) if meta else ""
+        kiem(any("Đã đồng ý cho Xì Mi xem" in x.value for x in at.success) and "Đang chuyển bạn về Xì Mi" in md()
+             and dich.startswith(REDIRECT_URI + "?code=") and f"state={q['state']}" in dich
+             and not at.query_params.get("response_type") and lich_rong(k, zl),
+             "Bấm Đồng ý → trang ngân hàng bảo trình duyệt mở hòm thư của Xì Mi (đúng địa chỉ đã đăng ký, kèm mã + state); bỏ tham "
+             "số khỏi địa chỉ trang; bot chưa báo gì vì thư chưa tới")
+        u_ = urlsplit(dich)
+        ma_ht, trang_ht = _xu_ly(k.kn.kho, u_.path + "?" + u_.query)  # trình duyệt mở địa chỉ đó
+        dau = len(zl.da_gui)
+        k.chay_lich(chi_loi_nhac=True)
+        kiem(ma_ht == 200 and "quay lại Zalo" in trang_ht.decode("utf-8")
+             and any("Đã kết nối **Ngân hàng A**" in x for _, x in zl.da_gui[dau:]),
+             "Trình duyệt tới hòm thư → trang “quay lại Zalo” → bot Zalo báo đã kết nối")
+        at = bam(at, "Về trang đăng nhập Ngân hàng A")
+        at.radio(key="nh_gd").set_value("may_tinh").run()
+        at.radio(key="dn_nh").set_value("a").run()
+        at.text_input(key="dn_sdt").set_value("0900000001")
+        at.text_input[1].set_value("Demo@2026")
+        at = bam(at, "Đăng nhập")
+        at = bam(at, key="nut_ung_dung_tc")
+        n("sáng giờ bán được nhiêu")
+        at.run()
+        kiem("Xì Mi đọc danh sách tài khoản, lịch sử giao dịch" in md() and "Đang được phép xem (1)" in md(),
+             "App hiện ứng dụng đang được phép xem, hạn, và nhật ký mỗi lần Xì Mi đọc")
+        at = bam(at, "Thu hồi")
+        at = next(b for b in at.button if b.key and b.key.startswith("thu_hoi_that")).click().run()
+        dau = len(zl.da_gui)
+        k.chay_lich(chi_loi_nhac=True)
+        kiem(any("thu hồi" in x for _, x in zl.da_gui[dau:]) and k.kn.da_ket_noi("lan") == ["b"],
+             "Thu hồi trong app → bot tự báo và bỏ C")
+        hong = []
+        for key in ("nav_trang_chu", "nav_lich_su", "nav_tai_khoan"):
+            at = bam(at, key=key)
+            if at.exception:
+                hong.append(key)
+        kiem(not hong, "App Ngân hàng A (bên thứ ba): trang chủ, lịch sử, tài khoản mở được", hong)
+        # giao diện máy tính: cùng màn hình, cùng nút, chỉ đổi cách bày
+        at.radio(key="nh_gd").set_value("may_tinh").run()
+        hong = []
+        for key in ("nav_trang_chu", "nav_lich_su", "nav_ung_dung", "nav_tai_khoan"):
+            at = bam(at, key=key)
+            if at.exception:
+                hong.append(key)
+        kiem(not hong and "Ngân hàng điện tử" in md() and at.query_params.get("gd") in ("may_tinh", ["may_tinh"]),
+             "Chuyển sang giao diện máy tính: vẫn đăng nhập, mọi màn mở được, nhớ lựa chọn trong địa chỉ trang", hong)
+        at = bam(at, key="nut_dang_xuat")
+        kiem(not at.exception and "trên máy tính" in md() and at.radio(key="dn_nh").options == ["Ngân hàng A", "Ngân hàng B", "Ngân hàng C"],
+             "Màn đăng nhập giao diện máy tính: khối giới thiệu bên trái, form đăng nhập bên phải")
+        at.radio(key="nh_gd").set_value("dien_thoai").run()
+        kiem(not at.exception and "Ngân hàng điện tử" not in md(), "Chuyển lại giao diện điện thoại được")
+    finally:
+        for khoa, gt in zip(("THU_MUC_MAY_CHU_DEMO", "XI_MI_CHE_DO"), cu):
+            if gt is None:
+                os.environ.pop(khoa, None)
+            else:
+                os.environ[khoa] = gt
+
+
+def ba_kieu_dong_y():
+    """16. Mỗi ngân hàng một kiểu đồng ý (A chuyển hướng / mở app, B duyệt trên app, C mã qua tin nhắn) và bỏ bước liên kết
+    bằng mã: máy Zalo mới chọn một ngân hàng, đồng ý xong là Xì Mi nhận ra hộ từ tên chủ tài khoản ngân hàng trả về."""
+    import tempfile
+    from datetime import datetime as dt
+    from kenh_zalo import KenhZalo
+    from may_chu_gia_lap import MayChu
+    from open_api_gia_lap import KIEU_DONG_Y, SO_LAN_SAI_OTP, LoiApi, OpenApiGiaLap
+    print("\n16. BA KIỂU ĐỒNG Ý CHO 3 NGÂN HÀNG + BỎ LIÊN KẾT BẰNG MÃ (chọn ngân hàng, nhận ra hộ từ tên chủ tài khoản)")
+    kiem(KIEU_DONG_Y == {"a": "chuyen_huong", "b": "tren_app", "c": "otp"}, "A chuyển hướng (mở app), B duyệt trên app, C mã qua tin nhắn")
+    dh = [1_800_000_000.0]
+    mc = MayChu(tempfile.mkdtemp(prefix="kieu_"))
+    api = OpenApiGiaLap(mc, lambda den: None, dong_ho_epoch=lambda: dh[0])
+
+    def loi(f, *a, **k):
+        try:
+            f(*a, **k)
+            return None
+        except LoiApi as e:
+            return e
+
+    # ---- C: mã OTP qua tin nhắn
+    r = api.yeu_cau_otp("c", "xi-mi", "8860 010 001")
+    sms = mc.dien_thoai("0900000001")["tin_nhan"][-1]
+    kiem("ma_otp" not in str(r) and r["sdt_che"] == "0900***001" and sms["tu"] == "NganHangC" and "XI MI XEM" in sms["noi_dung"]
+         and sms["ma_otp"] in sms["noi_dung"] and "KHONG chuyen tien" in sms["noi_dung"],
+         "C: ngân hàng nhắn mã tới số chủ tài khoản đăng ký (Xì Mi chỉ nhận số che bớt, không nhận mã); tin ghi rõ “XI MI XEM”, "
+         "không chuyển tiền", sms["noi_dung"])
+    tb = mc.dien_thoai("0900000001")["thong_bao"][-1]
+    kiem(tb["app"] == "tin_nhan" and tb["mo"]["app"] == "tin_nhan", "C: điện thoại giả lập có thông báo của app Tin nhắn")
+    kiem(getattr(loi(api.yeu_cau_otp, "c", "xi-mi", "9999999999"), "ma", "") == "khong_tim_thay_tk"
+         and getattr(loi(api.yeu_cau_otp, "c", "app-la", "8860010001"), "ma", "") == "chua_ky_hop_dong",
+         "C: số tài khoản không có → báo không có; ứng dụng chưa ký hợp đồng → từ chối")
+    e = loi(api.xac_nhan_otp, "c", r["ma_yeu_cau"], "000000" if sms["ma_otp"] != "000000" else "111111", "xi-mi")
+    kiem(e and e.ma == "otp_sai" and e.con_lai == SO_LAN_SAI_OTP - 1, "C: sai mã → báo còn bao nhiêu lần thử")
+    ve = api.xac_nhan_otp("c", r["ma_yeu_cau"], sms["ma_otp"], "xi-mi")
+    kiem(api.ds_tai_khoan("c", ve["access_token"])[0]["ten_chu_tk"] == "NGUYEN THI LAN"
+         and getattr(loi(api.xac_nhan_otp, "c", r["ma_yeu_cau"], sms["ma_otp"], "xi-mi"), "ma", "") == "otp_da_dung",
+         "C: đúng mã → cấp vé, đọc được tài khoản; mã dùng lần hai bị từ chối")
+    dy = next(x for x in api.ds_dong_y_cua_khach("c", "0900000001") if x["ma_dong_y"] == ve["ma_dong_y"])
+    kiem(dy["cach"] == "otp" and dy["het_han"] - dy["luc_duyet"] == 180 * 86400, "C: ngân hàng ghi sự đồng ý kiểu OTP, 180 ngày")
+    r1 = api.yeu_cau_otp("c", "xi-mi", "8860010001")
+    ma1 = mc.dien_thoai("0900000001")["tin_nhan"][-1]["ma_otp"]
+    r2 = api.yeu_cau_otp("c", "xi-mi", "8860010001")
+    kiem(getattr(loi(api.xac_nhan_otp, "c", r1["ma_yeu_cau"], ma1, "xi-mi"), "ma", "") == "ma_da_thay",
+         "C: xin mã mới → mã cũ hết hiệu lực")
+    sai = [loi(api.xac_nhan_otp, "c", r2["ma_yeu_cau"], "12345" + str(i), "xi-mi") for i in range(SO_LAN_SAI_OTP)]
+    kiem(sai[-1].ma == "otp_khoa" and getattr(loi(api.xac_nhan_otp, "c", r2["ma_yeu_cau"],
+                                                  mc.dien_thoai("0900000001")["tin_nhan"][-1]["ma_otp"], "xi-mi"), "ma", "") == "otp_khoa",
+         f"C: sai {SO_LAN_SAI_OTP} lần → hủy yêu cầu, mã đúng cũng không dùng được nữa")
+    r3 = api.yeu_cau_otp("c", "xi-mi", "8860010001")
+    ma3 = mc.dien_thoai("0900000001")["tin_nhan"][-1]["ma_otp"]
+    dh[0] += 301
+    kiem(getattr(loi(api.xac_nhan_otp, "c", r3["ma_yeu_cau"], ma3, "xi-mi"), "ma", "") == "otp_het_han", "C: quá 5 phút → mã hết hạn")
+    # ---- B: duyệt trên app (số khớp)
+    a = api.yeu_cau_tren_app("b", "xi-mi", "0900 000 001")
+    ds = api.ds_yeu_cau_cho_duyet("b", "0900000001")
+    tb = mc.dien_thoai("0900000001")["thong_bao"][-1]
+    kiem(len(ds) == 1 and "so_khop" not in ds[0] and a["so_khop"] in ds[0]["lua_chon"] and len(set(ds[0]["lua_chon"])) == 3
+         and tb["app"] == "b" and tb["mo"] == dict(app="b", man="duyet", yc=a["ma_yeu_cau"]),
+         "B: app B có thông báo + yêu cầu chờ duyệt với 3 số; app không biết số nào đúng (số khớp chỉ Xì Mi hiện trên Zalo)")
+    kiem(api.kiem_tra_yeu_cau_tren_app("b", a["ma_yeu_cau"], "xi-mi") == {"trang_thai": "cho"}, "B: chưa duyệt → Xì Mi hỏi thì 'cho'")
+    kiem(getattr(loi(api.yeu_cau_tren_app, "c", "xi-mi", "0900000002"), "ma", "") == "khong_co_tai_khoan",
+         "B: số chưa có tài khoản ở ngân hàng đó → báo chưa đăng ký app")
+    # A: một đường dẫn chỉ đồng ý / từ chối được một lần (dù khách mở ở app hay trang web)
+    from ket_noi_ngan_hang import tham_so_uy_quyen
+    from open_api_gia_lap import ma_thach_thuc
+    ts_ = tham_so_uy_quyen("state-mot-lan-000001", ma_thach_thuc("v" * 50))
+    api.uy_quyen("a", ts_, "0900000001", True)
+    kiem(getattr(loi(api.uy_quyen, "a", ts_, "0900000001", True), "ma", "") == "da_xu_ly"
+         and getattr(loi(api.kiem_yeu_cau_uy_quyen, "a", ts_), "ma", "") == "da_xu_ly",
+         "A: cùng một đường dẫn đã đồng ý → lần hai (ở app hay web) báo “đã xử lý”, không sinh sự đồng ý thừa")
+    sai_so = next(x for x in ds[0]["lua_chon"] if x != a["so_khop"])
+    kiem(getattr(loi(api.duyet_tren_app, "b", a["ma_yeu_cau"], "0900000001", True, sai_so), "ma", "") == "sai_so_khop"
+         and api.kiem_tra_yeu_cau_tren_app("b", a["ma_yeu_cau"], "xi-mi")["trang_thai"] == "huy_sai_so",
+         "B: chọn sai số → ngân hàng hủy yêu cầu (chống bấm nhầm yêu cầu của kẻ gian)")
+    a2 = api.yeu_cau_tren_app("b", "xi-mi", "0900000001")
+    kiem(getattr(loi(api.duyet_tren_app, "b", a2["ma_yeu_cau"], "0900000002", True, a2["so_khop"]), "ma", "") == "yeu_cau_khong_hop_le",
+         "B: tài khoản khác đăng nhập app không duyệt được yêu cầu của người này")
+    api.duyet_tren_app("b", a2["ma_yeu_cau"], "0900000001", True, a2["so_khop"])
+    k2 = api.kiem_tra_yeu_cau_tren_app("b", a2["ma_yeu_cau"], "xi-mi")
+    kiem(k2["trang_thai"] == "da_duyet" and api.ds_tai_khoan("b", k2["access_token"])[0]["ten_chu_tk"] == "NGUYEN THI LAN"
+         and getattr(loi(api.kiem_tra_yeu_cau_tren_app, "b", a2["ma_yeu_cau"], "xi-mi"), "ma", "") == "da_lay_ve",
+         "B: duyệt đúng số → Xì Mi hỏi lần sau nhận vé (chỉ một lần)")
+    a3 = api.yeu_cau_tren_app("b", "xi-mi", "0900000001")
+    api.duyet_tren_app("b", a3["ma_yeu_cau"], "0900000001", False)
+    a4 = api.yeu_cau_tren_app("b", "xi-mi", "0900000001")
+    dh[0] += 301
+    kiem(api.kiem_tra_yeu_cau_tren_app("b", a3["ma_yeu_cau"], "xi-mi")["trang_thai"] == "tu_choi"
+         and api.kiem_tra_yeu_cau_tren_app("b", a4["ma_yeu_cau"], "xi-mi")["trang_thai"] == "het_han",
+         "B: khách bấm Từ chối → 'tu_choi'; quá 5 phút chưa duyệt → 'het_han'")
+    a5 = api.yeu_cau_tren_app("b", "xi-mi", "0900000001")
+    api.duyet_tren_app("b", a5["ma_yeu_cau"], "0900000001", True, a5["so_khop"])
+    dh[0] += 301
+    kiem(api.kiem_tra_yeu_cau_tren_app("b", a5["ma_yeu_cau"], "xi-mi")["trang_thai"] == "khong_hoan_tat",
+         "B: khách duyệt mà ứng dụng không nhận vé trong 5 phút → sự đồng ý không hoàn tất")
+
+    # ---- bot Zalo: máy mới không liên kết bằng mã nữa
+    zl = ApiZaloGia()
+    mc2 = MayChu(tempfile.mkdtemp(prefix="kieu_bot_"))
+    k = KenhZalo(zl, ai=None, ghi_tep=False, may_chu=mc2, dong_ho=lambda: dt(2026, 12, 28, 10, 0), che_do="ben_thu_ba")
+    so = [0]
+
+    def n(cid, text):
+        so[0] += 1
+        dau = len(zl.da_gui)
+        k.xu_ly_su_kien({"event_name": "message.text.received", "message": {
+            "message_id": f"kd{so[0]}", "text": text, "from": {"id": cid, "is_bot": False}, "chat": {"id": cid, "chat_type": "PRIVATE"}}})
+        return "\n".join(x for c, x in zl.da_gui[dau:] if c == cid)
+
+    def lich(cid):
+        dau = len(zl.da_gui)
+        k.chay_lich(chi_loi_nhac=True)
+        return "\n".join(x for c, x in zl.da_gui[dau:] if c == cid)
+
+    r = n("M1", "xin chào")
+    kiem("1 – Ngân hàng A" in r and "2 – Ngân hàng B" in r and "3 – Ngân hàng C" in r and "Bước 1/2" not in r
+         and "mã liên kết" not in r.split("Giám khảo")[0],
+         "Máy mới: chào + chọn 1 trong 3 ngân hàng để cho xem (không còn bước số điện thoại + mã liên kết)", r[-400:])
+    r = n("M1", "sáng giờ bán được nhiêu")
+    kiem("xem một ngân hàng" in r and "Sáng nay" not in r, "Chưa cho xem ngân hàng nào mà hỏi số liệu → nhắc chọn ngân hàng, chưa trả số")
+    r = n("M1", "3")
+    kiem("số tài khoản" in r and "Ngân hàng C" in r, "Chọn 3 → hỏi số tài khoản ở Ngân hàng C", r[:200])
+    r = n("M1", "1234 5678 99")
+    kiem("không có tài khoản số" in r, "Số tài khoản không có ở Ngân hàng C → báo, cho nhắn lại", r[:160])
+    r = n("M1", "8860 010 001")
+    kiem("mã 6 số" in r and "0900•••001" in r and "XI MI XEM" in r and "OTP" not in r,
+         "Số tài khoản đúng → báo ngân hàng vừa nhắn mã tới số đăng ký (che bớt); không dùng chữ “OTP” (Zalo có thể chặn)", r[:260])
+    ma = mc2.dien_thoai("0900000001")["tin_nhan"][-1]["ma_otp"]
+    r = n("M1", "mã là " + ("000000" if ma != "000000" else "111111"))
+    kiem("chưa đúng" in r and "còn 4 lần" in r and k.phien["M1"]["ho"] is None, "Sai mã → còn 4 lần, máy vẫn chưa liên kết", r[:150])
+    r = n("M1", f"{ma[:3]} {ma[3:]}")
+    kiem(k.phien["M1"]["ho"] == "lan" and "Đã kết nối **Ngân hàng C**" in r and "NGUYEN T••• L••" in r and "Chào chị Lan" in r
+         and mc2.ho_cua("M1") == "lan" and "c" in k.kn.da_ket_noi("lan"),
+         "Đúng mã → nối Ngân hàng C, Xì Mi nhận ra chị Lan từ tên chủ tài khoản, gắn Zalo này với hộ, chào như lần đầu", r[:300])
+    r = n("M1", "sáng giờ bán được nhiêu")
+    kiem("chưa nghe rõ" not in r and "Ngân hàng" not in r[:20], "Liên kết xong hỏi được ngay", r[:120])
+    # /moi: như khách mới thật – thu hồi mọi kết nối của hộ, dọn hộp tin điện thoại
+    r = n("M1", "/moi")
+    kiem(k.phien["M1"]["ho"] is None and k.kn.da_ket_noi("lan") == [] and mc2.dien_thoai("0900000001")["tin_nhan"] == []
+         and "3 – Ngân hàng C" in r, "/moi → máy về như lần đầu, hộ chưa cho xem ngân hàng nào, điện thoại không còn tin cũ")
+    # B: duyệt trên app
+    r = n("M1", "2")
+    kiem("số điện thoại" in r and "app Ngân hàng B" in r, "Chọn 2 → hỏi số điện thoại đăng ký app Ngân hàng B")
+    r = n("M1", "0900 000 002")
+    so_k = re.search(r"Số khớp: \*\*(\d+)\*\*", r)
+    kiem(so_k and "chọn đúng số" in r and "mã PIN" in r and "Từ chối" in r,
+         "Gửi số điện thoại → Xì Mi gửi yêu cầu sang app B, hiện SỐ KHỚP để chọn trong app, dặn nhập PIN trong app", r[:300])
+    kiem(lich_rong(k, zl), "Chưa duyệt → lịch nền không báo gì")
+    r = n("M1", "ok")
+    kiem("đang chờ Ngân hàng B" in r and so_k.group(1) in r, "Đang chờ mà nhắn linh tinh → nhắc đang chờ duyệt, nhắc lại số khớp", r[:200])
+    ycb = k.kn.api.ds_yeu_cau_cho_duyet("b", "0900000002")[0]
+    sai_so = next(x for x in ycb["lua_chon"] if x != int(so_k.group(1)))
+    try:
+        k.kn.api.duyet_tren_app("b", ycb["ma_yeu_cau"], "0900000002", True, sai_so)
+    except LoiApi:
+        pass
+    r = lich("M1")
+    kiem("số khác" in r and "hủy yêu cầu" in r and "2 – Ngân hàng B" in r, "Chọn sai số trong app → bot báo đã hủy cho an toàn, mời làm lại", r[:300])
+    r = n("M1", "2")
+    r = n("M1", "0900000002")
+    so_k = int(re.search(r"Số khớp: \*\*(\d+)\*\*", r).group(1))
+    ycb = k.kn.api.ds_yeu_cau_cho_duyet("b", "0900000002")[0]
+    k.kn.api.duyet_tren_app("b", ycb["ma_yeu_cau"], "0900000002", True, so_k)
+    r = lich("M1")
+    kiem(k.phien["M1"]["ho"] == "tam" and "Đã kết nối **Ngân hàng B**" in r and "TRAN V••• T••" in r and "Chào anh Tâm" in r,
+         "Duyệt đúng số trong app B → lịch nền nhận vé, Xì Mi nhận ra anh Tâm, gắn Zalo, chào", r[:300])
+    # A: chuyển hướng, máy chưa biết hộ
+    n("M2", "hi")
+    r = n("M2", "1")
+    kiem("app Ngân hàng A" in r and "180 ngày" in r and re.search(r"https?://\S+state=", r), "Chọn 1 → gửi đường dẫn mở app / trang Ngân hàng A")
+    bam_duong_dan(k, r, sdt="0900000003")
+    r = lich("M2")
+    kiem(k.phien["M2"]["ho"] == "hoa" and "Đã kết nối **Ngân hàng A**" in r and "Chào cô Hoa" in r,
+         "Đồng ý ở Ngân hàng A → Xì Mi nhận ra cô Hoa từ tên chủ tài khoản ngân hàng trả về", r[:200])
+    n("M3", "hello")
+    r = n("M3", "1")
+    bam_duong_dan(k, r, sdt="0900000001", dong_y=False)
+    r = lich("M3")
+    kiem("từ chối" in r and "1 – Ngân hàng A" in r and k.phien["M3"]["ho"] is None, "Từ chối ở trang ngân hàng → máy vẫn chưa liên kết, mời chọn lại")
+    # máy đã liên kết: kết nối thêm C bằng mã; người khác đồng ý → hủy
+    r = n("M2", "kết nối ngân hàng C")
+    kiem("đã kết nối rồi" in r, "Cô Hoa đã có C (kết nối mẫu) → báo đã kết nối", r[:120])
+    r = n("M1", "kết nối ngân hàng C")
+    kiem("Ngân hàng C xác nhận bằng **mã gửi qua tin nhắn**" in r, "Anh Tâm (không có tài khoản C): vẫn hỏi số tài khoản", r[:150])
+    r = n("M1", "8860010001")  # nhầm tài khoản của chị Lan
+    ma = mc2.dien_thoai("0900000001")["tin_nhan"][-1]["ma_otp"]
+    r = n("M1", "khoản 150 ngàn vô chưa")
+    kiem("mã 6 số" not in r, "Đang chờ mã mà hỏi câu khác → vẫn trả lời câu đó (máy đã liên kết)", r[:120])
+    r = n("M1", ma)
+    kiem("không đứng tên chủ hộ" in r and "c" not in k.kn.da_ket_noi("tam"),
+         "Mã của tài khoản người khác (chị Lan) → tên chủ tài khoản không trùng chủ hộ → hủy quyền ngay", r[:200])
+    # đường cũ vẫn chạy (giám khảo cầm phiếu): mã phiếu, số điện thoại + mã
+    n("P1", "chào")
+    r = n("P1", "K7M-4QP")
+    kiem(k.phien["P1"]["ho"] == "lan" and "Đã liên kết" in r, "Mã trên phiếu giám khảo → vào thẳng hộ mẫu")
+    n("P2", "chào")
+    r = n("P2", "0900000003 H5W8NC")
+    kiem(k.phien["P2"]["ho"] == "hoa", "Số điện thoại + mã liên kết (đường cũ) vẫn dùng được")
+    # hai luồng nền (lượt quét lời nhắc + luồng hỏi kết quả nhanh) cùng hỏi ngân hàng một yêu cầu đã duyệt → báo đúng một lần
+    import threading
+    ycx = k.kn.bat_dau_app("tam", "b", "0900000002", "X9")
+    k.kn.api.duyet_tren_app("b", ycx["ma_yeu_cau"], "0900000002", True, ycx["so_khop"])
+    ra = []
+    luong = [threading.Thread(target=lambda: ra.extend(k.kn.kiem_tra_cho())) for _ in range(3)]
+    for t_ in luong:
+        t_.start()
+    for t_ in luong:
+        t_.join()
+    kq_x = [e["ket_qua"] for e in ra if e.get("chat_id") == "X9"]
+    kiem(kq_x == ["da_gia_han"], "Nhiều luồng cùng hỏi kết quả một yêu cầu → nhận vé một lần, báo một lần, không báo lỗi giả", kq_x)
+    r = n("M3", "2")
+    r = n("M3", "/batdau")
+    kiem(not k.kn.dang_cho() or all(v.get("chat_id") != "M3" for v in k.kn.dang_cho().values()),
+         "/batdau → bỏ yêu cầu kết nối đang dở của máy")
+
+    # ---- chọn NHIỀU ngân hàng một lúc ("1 và 2"): kết nối lần lượt (Hùng test 25/12: bot trả lời "chưa cho em xem ngân hàng nào")
+    from kenh_zalo import chon_nhieu_nh
+    mau = {"1 va 2": ["a", "b"], "1,3": ["a", "c"], "2 1": ["b", "a"], "a va c": ["a", "c"], "ngan hang b, c": ["b", "c"],
+           "ket noi ngan hang a va b": ["a", "b"], "ca 3": ["a", "b", "c"], "tat ca": ["a", "b", "c"], "1": None, "1 va 4": None,
+           "0900 000 001": None, "8860 010 001": None, "123456": None, "ban duoc bao nhieu": None}
+    sai_mau = {x: chon_nhieu_nh(x) for x in mau if chon_nhieu_nh(x) != mau[x]}
+    kiem(not sai_mau, "Hiểu tin chọn nhiều ngân hàng (“1 và 2”, “a và c”, “cả 3”, “tất cả”); số điện thoại, số tài khoản, mã 6 số "
+                      "không bị hiểu nhầm", sai_mau)
+    n("Q1", "chào")
+    n("Q1", "K7M-4QP")
+    n("Q1", "/moi")  # chị Lan chưa cho xem ngân hàng nào
+    r = n("Q1", "chào")
+    kiem("1 và 2" in r, "Menu chọn ngân hàng có gợi ý chọn nhiều (“1 và 2”)", r[-300:])
+    r = n("Q1", "1 và 3")
+    kiem("lần lượt" in r and "**Ngân hàng A** trước" in r and "**Ngân hàng C**" in r and re.search(r"https?://\S+state=", r)
+         and k.phien["Q1"]["hang_nh"] == {"dang": "a", "con": ["c"]},
+         "Máy mới nhắn “1 và 3” → nói sẽ làm lần lượt, gửi đường dẫn Ngân hàng A trước, C xếp hàng sau", r[:400])
+    bam_duong_dan(k, r, sdt="0900000001")
+    r = lich("Q1")
+    kiem(k.phien["Q1"]["ho"] == "lan" and "Đã kết nối **Ngân hàng A**" in r and "Xong **Ngân hàng A**" in r
+         and "Giờ tới **Ngân hàng C**" in r and "số tài khoản" in r and k.phien["Q1"]["kn"]["nh"] == "c",
+         "Đồng ý ở A → bot nhận ra chị Lan, rồi tự chuyển sang Ngân hàng C (hỏi số tài khoản), không cần chọn lại", r[-500:])
+    n("Q1", "8860 010 001")
+    r = n("Q1", mc2.dien_thoai("0900000001")["tin_nhan"][-1]["ma_otp"])
+    kiem("Đã kết nối **Ngân hàng C**" in r and sorted(k.kn.da_ket_noi("lan")) == ["a", "c"] and not k.phien["Q1"]["hang_nh"],
+         "Nhắn đúng mã C → nối xong cả A và C, hàng đợi trống", r[:200])
+    r = n("Q1", "kết nối ngân hàng")
+    kiem("1 và 2" in r and "(đã kết nối)" in r, "Máy đã liên kết: menu kết nối cũng có gợi ý chọn nhiều", r[-250:])
+    r = n("Q1", "4")
+    kiem("từ **1** tới **3**" in r and k.phien["Q1"]["cho_nh"], "Nhắn số không có trong menu → nhắc nhắn 1–3, vẫn chờ chọn", r[:150])
+    r = n("Q1", "1 và 2")
+    kiem("**Ngân hàng A** đã kết nối rồi nên em bỏ qua" in r and "số điện thoại" in r and k.phien["Q1"]["kn"]["nh"] == "b"
+         and not k.phien["Q1"]["hang_nh"], "“1 và 2” khi A đã nối → bỏ qua A, làm luôn B", r[:300])
+    n("Q1", "/batdau")
+    r = n("Q1", "kết nối ngân hàng A và C")
+    kiem("**Ngân hàng A** đã kết nối rồi nên em bỏ qua" in r and "số tài khoản" in r and k.phien["Q1"]["kn"]["nh"] == "c",
+         "“kết nối ngân hàng A và C” (sau /batdau chị Lan có A, B) → bỏ qua A, làm C", r[:300])
+    n("Q2", "chào")
+    r = n("Q2", "cả 3")
+    bam_duong_dan(k, r, sdt="0900000003", dong_y=False)
+    r = lich("Q2")
+    kiem("từ chối" in r and "Còn **Ngân hàng B** và **Ngân hàng C** chưa kết nối" in r and "**2** hoặc **3**" in r
+         and not k.phien["Q2"]["hang_nh"] and k.phien["Q2"]["kn"] is None,
+         "Chọn cả 3 mà từ chối ở A → dừng, nói B và C chưa kết nối, cách làm tiếp; không tự nhảy sang ngân hàng khác", r[-300:])
+
+
+def sao_ke_tep():
+    """17. File sao kê chủ hộ gửi qua Zalo (Hùng test 25/12: gửi file Excel → bot không đọc). Zalo gửi sự kiện message.file.received
+    kèm file_url. Ngân hàng chưa nối → đọc, phân loại, hỏi xác nhận, ghi như một tài khoản; ngân hàng đang nối → đối soát."""
+    import tempfile
+    from datetime import datetime as dt, timedelta as td
+    import sao_ke as sk
+    import so_lieu_ngan_hang as sl
+    import thue_ho as th
+    from kenh_zalo import KenhZalo
+    from may_chu_gia_lap import MayChu
+    from open_api_gia_lap import TAI_KHOAN_NH, tach_theo_ngan_hang
+    print("\n17. FILE SAO KÊ QUA ZALO (Excel / CSV): ghi ngân hàng chưa nối, đối soát ngân hàng đang nối")
+    # ---- bộ đọc file: nhiều kiểu file / kiểu cột
+    ds = [dict(thoi_gian=dt(2026, 12, 1, 7, 34), so_tien=50_000, noi_dung="TIEN HANG", ten_doi_ung="LE THI HOA", nh_doi_ung="Ngân hàng B", ma_gd="D1"),
+          dict(thoi_gian=dt(2026, 12, 3, 10, 15), so_tien=1_500_000, noi_dung="CK, RUT TIEN TU VI MOMO",
+               ten_doi_ung="CTCP DICH VU DI DONG TRUC TUYEN", nh_doi_ung="", ma_gd="D2"),
+          dict(thoi_gian=dt(2026, 12, 5, 14, 0), so_tien=-1_800_000, noi_dung="Tra tien rau", ten_doi_ung="LE THI SAU", nh_doi_ung="", ma_gd="D3"),
+          dict(thoi_gian=dt(2026, 12, 7, 15, 30), so_tien=2_000_000, noi_dung="NGUYEN THI LAN chuyen tien", ten_doi_ung="NGUYEN THI LAN",
+               nh_doi_ung="Ngân hàng A", ma_gd="D4"),
+          dict(thoi_gian=dt(2026, 12, 8, 11, 0), so_tien=850_000, noi_dung="SHOPEE THANH TOAN DOANH THU", ten_doi_ung="CONG TY TNHH SHOPEE",
+               nh_doi_ung="", ma_gd="D5"),
+          dict(thoi_gian=dt(2026, 12, 10, 16, 20), so_tien=3_000_000, noi_dung="NOP TIEN MAT", ten_doi_ung="NGUYEN THI LAN", nh_doi_ung="", ma_gd="D6"),
+          dict(thoi_gian=dt(2026, 12, 17, 10, 42), so_tien=45_000, noi_dung="HOAN TIEN GIAO DICH LOI", ten_doi_ung="NGAN HANG D", nh_doi_ung="",
+               ma_gd="D7"),
+          dict(thoi_gian=dt(2026, 12, 20, 21, 0), so_tien=3_000_000, noi_dung="ME GUI TIEN TET", ten_doi_ung="TRAN THI MAI", nh_doi_ung="",
+               ma_gd="D8"),
+          dict(thoi_gian=dt(2026, 12, 21, 7, 5), so_tien=60_000, noi_dung="ck tien bun", ten_doi_ung="VO VAN TAI", nh_doi_ung="", ma_gd="D9")]
+    x_d = sk.tao_xlsx("Ngân hàng D (giả lập)", "NGUYEN THI LAN", "0701 2345 6789", ds)
+    r = sk.doc_sao_ke(x_d, "Sao_ke.xlsx")
+    kiem(r["ngan_hang"] == "Ngân hàng D" and r["chu_tk"] == "NGUYEN THI LAN" and r["so_tk"] == "070123456789" and len(r["giao_dich"]) == 9
+         and sum(x["so_tien"] for x in r["giao_dich"]) == sum(x["so_tien"] for x in ds) and r["giao_dich"][0]["thoi_gian"] == dt(2026, 12, 1, 7, 34),
+         "Đọc file Excel (.xlsx, không cần thư viện): tên ngân hàng, chủ TK, số TK, ngày giờ, ghi nợ / ghi có đúng từng đồng",
+         (r["ngan_hang"], r["chu_tk"], r["so_tk"], len(r["giao_dich"])))
+    csv_ = ("Chủ tài khoản: NGUYEN THI LAN\nSố tài khoản: 0701234567\n\nNgày;Giờ;Nội dung;Số tiền;Loại\n"
+            "01/12/2026;07:34;TIEN HANG;50.000;C\n05/12/2026;14:00;Tra rau;1.800.000;D\n").encode("utf-8-sig")
+    r2 = sk.doc_sao_ke(csv_, "Sao_ke_Ngan_hang_E.csv")
+    kiem([x["so_tien"] for x in r2["giao_dich"]] == [50_000, -1_800_000] and r2["giao_dich"][0]["thoi_gian"] == dt(2026, 12, 1, 7, 34)
+         and r2["ngan_hang"] == "Ngân hàng E" and r2["chu_tk"] == "NGUYEN THI LAN",
+         "Đọc CSV kiểu khác: ngày + giờ tách cột, một cột số tiền + cột C/D, tên ngân hàng lấy từ tên file", r2["giao_dich"])
+    html_ = ("<html><body><p>NGÂN HÀNG TMCP Á CHÂU</p><table><tr><td>Tên tài khoản</td><td>NGUYEN THI LAN</td></tr></table><table>"
+             "<tr><th>Ngày giao dịch</th><th>Diễn giải</th><th>Ghi nợ</th><th>Ghi có</th><th>Số dư</th></tr>"
+             "<tr><td>21/12/2026 09:30:00</td><td>TIEN HANG</td><td></td><td>1,234,000</td><td>5,000,000</td></tr></table></body></html>").encode()
+    r3 = sk.doc_sao_ke(html_, "Sao_ke.xls")
+    kiem(r3["giao_dich"][0]["so_tien"] == 1_234_000 and r3["ngan_hang"].startswith("Ngân hàng TMCP"),
+         "Đọc file “.xls” xuất dạng bảng HTML (nhiều ngân hàng làm vậy), số kiểu 1,234,000", (r3["ngan_hang"], r3["giao_dich"]))
+    loi = []
+    for b_, ten_ in ((b"%PDF-1.4 ...", "a.pdf"), (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 50, "a.xls"), (b"xin chao", "a.csv")):
+        try:
+            sk.doc_sao_ke(b_, ten_)
+        except sk.LoiSaoKe as e:
+            loi.append(str(e))
+    kiem(len(loi) == 3 and "PDF" in loi[0] and ".xlsx" in loi[1] and "bảng giao dịch" in loi[2],
+         "PDF, Excel đời cũ (.xls nhị phân), file không có bảng → báo khách cách lấy đúng file (không lỗi kỹ thuật)", loi)
+    kiem(sk.doc_so("(200.000)") == -200_000 and sk.doc_so("1,234,567.00") == 1_234_567 and sk.doc_so("+50.000 VND") == 50_000,
+         "Đọc số tiền nhiều kiểu viết: (200.000), 1,234,567.00, +50.000 VND")
+    # ---- bot: gửi file qua Zalo
+    now = dt.combine(NGAY_CHUNG_KET, dtime(10, 0))
+    tep_ = [x_d]
+
+    class ZaloTep(ApiZaloGia):
+        def tai_tep(self, url, **kw):
+            return tep_[0], "application/octet-stream"
+    zl = ZaloTep()
+    mc = MayChu(tempfile.mkdtemp(prefix="sk_"))
+    k = KenhZalo(zl, ai=None, ghi_tep=False, may_chu=mc, dong_ho=lambda: now, che_do="ben_thu_ba")
+    so = [0]
+
+    def n(text):
+        so[0] += 1
+        dau = len(zl.da_gui)
+        k.xu_ly_su_kien({"event_name": "message.text.received", "message": {"message_id": f"s{so[0]}", "text": text,
+                         "from": {"id": "S1", "is_bot": False}, "chat": {"id": "S1", "chat_type": "PRIVATE"}}})
+        return "\n\n".join(x for c, x in zl.da_gui[dau:] if c == "S1")
+
+    def gui_tep(b_, ten_="Sao_ke_Ngan_hang_D_12-2026.xlsx"):
+        tep_[0] = b_
+        so[0] += 1
+        dau = len(zl.da_gui)
+        k.xu_ly_su_kien({"event_name": "message.file.received", "message": {
+            "message_id": f"f{so[0]}", "file_url": "https://zalo.example/sk.xlsx", "file_name": ten_, "file_size": len(b_),
+            "from": {"id": "S1", "is_bot": False}, "chat": {"id": "S1", "chat_type": "PRIVATE"}}})
+        return "\n\n".join(x for c, x in zl.da_gui[dau:] if c == "S1")
+    n("/ho lan")
+    thue_truoc = th.doanh_thu_nam(k.kn.giao_dich_ho("lan", now)[0], 2026, now, k.so.ghi_tay("lan"))["tong"]
+    r = gui_tep(x_d)
+    kiem("đang đọc file sao kê" in r and "**Ngân hàng D**" in r and "9 giao dịch" in r and "Tiền sàn TMĐT: **850.000" in r
+         and "Rút tiền ví về: **1.500.000" in r and "Nộp tiền mặt vào: **3.000.000" in r and "chỉ trùng tên" in r and "hoàn tiền 45.000" in r
+         and "Doanh thu cộng thêm: **8.460.000 đồng**" in r and "Nhắn **1**" in r and not k.kn.sao_ke_cua("lan"),
+         "Gửi file sao kê ngân hàng chưa nối → đọc, phân loại như mọi tài khoản (tiền hàng, sàn, rút ví, nộp tiền mặt, tự chuyển trùng "
+         "tên, hoàn tiền), báo doanh thu sẽ cộng; CHƯA ghi khi chủ hộ chưa xác nhận", r[-900:])
+    r = n("ghi hết")
+    thue_sau = th.doanh_thu_nam(k.kn.giao_dich_ho("lan", now)[0], 2026, now, k.so.ghi_tay("lan"))["tong"]
+    kiem("Đã ghi sao kê **Ngân hàng D**" in r and "**9 giao dịch** mới" in r and "cần chị xác nhận" in r
+         and thue_sau - thue_truoc == 8_460_000, "Nhắn “ghi hết” → lưu như một tài khoản: doanh thu năm (thuế) cộng đúng 8.460.000",
+         (r[:300], thue_sau - thue_truoc))
+    r = n("xem khoản chưa rõ")
+    kiem("vào **Ngân hàng D**" in r and "ME GUI TIEN TET" in r, "Khoản lớn không rõ trong file sao kê được hỏi như mọi ngân hàng", r[:250])
+    n("0")
+    r = gui_tep(x_d)
+    kiem("đã ghi rồi" in r, "Gửi lại đúng file đó → không ghi trùng", r[-200:])
+    r = n("xem sao kê")
+    kiem("Ngân hàng D •••6789: 9 giao dịch" in r, "“xem sao kê” → liệt kê file đã gửi", r)
+    kiem("File sao kê chị đã gửi" in n("Xì Mi giữ gì của tôi"), "“Xì Mi giữ gì” có nói file sao kê đang giữ")
+    kiem("sao kê Ngân hàng D" in n("thuế năm nay"), "“thuế năm nay” nói rõ có tính cả tài khoản sao kê")
+    r = n("xóa sao kê vừa ghi")
+    kiem("xóa **9 giao dịch**" in r and not k.kn.sao_ke_cua("lan")
+         and th.doanh_thu_nam(k.kn.giao_dich_ho("lan", now)[0], 2026, now, k.so.ghi_tay("lan"))["tong"] == thue_truoc,
+         "“xóa sao kê vừa ghi” → bỏ đúng lần gửi đó, doanh thu về như cũ", r)
+    r = n("ghi các khoản trong file sao kê")
+    r = gui_tep(x_d)
+    kiem("đã dặn **ghi** nên em ghi luôn" in r and "Đã ghi sao kê" in r, "Nhắn “ghi …” rồi gửi file → đọc xong ghi luôn", r[-300:])
+    k.kn.xoa_sao_ke("lan")
+    # ---- sai chủ tài khoản, PDF
+    r = gui_tep(sk.tao_xlsx("Ngân hàng X", "TRAN VAN BINH", "123456789", ds[:2]))
+    kiem("không phải chủ hộ" in r and not k.kn.sao_ke_cua("lan"), "File đứng tên người khác → không ghi (doanh thu hộ chỉ tính TK chủ hộ)")
+    r = gui_tep(b"%PDF-1.4", "sao_ke.pdf")
+    kiem("PDF" in r and "Excel" in r, "Gửi PDF → hướng dẫn tải bản Excel")
+    # ---- ngân hàng đang nối → đối soát (file xuất y như nút "Tải sao kê (Excel)" của app ngân hàng giả lập)
+    moc = sl.moc_cua_bot(mc.doc_moc(), now)
+    tho = tach_theo_ngan_hang(sl.tien_vao(now, moc), den=now)
+    b = tho[(tho["ho"] == "lan") & (tho["nh"] == "a") & (tho["thoi_gian"] >= now - td(days=6))]
+    ds_a = [dict(thoi_gian=x.thoi_gian.to_pydatetime(), so_tien=int(x.so_tien), noi_dung=str(x.noi_dung), ten_doi_ung=str(x.ten_doi_ung),
+                 nh_doi_ung=str(x.nh_doi_ung), ma_gd=str(x.ma_gd)) for x in b.itertuples()]
+    r = gui_tep(sk.tao_xlsx("Ngân hàng A", "NGUYEN THI LAN", TAI_KHOAN_NH["lan"]["a"], ds_a), "Sao_ke_Ngan_hang_A.xlsx")
+    kiem("Đối soát sao kê Ngân hàng A" in r and f"Khớp **{len(ds_a)}/{len(ds_a)}**" in r and "khớp hoàn toàn" in r and "không ghi thêm" in r
+         and not k.kn.sao_ke_cua("lan"), "Sao kê ngân hàng ĐANG nối (tải từ app) → đối soát: khớp hoàn toàn, không ghi thêm", r[-500:])
+    ds_s = [dict(x) for x in ds_a]
+    ds_s[3]["so_tien"] += 500_000
+    del ds_s[5]
+    r = gui_tep(sk.tao_xlsx("Ngân hàng A", "NGUYEN THI LAN", TAI_KHOAN_NH["lan"]["a"], ds_s), "Sao_ke_Ngan_hang_A.xlsx")
+    kiem("Lệch số tiền – cùng mã giao dịch" in r and "đã bị sửa" in r and "Em có mà sao kê không có** (1 khoản" in r,
+         "File bị sửa 1 dòng, bỏ 1 dòng → chỉ ra dòng lệch số (cùng mã giao dịch) và dòng file thiếu", r[-900:])
+    # ---- đã gửi sao kê C lúc C chưa nối, sau đó kết nối C → bỏ phần C trả thẳng
+    tho_c = tho[(tho["ho"] == "lan") & (tho["nh"] == "c") & (tho["thoi_gian"] >= now - td(days=3))]
+    ds_c = [dict(thoi_gian=x.thoi_gian.to_pydatetime(), so_tien=int(x.so_tien), noi_dung=str(x.noi_dung), ten_doi_ung=str(x.ten_doi_ung),
+                 nh_doi_ung=str(x.nh_doi_ung), ma_gd=str(x.ma_gd)) for x in tho_c.itertuples()]
+    ds_c.append(dict(thoi_gian=dt(2020, 1, 2, 9, 0), so_tien=99_000, noi_dung="TIEN HANG", ten_doi_ung="KHACH CU", nh_doi_ung="", ma_gd="CU1"))
+    gui_tep(sk.tao_xlsx("Ngân hàng C", "NGUYEN THI LAN", TAI_KHOAN_NH["lan"]["c"], ds_c), "Sao_ke_Ngan_hang_C.xlsx")
+    n("1")
+    co_c = sum(len(x["dong"]) for x in k.kn.sao_ke_cua("lan").values())
+    n("kết nối ngân hàng C")
+    n("8860 010 001")
+    r = n(mc.dien_thoai("0900000001")["tin_nhan"][-1]["ma_otp"])
+    con_c = [d_ for x in k.kn.sao_ke_cua("lan").values() for d_ in x["dong"]]
+    kiem(co_c == len(ds_c) and "Đã kết nối **Ngân hàng C**" in r and f"bỏ **{len(ds_c) - 1} giao dịch** trong file sao kê Ngân hàng C" in r
+         and len(con_c) == 1 and con_c[0][1] == 99_000,
+         "Gửi sao kê C lúc C chưa nối, sau đó kết nối C → bỏ các dòng sao kê C trả thẳng (giữ dòng cũ hơn dữ liệu C), không cộng 2 lần", r[-400:])
+    k.kn.xoa_ho("lan")
+    kiem(not k.kn.sao_ke_cua("lan"), "Hủy liên kết (xóa dữ liệu hộ) → xóa cả file sao kê đã gửi")
+
+
+def dien_thoai_gia_lap():
+    """11i. Điện thoại giả lập trong giao diện điện thoại của app ngân hàng (AppTest – không cần trình duyệt)."""
+    import tempfile
+    from datetime import datetime as dt
+    from urllib.parse import parse_qs, urlsplit
+    from streamlit.testing.v1 import AppTest
+    from kenh_zalo import KenhZalo
+    from may_chu_gia_lap import MayChu
+    print("\n11i. ĐIỆN THOẠI GIẢ LẬP (màn hình chính, thông báo, Tin nhắn, duyệt trên app B, đường dẫn mở app A)")
+    tam = tempfile.mkdtemp(prefix="dt_")
+    cu = os.environ.get("THU_MUC_MAY_CHU_DEMO"), os.environ.get("XI_MI_CHE_DO")
+    os.environ["THU_MUC_MAY_CHU_DEMO"], os.environ["XI_MI_CHE_DO"] = tam, "ben_thu_ba"
+    import streamlit as st
+    st.cache_resource.clear()
+    st.cache_data.clear()
+    try:
+        mc = MayChu(tam)
+        zl = ApiZaloGia()
+        k = KenhZalo(zl, ai=None, ghi_tep=False, may_chu=mc, dong_ho=lambda: dt(2026, 12, 28, 10, 0), che_do="ben_thu_ba")
+        so = [0]
+
+        def n(text, cid="DT"):
+            so[0] += 1
+            dau = len(zl.da_gui)
+            k.xu_ly_su_kien({"event_name": "message.text.received", "message": {
+                "message_id": f"dt{so[0]}", "text": text, "from": {"id": cid, "is_bot": False}, "chat": {"id": cid, "chat_type": "PRIVATE"}}})
+            return "\n".join(x for c, x in zl.da_gui[dau:] if c == cid)
+
+        def phim(at):
+            return [b.key for b in at.button]
+
+        def bam(at, key):
+            return next(b for b in at.button if b.key == key).click().run()
+
+        def md(at):
+            return " ".join(m.value for m in at.markdown)
+
+        at = AppTest.from_file(os.path.join(THU_MUC, "app_ngan_hang.py"), default_timeout=180).run()
+        kiem(not at.exception and {"dt_app_a", "dt_app_b", "dt_app_c", "dt_app_tin_nhan", "dt_nut_ve"} <= set(phim(at))
+             and "dn_nh" not in [r.key for r in at.radio],
+             "Giao diện điện thoại = điện thoại giả lập: màn hình chính có app Ngân hàng A, B, C, Tin nhắn, thanh về màn hình chính",
+             at.exception and at.exception[0].message)
+        at.radio(key="dt_chu").set_value("tam").run()
+        kiem("dt_app_c" not in phim(at) and "dt_app_b" in phim(at), "Điện thoại anh Tâm không có app Ngân hàng C (anh không có tài khoản ở C)")
+        at.radio(key="dt_chu").set_value("lan").run()
+        kiem(mc.dien_thoai_dang_mo() == "0900000001", "Điện thoại giả lập báo “đang mở” cho máy chủ (để đường dẫn biết mở app ở đâu)")
+        # C: mã qua tin nhắn → thông báo → Tin nhắn
+        n("chào")
+        n("3")
+        n("8860010001")
+        at.run()
+        kiem("dt_mo_bao" in phim(at) and "NganHangC" in md(at) and "XI MI XEM" in md(at),
+             "Ngân hàng C nhắn mã → điện thoại hiện thông báo trượt xuống (tin của NganHangC)")
+        at = bam(at, "dt_mo_bao")
+        ma = mc.dien_thoai("0900000001")["tin_nhan"][-1]["ma_otp"]
+        kiem(at.session_state["dt_app"] == "tin_nhan" and f"<mark>{ma}</mark>" in md(at) and "dt_tn_ve" in phim(at)
+             and all(t["da_doc"] for t in mc.dien_thoai("0900000001")["tin_nhan"]),
+             "Bấm thông báo → mở app Tin nhắn đúng cuộc trò chuyện, mã được tô để chép; tin đánh dấu đã đọc")
+        r = n(ma)
+        kiem("Đã kết nối **Ngân hàng C**" in r, "Nhắn mã vừa thấy trên điện thoại giả lập vào Zalo → nối Ngân hàng C")
+        at = bam(at, "dt_nut_ve")
+        kiem(at.session_state["dt_app"] is None and "dt_app_a" in phim(at), "Thanh dưới cùng → về màn hình chính")
+        # B: duyệt trên app (chị Lan đang có B từ kết nối mẫu → thu hồi trước)
+        n("thu hồi ngân hàng B")
+        n("1")
+        r = n("kết nối ngân hàng B")
+        r = n("0900000001")
+        so_k = int(re.search(r"Số khớp: \*\*(\d+)\*\*", r).group(1))
+        at.run()
+        kiem("dt_mo_bao" in phim(at) and "Yêu cầu xem tài khoản" in md(at), "Xì Mi gửi yêu cầu → app Ngân hàng B hiện thông báo")
+        at = bam(at, "dt_mo_bao")
+        kiem(at.session_state["dt_app"] == "b" and "dt_nut_van_tay" in phim(at), "Bấm thông báo → mở app Ngân hàng B, đăng nhập bằng vân tay")
+        at = bam(at, "dt_nut_van_tay")
+        so_btn = [kk for kk in phim(at) if kk.startswith("dt_so_")]
+        kiem(len(so_btn) == 3 and f"dt_so_{so_k}" in so_btn and "Chọn số đang hiện trên Zalo" in md(at),
+             "Đăng nhập xong → màn duyệt: 3 số, chọn đúng số Xì Mi hiện trên Zalo")
+        at = bam(at, f"dt_so_{so_k}")
+        for d in "111111":
+            at = bam(at, f"dt_phim_{d}")
+        kiem(any("PIN không đúng" in e.value for e in at.error), "Nhập sai PIN → báo sai, chưa duyệt")
+        for d in "123456":
+            at = bam(at, f"dt_phim_{d}")
+        kiem("Đã duyệt" in md(at), "Đúng số + đúng PIN → app báo đã duyệt", md(at)[-300:])
+        dau = len(zl.da_gui)
+        k.chay_lich(chi_loi_nhac=True)
+        kiem(any("Đã kết nối **Ngân hàng B**" in x for _, x in zl.da_gui[dau:]),
+             "Lịch nền của bot nhận vé → báo trên Zalo")
+        at = bam(at, "dt_duyet_ok")
+        # A: đường dẫn bấm trên laptop → mở app A trên điện thoại giả lập
+        r = n("/moi")
+        r = n("1")
+        url = re.findall(r"https?://\S+", r)[-1]
+        q = {a_: b_[0] for a_, b_ in parse_qs(urlsplit(url).query).items()}
+        tab = AppTest.from_file(os.path.join(THU_MUC, "app_ngan_hang.py"), default_timeout=180)
+        for a_, b_ in q.items():
+            tab.query_params[a_] = b_
+        tab.run()
+        kiem(not tab.exception and "Đã mở app Ngân hàng A trên điện thoại" in md(tab) and "dt_tren_web" in phim(tab)
+             and (mc.dien_thoai("0900000001")["mo_app"] or {}).get("nh") == "a",
+             "Bấm đường dẫn trên laptop khi điện thoại giả lập đang mở → tab trình duyệt báo đã mở app trên điện thoại",
+             tab.exception and tab.exception[0].message)
+        at.run()
+        kiem(at.session_state["dt_app"] == "a" and "vừa mở app Ngân hàng A" in md(at), "Điện thoại tự mở app Ngân hàng A, xin đăng nhập để xác nhận")
+        at = bam(at, "dt_nut_van_tay")
+        kiem("Xì Mi muốn xem tài khoản của bạn" in md(at) and "Không chuyển tiền" in md(at), "Đăng nhập → màn xác nhận ngay trong app A")
+        at = bam(at, "dt_uq_dong_y")
+        kiem("Đã đồng ý" in md(at) and ((mc.doc().get("xi_mi") or {}).get("chuyen_ve") or []),
+             "Đồng ý trong app → app gửi kết quả về hòm thư Xì Mi (bản demo không có hòm thư → hộp chờ chung)")
+        dau = len(zl.da_gui)
+        k.chay_lich(chi_loi_nhac=True)
+        kiem(k.phien["DT"]["ho"] == "lan" and any("Đã kết nối **Ngân hàng A**" in x for _, x in zl.da_gui[dau:]),
+             "Bot đọc hộp chờ → nhận ra chị Lan, báo đã kết nối A trên Zalo")
+        tab = bam(tab, "dt_tren_web")
+        kiem(any("đã xong" in x.value for x in tab.info) and not tab.text_input,
+             "Đã đồng ý trong app rồi mà mở trang web của cùng đường dẫn → trang báo yêu cầu đã xong, không cho đồng ý lần hai")
+        # đường dẫn mới, điện thoại đang mở → bàn giao sang app; khách lại chọn làm trên web → điện thoại tự bỏ màn xác nhận
+        n("thu hồi ngân hàng A")
+        n("1")
+        url = re.findall(r"https?://\S+", n("kết nối ngân hàng A"))[-1]
+        q = {a_: b_[0] for a_, b_ in parse_qs(urlsplit(url).query).items()}
+        tab = AppTest.from_file(os.path.join(THU_MUC, "app_ngan_hang.py"), default_timeout=180)
+        for a_, b_ in q.items():
+            tab.query_params[a_] = b_
+        tab.run()
+        at.run()
+        kiem(at.session_state["dt_app"] == "a" and (at.session_state["dt_uq"] or {}).get("tham_so"),
+             "Đường dẫn mới → app A trên điện thoại mở màn xác nhận")
+        tab = bam(tab, "dt_tren_web")
+        kiem("Đăng nhập Ngân hàng A để tiếp tục" in md(tab), "“Điện thoại không có app? Mở trang web” → trang web của ngân hàng như cũ")
+        nh_ = q.pop("nh")
+        k.api_nh.uy_quyen(nh_, q, "0900000001", True)  # khách đồng ý trên trang web
+        at.run()
+        kiem(at.session_state["dt_uq"] is None, "Khách đồng ý trên web → điện thoại tự bỏ màn xác nhận cũ (không đồng ý lần hai được)")
+    finally:
+        for khoa, gt in zip(("THU_MUC_MAY_CHU_DEMO", "XI_MI_CHE_DO"), cu):
+            if gt is None:
+                os.environ.pop(khoa, None)
+            else:
+                os.environ[khoa] = gt
+
+
+def lich_rong(k, zl):
+    """Lịch nền không gửi gì (khách chưa duyệt)."""
+    dau = len(zl.da_gui)
+    k.chay_lich(chi_loi_nhac=True)
+    return len(zl.da_gui) == dau
 
 
 def main():
@@ -1808,9 +4157,19 @@ def main():
     gemini_cau_hinh()
     bao_ve_du_lieu()
     so_sanh_can_ky()
+    ben_thu_ba()
+    tach_bach_tien_hang()
+    xi_mi_vong_3()
+    tien_vi_dien_tu()
+    sua_logic_23_12()
+    tinh_nang_24_12()
+    ba_kieu_dong_y()
+    sao_ke_tep()
     if args.ui:
         giao_dien()
         app_ngan_hang_giao_dien()
+        ben_thu_ba_giao_dien()
+        dien_thoai_gia_lap()
     print(f"\nXong sau {time.time() - t0:.0f} giây. " + ("TẤT CẢ ĐẠT." if not HONG else f"{len(HONG)} MỤC HỎNG:"))
     for h in HONG:
         print("  - " + h)

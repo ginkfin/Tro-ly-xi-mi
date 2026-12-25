@@ -1,5 +1,5 @@
 """TRỢ LÝ TIỂU THƯƠNG – Ngân hàng ngay trong khung chat Zalo (bản mẫu Cấp 3, AIC 2026, đội Xì Mi).
-Giao diện Streamlit mô phỏng khung chat. 'Ngân hàng Demo' là tên giả định; dữ liệu 100% giả lập."""
+Giao diện Streamlit mô phỏng khung chat. 'Ngân hàng A' là tên giả định; dữ liệu 100% giả lập."""
 import hashlib
 import io
 import json
@@ -27,7 +27,7 @@ from tro_ly import CAU_GOI_Y, TroLy, hien_luc, luc_nhac, trang_thai_moi, viet_ho
 from y_dinh_du_phong import phan_tich
 
 THU_MUC = os.path.dirname(os.path.abspath(__file__))
-st.set_page_config(page_title="Trợ lý Tiểu thương – Ngân hàng Demo", page_icon="💬", layout="wide")
+st.set_page_config(page_title="Trợ lý Tiểu thương – Ngân hàng A", page_icon="💬", layout="wide")
 
 st.markdown("""
 <style>
@@ -190,7 +190,7 @@ with st.sidebar:
         ss.trang_thai.pop(ma, None)
         st.rerun()
     st.divider()
-    st.caption("Bản mẫu dự thi AIC 2026 – đội Xì Mi. “Ngân hàng Demo” là tên giả định, không dùng logo Zalo hay ngân hàng thật. Dữ liệu 100% giả lập.")
+    st.caption("Bản mẫu dự thi AIC 2026 – đội Xì Mi. “Ngân hàng A” là tên giả định, không dùng logo Zalo hay ngân hàng thật. Dữ liệu 100% giả lập.")
 
 now = datetime.combine(hom_nay, gio_demo)
 gd = tai_giao_dich(hom_nay, gio_demo)
@@ -333,7 +333,7 @@ if bam_lich:  # nút ở thanh bên: chạy một lượt lịch nền rồi đ�
                         "hoặc tổng kết cuối ngày (đã bật, từ 18 giờ).")
 
 tab_chat, tab_zalo, tab_app, tab_cum, tab_do, tab_gt = st.tabs(
-    ["💬 Trợ lý", "📱 Zalo – phía sau màn hình", "🏦 App Ngân hàng Demo", "📊 Phân cụm hộ (học máy)", "🧪 Đo kiểm", "ℹ️ Giới thiệu"])
+    ["💬 Trợ lý", "📱 Zalo – phía sau màn hình", "🏦 App Ngân hàng A", "📊 Phân cụm hộ (học máy)", "🧪 Đo kiểm", "ℹ️ Giới thiệu"])
 
 # ---------------------------------------------------------------- TAB 1: khung chat
 with tab_chat:
@@ -343,7 +343,7 @@ with tab_chat:
             ds_tin=ds_tin, them_khach=them_khach, xu_ly_chu=xu_ly_chu, xu_ly_am_thanh=xu_ly_am_thanh,
             bam_nut=bam_nut, ve_vet=ve_vet))
     else:
-        st.markdown(f"<div class='zalo-dau'>🏦 Ngân hàng Demo · Trợ lý Tiểu thương ✔️ <small>Tài khoản chính thức đã xác thực (mô phỏng) · "
+        st.markdown(f"<div class='zalo-dau'>🏦 Ngân hàng A · Trợ lý Tiểu thương ✔️ <small>Tài khoản chính thức đã xác thực (mô phỏng) · "
                     f"đang trò chuyện với {H['ten']} – {H['nghe']} · {now.strftime('%H:%M %d/%m/%Y')}</small></div>", unsafe_allow_html=True)
         khung = st.container(height=520)
         with khung:
@@ -584,6 +584,6 @@ tầng 3 cần xác thực tách kênh trong app (khoản vay) · không bao gi�
 
 **Hướng dẫn dùng thử:** chọn hộ mẫu ở thanh bên → bấm câu hỏi gợi ý, nhắn chữ hoặc ghi âm → bật “Chế độ minh bạch” để xem từng bước.
 
-**Dữ liệu:** 100% giả lập bằng code (300 hộ; 3 hộ mẫu có giao dịch chi tiết). Hợp đồng mẫu và biểu phí là văn bản giả lập của “Ngân hàng Demo”.
+**Dữ liệu:** 100% giả lập bằng code (300 hộ; 3 hộ mẫu có giao dịch chi tiết). Hợp đồng mẫu và biểu phí là văn bản giả lập của “Ngân hàng A”.
 Không dùng dữ liệu thật của khách hàng.
 """)

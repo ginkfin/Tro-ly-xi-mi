@@ -212,7 +212,10 @@ RE_HUY_NHAC = r"\b(huy|bo|xoa)\b|khoi nhac|thoi (khoi |dung )?nhac|(dung|khoi) n
 RE_MENU = r"\b(lam duoc (nhung )?gi|giup (duoc )?(gi|nhung gi)|biet lam gi|chuc nang|tinh nang|menu)\b"
 RE_TAT_BAO = r"\b(tat|thoi|dung|khoi|ngung|bo) (bao|thong bao) (tien|khoan)|\b(khoi|dung|thoi|dung co) bao (nua|tien vao)\b"
 RE_BAT_BAO = (r"\bbao\b(?! nhieu)( (em|chi|tui|toi|anh|co|minh|giup|gium|dum))?( cho (em|chi|tui|toi|anh|co))? (khi|neu|moi khi|he) (co )?(khoan|tien)"
-              r"|(khoan|tien)[a-z0-9 ]{0,30}\b(tro len|tren)\b[a-z0-9 ]{0,20}\bbao\b(?! nhieu)|thong bao (khi|moi khi) co (khoan|tien)")
+              r"|(khoan|tien)[a-z0-9 ]{0,30}\b(tro len|tren)\b[a-z0-9 ]{0,20}\bbao\b(?! nhieu)|thong bao (khi|moi khi) co (khoan|tien)"
+              # "báo tiền vào khi có khoản từ 50 ngàn", "có khoản nào từ 500k thì báo chị", "khi nào có tiền vào trên 1 triệu thì nhắn chị"
+              r"|\bbao (tien|khoan)( vao| ve)? (khi|neu|moi khi) (co )?(khoan|tien)"
+              r"|\b(co|khi co|neu co|khi nao co) (khoan|tien)[a-z0-9 ]{0,40}\bthi (bao|nhan|nhan tin)\b(?! nhieu)")
 # Việc cụ thể cần hướng dẫn dù không có chữ "làm sao" ("mất điện thoại rồi em ơi")
 RE_VIEC_HUONG_DAN = (r"mat (dien thoai|dt|the)|khoa (the|app|tai khoan)|loa (bao|thong bao) tien|\bma qr\b|\bin qr\b|chuyen nham|bi lua"
                      r"|quen mat khau|doi (so )?dien thoai|nop tien mat|nap tien mat|doi ten tai khoan|thau chi|huy lien ket"
@@ -370,6 +373,17 @@ def _so_no(cau: str, t: str):
         i = t.find(bo_dau(ten).lower())
         sau = t[i + len(ten):] if i >= 0 else t
     so = doc_so_tien(t)
+    # khách TRẢ LẠI HÀNG (không phải trả nợ): phải có chữ "hàng"/"đồ"/"món" hoặc "hoàn tiền" – "chị Ba trả 100 ngàn" vẫn là trả nợ
+    if (re.search(r"\btra (lai )?(\d+ )?(hang|do|mon|cai|phan|bich|hop)\b|\bhang (bi )?(khach )?tra lai\b|\bdoi tra\b|\b(hoan|tra lai) (tien|lai tien)\b.{0,25}"
+                  r"\b(tra hang|tra lai|loi|hu|hong|khong vua|doi)\b|\bkhach tra (lai )?hang\b", t)
+            and not re.search(r"\b(chinh sach|quy dinh|cach|the nao|nhu nao|ra sao|co duoc|co mat)\b", t)):
+        return _kq([("tra_hang", {"ten": ten, "so_tien": so})])
+    # soạn tin NHẮC KHÁCH TRẢ NỢ (kèm mã QR): "nhắc anh Tư trả nợ", "đòi nợ chị Ba", "soạn tin đòi nợ". Có giờ/ngày → là lời nhắc.
+    if (re.search(r"\b(nhac|doi)\s+(chi|anh|co|chu|bac|ba|ong|di|em|cau|mo|thim|o)\s+\w+\s+(tra|tra no|tra tien|no)\b"
+                  r"|\bdoi no\b|\b(soan|gui|nhan|lam) tin (nhac|doi)( tra)? no\b|\bma qr (tra|doi) no\b|\bqr (de |cho )?(khach )?tra no\b", t)
+            and not re.search(r"\b(mai|mot|thu (hai|ba|tu|nam|sau|bay)|chu nhat|\d+ ?(gio|phut)|sang mai|chieu nay|toi nay|ram|mung)\b", t)
+            and not re.search(r"\b(tui|toi|tao|minh|em) tra\b", t)):
+        return _kq([("nhac_no", {"ten": ten})])
     if re.search(r"gach no|xoa no|tra (het )?no (roi|xong)", t) or (
             ten and re.search(r"^\s*(da |moi |vua )?(tra|dua|gui|chuyen tra)\b.{0,25}", sau)
             and re.search(r"roi|het|xong|\bdu\b|\bno\b|\d", sau) and not re.search(r"(vao|vo|toi|ve) chua|\bnhac\b|co chua", t)):

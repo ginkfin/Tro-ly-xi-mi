@@ -6,13 +6,116 @@ Trợ lý AI giúp chủ hộ kinh doanh ít kỹ năng số hỏi ngân hàng b
 tra tiền vào theo số tiền và khung giờ, tổng kết tiền vào, xem khoản vay và biểu phí, đặt lời nhắc (hiểu cả ngày Âm lịch),
 gợi ý đúng lúc nhờ học máy phân cụm hộ theo nhịp dòng tiền.
 
-> “Ngân hàng Demo” là tên giả định. Giao diện không dùng logo Zalo hay logo ngân hàng thật.
+> “Ngân hàng A” là tên giả định. Giao diện không dùng logo Zalo hay logo ngân hàng thật.
 > **Dữ liệu 100% giả lập bằng code**; hợp đồng mẫu và biểu phí là văn bản giả lập. Không dùng dữ liệu thật của khách hàng.
 
 ## Ba nguyên tắc
 1. AI chỉ đọc dữ liệu. Hệ thống **không có hàm chuyển tiền** để gọi nhầm.
 2. Mọi lệnh chuyển tiền vẫn xác thực trong app ngân hàng.
 3. Con số lấy từ truy vấn (hàm nghiệp vụ), không do AI tự viết.
+
+## Chế độ bên thứ ba – Open API nhiều ngân hàng (bản Chung kết, mặc định)
+Sau góp ý Vòng 2, Xì Mi chạy như một **bên thứ ba** (không phải ngân hàng): xem tiền vào ở **nhiều ngân hàng** của cùng một hộ
+qua **Open API nhóm (b)** theo Thông tư 64/2024/TT-NHNN, khi khách đồng ý trong app của từng ngân hàng.
+
+| Phần | Tệp | Vai trò |
+|---|---|---|
+| 3 ngân hàng giả lập (A, B, C) | `open_api_gia_lap.py` | **Mỗi ngân hàng một kiểu lấy sự đồng ý** (ngoài đời mỗi ngân hàng tự chọn): **A – chuyển hướng** (Thông tư 64, Phụ lục 01 mục 3: đường dẫn mở app / trang ngân hàng → mã ủy quyền PKCE, 1 lần, 10 phút); **B – duyệt trên app** (luồng tách rời kiểu CIBA: app B hiện yêu cầu kèm 3 số, khách chọn đúng **số khớp** Xì Mi hiện trên Zalo + PIN; sai số là hủy); **C – mã qua tin nhắn** (khách nhắn Xì Mi số tài khoản → C nhắn mã 6 số tới số điện thoại đăng ký ở ngân hàng → khách nhắn mã vào Zalo; 5 phút, sai 5 lần là hủy). Cả 3 cùng ra access_token 1 giờ + refresh_token tới hết sự đồng ý (tối đa 180 ngày; chỉ lưu bản băm) → tài khoản, lịch sử giao dịch; mỗi ngân hàng một định dạng; ghi nhật ký mọi lần đọc; **không có API chuyển tiền** |
+| Lớp gom của Xì Mi | `ket_noi_ngan_hang.py` | Kết nối theo kiểu của từng ngân hàng (đường dẫn / yêu cầu trên app / mã qua tin nhắn), **nhận ra hộ từ tên chủ tài khoản ngân hàng trả về** (máy Zalo mới không phải liên kết bằng mã nữa), thu hồi, chuẩn hóa 3 định dạng về một bảng, nhận ra tiền tự chuyển giữa tài khoản của chính chủ hộ |
+| Hòm thư của Xì Mi | `hom_thu_xi_mi.py`, `dia_chi_demo.py` | Địa chỉ ngân hàng chuyển khách về sau khi Đồng ý (cổng 8503, bot tự mở): nhận mã ủy quyền, hiện “quay lại Zalo”. Không phải website. `dia_chi_demo.py`: một chỗ đặt địa chỉ máy (`XI_MI_DIA_CHI`) cho bot, app ngân hàng, API HTTP |
+| Bot Zalo | `kenh_zalo.py` | Máy Zalo mới: chào + **chọn 1 trong 3 ngân hàng** để cho xem; đồng ý xong là Xì Mi nhận ra hộ (không còn bước số điện thoại + mã liên kết; giám khảo vẫn nhắn mã trên phiếu để vào thẳng). Lệnh “kết nối ngân hàng” (A: gửi đường dẫn; B: hỏi số điện thoại, hiện số khớp; C: hỏi số tài khoản, nhận mã 6 số), “ngân hàng đã kết nối”, “thu hồi ngân hàng …”; báo kết quả (đồng ý / từ chối / chọn sai số / hết hạn) và khi khách thu hồi trong app; tổng kết chia theo ngân hàng |
+| File sao kê qua Zalo | `sao_ke.py` | Chủ hộ gửi file sao kê **Excel (.xlsx) / CSV / .xls dạng HTML** vào Zalo (sự kiện `message.file.received`). Đọc không cần AI, không cần thư viện ngoài: dò dòng tiêu đề theo tên cột hay gặp, đọc tên ngân hàng, chủ TK, số TK. Ngân hàng **chưa nối** → phân loại như mọi tài khoản, hỏi xác nhận rồi lưu như một tài khoản (sổ, tách tiền hàng, thuế đều tính); ngân hàng **đang nối** → **đối soát** từng khoản với dữ liệu Open API (khớp / thiếu / lệch số cùng mã giao dịch = file bị sửa). App ngân hàng giả lập có nút **Tải sao kê (Excel)** ở mục Lịch sử |
+| App ngân hàng + điện thoại giả lập | `app_ngan_hang.py`, `giao_dien_dt.py` | Giao diện **Điện thoại** = một **điện thoại giả lập** (chủ máy: chị Lan / anh Tâm / cô Hoa, chọn dưới khung): màn hình chính có app Ngân hàng A, B, C và Tin nhắn; **thông báo trượt xuống kèm tiếng “ting”** khi Ngân hàng C nhắn mã hay app B có yêu cầu chờ duyệt; app Tin nhắn (mã được tô, nút chép mã); app B có màn **duyệt yêu cầu** (chọn số khớp + bàn phím PIN); bấm đường dẫn của Ngân hàng A trên laptop → **app A tự mở trên điện thoại giả lập** (tab trình duyệt báo đã chuyển sang điện thoại; không mở điện thoại thì trang web như cũ). Đăng nhập app bằng vân tay (giả lập) hoặc mật khẩu. Màn **Ứng dụng được phép xem** (cách đồng ý, hạn, nhật ký, thu hồi). Giao diện **Máy tính** (kiểu ngân hàng điện tử trên web; mở thẳng: `http://localhost:8502/?gd=may_tinh`) giữ trang đăng nhập chọn ngân hàng |
+| API HTTP (tùy chọn) | `api_http.py`, `chay_open_api.bat` | Cùng API qua HTTP, có trang `/docs` cho ban giám khảo xem: đủ 3 kiểu đồng ý (`/authorize` + `/token`; `/consents/app` → số khớp → hỏi kết quả; `/consents/otp` → `/consents/otp/{ma}/verify`), kèm mục *Chỉ cho demo* (khách duyệt trong app, xem tin nhắn ngân hàng gửi) |
+
+**Tách bạch tiền hàng (`tach_bach.py`).** Từ 2026, tiền vào tài khoản kinh doanh đã khai với cơ quan thuế được dùng làm dữ liệu
+xác định doanh thu, trừ khi chứng minh được là giao dịch cá nhân. Xì Mi tách theo 3 tầng, không đoán:
+- *Tầng 1 – chỉ cần Open API Thông tư 64*: mặc định mọi khoản vào là tiền hàng (như cơ quan thuế); loại ra khi là tự chuyển,
+  giải ngân, hoàn tiền, hoặc chủ hộ đánh dấu tiền cá nhân (bot nhớ luôn người đó).
+- *Tầng 2 – mã QR quầy có ghi chú in sẵn `TIEN HANG`* (Xì Mi tự tạo, mọi ngân hàng, miễn phí): khoản có ghi chú đó là tiền hàng.
+- *Tầng 3 – tài khoản định danh*: tiền vào qua số phụ "tiền hàng" là tiền hàng chắc chắn (ngân hàng ghi, không sửa được).
+  A và B có dịch vụ này; **C cố ý không có** – C vẫn nhận ra tiền hàng nhờ tầng 2.
+Bot chỉ hỏi khoản ≥ 200 ngàn không có dấu hiệu nào (chủ hộ tự đổi: **chỉ hỏi khoản từ 500k**). Lệnh trên Zalo:
+**tách tiền hàng**, **xem khoản chưa rõ**, **mã QR quầy** (tạo ảnh VietQR in được – `ma_qr.py`), **danh sách giải trình**.
+
+**Thuế và doanh thu (bản trước chung kết).** Mọi lệnh dưới đây chạy bằng quy tắc, không gọi AI, không tính lượt AI:
+- **thuế năm nay** (`thue_ho.py`, số liệu luật ở `cau_hinh_thue.py`): doanh thu năm = tiền hàng các ngân hàng đang xem + tiền mặt
+  tự ghi, so với ngưỡng 1 tỷ; vượt thì ước tính GTGT (tỷ lệ × **toàn bộ** doanh thu) và TNCN (tỷ lệ × phần vượt 1 tỷ, rồi giảm 30% số thuế năm 2026–2027 theo Nghị quyết
+  43/2026/QH16, Nghị định 398/2026/NĐ-CP) theo ngành. Hạn thông báo doanh thu rơi vào cuối tuần thì dời sang ngày làm việc kế
+  tiếp (năm 2026: 01/02/2027).
+  Bot tự báo khi doanh thu năm chạm 80% / 90% / 100% ngưỡng (mỗi mốc một lần mỗi năm).
+- **tiền mặt hôm nay 1tr2**, **xem tiền mặt**, **xóa tiền mặt vừa ghi**: ngân hàng không thấy tiền mặt, chủ hộ tự ghi để cộng vào
+  doanh thu. “rút tiền mặt …” không bị ghi.
+- **Tiền ví điện tử** (loa MoMo…): **tiền momo hôm nay 800k**, **xem tiền ví**, **xóa tiền ví vừa ghi** – khách trả vào ví của chủ
+  hộ thì ngân hàng không thấy, chủ hộ báo để cộng vào doanh thu (một lần). Theo sao kê ACB thật (23/12/2026): tiền qua MoMo mang tên
+  công ty ví “CTCP DICH VU DI DONG TRUC TUYEN”; chủ ví rút về có nội dung “RUT TIEN TU VI MOMO”. Khoản rút ví về → bot luôn hỏi:
+  tiền đã báo (không cộng lại) / chưa báo (cộng) / tiền riêng. Khoản qua công ty ví không có lựa chọn “nhớ người này” (mọi người
+  chuyển qua ví ra cùng một tên). Tên công ty ví khác (ShopeePay, ZaloPay…) thêm vào `CONG_TY_VI` trong `cau_hinh_thue.py` khi đã
+  kiểm bằng sao kê thật.
+- Tiền **sàn TMĐT** trả doanh thu (giả lập: Shopee trả cô Hoa mỗi thứ Hai) **vẫn tính vào doanh thu năm**: ngưỡng 1 tỷ cộng mọi
+  kênh bán (Nghị định 68/2026 sửa bởi 141/2026). Sàn đã khấu trừ thuế thay (Nghị định 117/2025), nên khi ước tính thuế Xì Mi trừ
+  phần đó ra; cả năm từ 1 tỷ trở xuống thì nhắc hộ xin hoàn. Tiền sàn trả về đã trừ phí, nên doanh thu thật trên sàn cao hơn.
+- **Rút ví về / nộp tiền mặt vào tài khoản** (nội dung `RUT TIEN TU VI`, `NOP TIEN MAT`…): không tính là bán hàng trong ngày, bot
+  hỏi chủ hộ tiền đó đã báo / đã ghi chưa (liệt kê các lần đã báo từ lần trước, kèm chênh lệch). Cụm nộp tiền mặt CHƯA kiểm bằng sao
+  kê thật.
+- **Tự chuyển**: chắc chắn khi số tài khoản là tài khoản đã kết nối của chủ hộ, hoặc ghép được khoản tiền ra đi đúng vào tài khoản
+  nhận trong 5 phút. Chỉ trùng họ tên → vẫn coi là tự chuyển nhưng hỏi chủ hộ một lần (có thể là khách trùng tên), nhớ theo tài khoản.
+- **Kiểm tên chủ tài khoản** khi kết nối: bỏ dấu, bỏ tiền tố “Hộ kinh doanh” (Thông tư 25/2025: tài khoản hộ kinh doanh đặt tên theo
+  giấy phép) rồi mới so với tên chủ hộ.
+- **gia hạn ngân hàng A**: còn ≤ 7 ngày bot tự nhắc (lần hai khi còn 1 ngày); đồng ý xong có vé mới rồi mới hủy vé cũ.
+
+**Bảy tính năng leader chốt (24/12/2026).** Đều chạy bằng quy tắc trên Zalo (trừ phần đọc ảnh cần AI), có kiểm thử mục 15:
+- **Sổ nợ nối với doanh thu.** Bán chịu là doanh thu **ngày bán**, dù chưa thu tiền (Nghị định 68/2026 Điều 5 khoản 1). Ghi nợ →
+  bot hỏi bán hôm nay hay ngày khác (nợ cũ: nhắn ngày, hoặc “năm trước” – doanh thu thuộc năm trước, không cộng năm nay) rồi cộng
+  vào doanh thu đúng ngày (nguồn tự ghi `ban_chiu`). Gạch nợ → hỏi **tiền mặt / chuyển khoản / ghi nhầm**: chuyển khoản thì đánh dấu
+  khoản tiền vào tương ứng (cùng số tiền, sau lúc ghi nợ, trong 7 ngày) là **khách trả nợ** (`thu_no`, không cộng lần nữa); chưa thấy
+  tiền về thì nhớ để hỏi khi tiền về; ghi nhầm thì bỏ luôn phần doanh thu bán chịu. Khoản nợ ghi **trước** khi dùng Xì Mi (sổ nợ mẫu,
+  hoặc ghi ở bản cũ) chưa được tính lúc bán → tính vào **ngày khách trả** (nguồn `no_cu`), đúng một lần.
+- **Khách trả hàng.** “chị Ba trả lại hàng 100k”, “khách trả 2 món 60k” → trừ doanh thu ngày trả (hàng bán bị trả lại không tính
+  doanh thu – cùng điều). Khách đang nợ → hỏi hoàn tiền hay bớt vào nợ; phần nợ cũ chưa tính thì bớt mà không trừ. “Chị Ba trả 100
+  ngàn” (không có chữ hàng/đồ/món/hoàn tiền) vẫn là gạch nợ.
+- **Tin đòi nợ kèm mã QR đúng số tiền.** “nhắc anh Tư trả nợ” → bot gửi một tin soạn sẵn (số tiền, số tài khoản, nội dung
+  `TRA NO ANH TU`) và ảnh mã VietQR có sẵn số tiền + nội dung; **chủ hộ tự chuyển tiếp**, bot không nhắn khách. Zalo Bot chỉ gửi ảnh
+  bằng đường dẫn công khai, nên Xì Mi tự tạo chuỗi VietQR (`ma_qr.py`) rồi nhờ dịch vụ tạo ảnh QR công khai vẽ thành PNG
+  (`api.qrserver.com`, lỗi thì `quickchart.io`; đã kiểm 24/12: ảnh giải mã ra đúng chuỗi). Không gửi được ảnh → chỉ gửi tin chữ
+  (không gửi đường dẫn). Khi tiền về có nội dung `TRA NO …`, bot nhận ra người trả để gạch sổ. Dịch vụ ảnh thấy nội dung mã (số tài
+  khoản, số tiền, nội dung) – đúng những gì người trả nợ thấy khi quét. Thử bằng tài khoản thật: xem `DOC_TRUOC_KHI_CHAY.md`.
+- **Tổng kết tối hỏi tối đa 2 khoản chưa rõ** trong ngày (lớn nhất trước), nhắn số là trả lời; khoản còn lại vẫn tạm tính.
+- **Nhắc hạn**: còn 7 ngày và 1 ngày tới hạn báo doanh thu năm (2026: 01/02/2027) – kèm con số để điền; hộ trên 1 tỷ thêm nhắc khai
+  thuế quý (hạn cuối tháng đầu quý sau, cuối tuần dời sang thứ Hai). Bot không nộp thay (phải là đại lý thuế).
+- **Ngày thiếu**: mỗi tuần một lần, các ngày không có tiền vào nào và không ghi gì → hỏi nghỉ bán hay quên ghi tiền mặt. Lệnh:
+  **tiền mặt ngày 15/12 500k**, **nghỉ ngày 15/12**, **tôi nghỉ chủ nhật** (nhớ thứ nghỉ cố định), **bỏ nghỉ chủ nhật**.
+- **Dữ liệu là của chủ hộ**: **Xì Mi giữ gì của tôi**; **sửa khoản 200k** (đổi nhãn một khoản: tiền hàng / cá nhân / tự chuyển /
+  khách trả nợ / bỏ nhãn – không sửa số tiền hay ngày ngân hàng báo); **quên người**; **xóa tiền mặt ngày 15/12**; **sổ doanh thu**,
+  **sổ doanh thu tháng 11**, **sổ doanh thu cả năm** – sổ theo mẫu S1a-HKD (Thông tư 152/2025/TT-BTC, Điều 4) gửi bằng tin chữ, tổng
+  các tháng khớp “thuế năm nay”. Hủy liên kết máy cuối → có lựa chọn **gửi sổ năm nay + sổ nợ còn lại trước rồi mới xóa** (hộ giữ sổ
+  ít nhất 5 năm – Thông tư 152, Điều 3 khoản 2); xóa cả sổ nợ.
+- **Ngân hàng chưa nối**: gửi ảnh chụp **lịch sử giao dịch** → AI đọc các khoản tiền vào, bot liệt kê, chủ hộ nhắn **1** (ghi hết),
+  **bỏ 2 4** (bỏ khoản 2, 4) hoặc **0** → ghi như **tự khai** (nguồn `anh_nh`; ảnh sửa được nên chủ hộ chịu trách nhiệm). Ảnh của
+  ngân hàng đang nối → không ghi (tránh cộng 2 lần); khoản đã ghi từ ảnh trước → bỏ qua; **xóa ảnh ngân hàng vừa ghi**. Ảnh được gửi
+  nguyên cho AI đọc (không che trước được) – khác các câu hỏi thường. Đọc ảnh dùng Claude, hoặc Gemini nếu chỉ có khóa Gemini (gói
+  miễn phí: Google được dùng dữ liệu gửi lên → đừng gửi ảnh thật của khách).
+- Chưa làm: tải **sao kê** lên (bot Zalo chưa rõ có nhận tệp không; cần trang web riêng) – tạm dùng ảnh chụp.
+
+**Vận hành và dữ liệu (bản trước chung kết).**
+- Mỗi máy Zalo tối đa `XI_MI_GIOI_HAN_AI` câu cần AI mỗi ngày (mặc định 10; `0` = không giới hạn, chỉ dùng khi tập dượt).
+  Hết lượt → trả lời bằng bộ quy tắc tới 0 giờ. `/batdau` đếm lại từ 0.
+- Quy định tin chủ động của Zalo OA: khách im quá 48 giờ → báo tiền vào gộp 1 tin/ngày (từ 18 giờ); quá 7 ngày → dừng tin chủ động.
+- Vé (token) ngân hàng lưu **mã hóa** (`ma_hoa_ve.py`, Fernet). Khóa: `XI_MI_KHOA_VE` trong `.streamlit/secrets.toml` nếu có, không
+  thì bot tự tạo `du_lieu_zalo/khoa_ve_xi_mi.key` (không lên GitHub; mất tệp này thì phải kết nối ngân hàng lại).
+- Thu hồi một ngân hàng → xóa các khoản đã đánh dấu thuộc ngân hàng đó; hết hạn 180 ngày → giữ 30 ngày chờ gia hạn rồi xóa;
+  hủy liên kết máy Zalo **cuối cùng** của hộ → thu hồi mọi vé ở ngân hàng và xóa toàn bộ dữ liệu phía Xì Mi của hộ.
+- Gửi ảnh mã QR vào Zalo cần đường dẫn công khai (`sendPhoto` của Zalo Bot không nhận tệp): đặt `XI_MI_URL_ANH` trỏ tới nơi phục
+  vụ thư mục `du_lieu_zalo/ma_qr_quay`. Không đặt → bot báo nơi lưu ảnh để in.
+- Kết nối ngân hàng cần **bot đang chạy** (bot mở hòm thư cổng 8503). Mặc định địa chỉ là `localhost` (chỉ bấm trên laptop chạy
+  demo); điện thoại cùng Wi-Fi: đặt `XI_MI_DIA_CHI` = IPv4 của laptop cho **cả bot lẫn app ngân hàng** (xem `chay_demo_zalo.bat`).
+Giả lập: khoảng 4% khách tự gõ số tài khoản, 5% xóa ghi chú; tiền người nhà khoảng 3 khoản/tháng buổi tối; dàn dựng tối 27/12
+mẹ chị Lan chuyển 2 triệu ("ME GUI CON").
+
+Dữ liệu cũ được **chia** sang 3 ngân hàng (mỗi khoản vào đúng một ngân hàng), nên khi kết nối đủ, con số y hệt kịch bản Vòng 2
+(kiểm thử mục 11). Hộ mẫu: chị Lan có A + B + C (mặc định đã nối A, B – demo thêm C trên sân khấu);
+anh Tâm A + B; cô Hoa A + C. Muốn chạy lại bản Vòng 2 (trợ lý của một ngân hàng): đặt biến môi trường
+`XI_MI_CHE_DO=ngan_hang` hoặc chạy `chay_demo_zalo.bat ban-cu`.
 
 ## Đường đi của một tin nhắn (5 bước)
 | Bước | Việc | File |
@@ -63,14 +166,14 @@ kênh là **Zalo OA đã xác thực (gói Tăng trưởng) + tin mẫu ZBS** nh
    GEMINI_API_KEY = "khóa-gemini"   # không có thì bot dùng bộ dự phòng (quy tắc)
    MA_LIEN_KET_BI_MAT = "chuỗi-bất-kỳ-dài"   # tùy chọn: khóa tạo mã liên kết; web và máy chạy bot phải GIỐNG NHAU
    ```
-3. **Demo đầy đủ:** bấm đúp `chay_demo_zalo.bat` → mở **App Ngân hàng Demo** (http://localhost:8502, cửa sổ riêng) và chạy
+3. **Demo đầy đủ:** bấm đúp `chay_demo_zalo.bat` → mở **App Ngân hàng A** (http://localhost:8502, cửa sổ riêng) và chạy
    bot trong cửa sổ này. `chay_demo_zalo.bat du-phong` không gọi AI.
    Cách cũ vẫn dùng được: `chay_zalo_bot.bat` (bot + web Streamlit tab **📱 Zalo – phía sau màn hình**),
    `chay_zalo_bot.bat chi-bot` chỉ chạy bot, `chay_app_ngan_hang.bat` chỉ mở app ngân hàng.
 4. Trên điện thoại: mở bot (mã QR của bot trong Zalo Bot Manager), nhắn bất kỳ → **liên kết tài khoản** bằng số điện thoại
-   + mã liên kết lấy trong App Ngân hàng Demo (xem mục dưới).
+   + mã liên kết lấy trong App Ngân hàng A (xem mục dưới).
 
-**App Ngân hàng Demo** – `app_ngan_hang.py` (app riêng, cổng 8502; web demo `app.py` giữ nguyên)
+**App Ngân hàng A** – `app_ngan_hang.py` (app riêng, cổng 8502; web demo `app.py` giữ nguyên)
 - Đăng nhập **số điện thoại + mật khẩu** (mô phỏng): `0900 000 001` chị Lan, `0900 000 002` anh Tâm, `0900 000 003` cô Hoa,
   mật khẩu chung `Demo@2026` (chỉ lưu dạng băm). Sai 5 lần khóa 10 phút.
 - Màn hình: trang chủ (số dư ẩn mặc định, tiền vào hôm nay, thu − chi phí tháng này, chức năng nhanh, giao dịch gần đây),
@@ -99,9 +202,9 @@ kênh là **Zalo OA đã xác thực (gói Tăng trưởng) + tin mẫu ZBS** nh
   không phân biệt hoa thường, có gạch hay không: `0900000001 k7m-4qp`). Đúng thì bot nhớ “Zalo này là hộ nào” – kể cả khi bật
   lại bot – cho tới khi khách nhắn **hủy liên kết** hoặc hủy trong app.
 - Bot nhận 3 loại mã, kiểm theo thứ tự:
-  1. **Mã app cấp** (App Ngân hàng Demo, cách chính): 5 phút từ lúc bấm, một lần, mỗi giám khảo bấm một mã riêng.
+  1. **Mã app cấp** (App Ngân hàng A, cách chính): 5 phút từ lúc bấm, một lần, mỗi giám khảo bấm một mã riêng.
   2. **Mã phiếu** (dự phòng, in phát cho BGK): cố định, dùng nhiều lần.
-  3. **Mã theo giờ** (tab **🏦 App Ngân hàng Demo** trên web `app.py`, khi app và bot chạy hai máy khác nhau): cả hai cùng tính
+  3. **Mã theo giờ** (tab **🏦 App Ngân hàng A** trên web `app.py`, khi app và bot chạy hai máy khác nhau): cả hai cùng tính
      từ khóa bí mật chung + giờ hiện tại (HMAC, nguyên lý Smart-OTP), khung 5 phút cố định, bot nhận cả khung trước;
      không đặt `MA_LIEN_KET_BI_MAT` thì dùng khóa mặc định công khai trong mã nguồn (chỉ hợp cho demo).
 - **Mã phiếu** (dự phòng khi mất mạng/không mở được web): cố định, in phát cho BGK, dùng được nhiều lần.
@@ -113,7 +216,7 @@ kênh là **Zalo OA đã xác thực (gói Tăng trưởng) + tin mẫu ZBS** nh
   | Anh Tâm – tạp hóa | 0900 000 002 | T9R-2XB |
   | Cô Hoa – sạp vải | 0900 000 003 | H5W-8NC |
 
-  Phiếu in sẵn: `Phieu_lien_ket_demo_BGK.pdf`.
+  Phiếu in sẵn: `Phieu_lien_ket_demo_BGK.pdf` (tạo lại bằng `python tao_phieu_lien_ket.py`; mỗi vai có câu thử riêng).
 - An toàn: sai 5 lần → khóa 10 phút (đếm theo cả tài khoản Zalo lẫn số điện thoại); sai số hay sai mã đều trả lời giống
   nhau (không dò được số nào đã đăng ký); gọi là “mã liên kết trợ lý”, không gọi là OTP; chưa liên kết thì không lộ số liệu.
 
@@ -133,7 +236,7 @@ kênh là **Zalo OA đã xác thực (gói Tăng trưởng) + tin mẫu ZBS** nh
   **Nhắn `/batdau` ngay trước khi lên trình bày.** Tập dượt cho ngày thi: `python kenh_zalo.py --ngay 17/12/2026`.
 - **Chỉ chạy MỘT bản bot cho mỗi token** (hai máy cùng chạy sẽ giành tin nhắn của nhau).
 
-**Nhu cầu thật của hộ kinh doanh (ngoài “tiền vào chưa”)** – `dong_tien.py`, dữ liệu dùng chung với App Ngân hàng Demo
+**Nhu cầu thật của hộ kinh doanh (ngoài “tiền vào chưa”)** – `dong_tien.py`, dữ liệu dùng chung với App Ngân hàng A
 | Khách hỏi | Trợ lý trả lời |
 |---|---|
 | “doanh thu hôm 10/12”, “tháng 10 bán được bao nhiêu”, “quý này”, “năm ngoái” | đúng ngày/tháng/quý đó, so với kỳ trước; nói rõ là tiền chuyển khoản, chưa gồm tiền mặt; tài khoản mới mở thì nói có dữ liệu từ ngày nào |
@@ -190,9 +293,19 @@ Bản mã trước khi thêm kênh Zalo được lưu ở `..\ROLLBACK_streamlit
 ## Kiểm thử tự động
 ```
 python kiem_thu_tu_dong.py        # kịch bản demo, bộ lọc an toàn, 108 câu × 3 hộ, tự động hóa, dữ liệu
-python kiem_thu_tu_dong.py --ui   # thêm kiểm thử giao diện: web app.py và App Ngân hàng Demo (đăng nhập, lấy mã,
+python kiem_thu_tu_dong.py --ui   # thêm kiểm thử giao diện: web app.py và App Ngân hàng A (đăng nhập, lấy mã,
                                   # bot nhận mã, hủy từ app) – dùng thư mục tạm, không đụng liên kết thật
 ```
+Mục 11 kiểm chế độ bên thứ ba: gom 3 ngân hàng khớp từng khoản dữ liệu gốc, 3 định dạng chuẩn hóa đúng, nhận ra tự chuyển
+khi thiếu ngân hàng, luồng chuyển hướng (sai bên thứ ba, sai địa chỉ chuyển về, thiếu PKCE, mã ủy quyền dùng lại / quá 10 phút,
+từ chối) – access_token 1 giờ + refresh_token (làm mới, dùng lại vé cũ) – hết hạn – thu hồi, bot kết nối / thu hồi, API HTTP (bỏ qua nếu chưa cài fastapi); với `--ui` thêm trang ủy
+quyền trong app ngân hàng (đăng nhập → đồng ý → chuyển về Xì Mi) và thu hồi. Mục 12 kiểm các phần vá trước chung kết: công thức
+thuế và ngưỡng, tiền mặt, tiền sàn, danh sách giải trình, ngưỡng hỏi, giới hạn lượt AI, nhắc gia hạn, nhắc cuối tháng, quy định
+48 giờ / 7 ngày, đường dẫn kết nối (bị chuyển cho người khác, quá hạn, state giả, từ chối), hòm thư thật qua cổng mạng, tự
+làm mới vé, mã hóa vé, xóa dữ liệu, chuỗi VietQR
+(CRC, cấu trúc EMVCo) và phiếu liên kết. Mục 16 kiểm 3 kiểu đồng ý (mã qua tin nhắn: sai / khóa / hết hạn / mã mới thay mã cũ;
+duyệt trên app: số khớp, sai số là hủy, từ chối, hết hạn, vé chỉ cấp một lần) và luồng máy Zalo mới chọn ngân hàng, nhận ra hộ từ
+tên chủ tài khoản, /moi. Với `--ui`, mục 11i kiểm điện thoại giả lập: thông báo, Tin nhắn, duyệt trên app B (PIN), đường dẫn mở app A.
 Bộ kiểm thử chạy hoàn toàn bằng bộ dự phòng (không gọi Gemini), nên chạy được khi mất mạng và cho kết quả lặp lại được.
 Mục 3 in thời gian xử lý trung vị; dòng cuối là câu tóm tắt tỷ lệ hiểu đúng ý định để ghi vào đề án.
 Lưu ý: các quy tắc dự phòng được tinh chỉnh cùng lúc với bộ câu này, nên tỷ lệ trên bộ câu này là lạc quan;

@@ -1,4 +1,4 @@
-"""MÁY CHỦ NGÂN HÀNG GIẢ LẬP – một tệp JSON dùng chung giữa App Ngân hàng Demo và bot Zalo chạy trên CÙNG laptop.
+"""MÁY CHỦ NGÂN HÀNG GIẢ LẬP – một tệp JSON dùng chung giữa App Ngân hàng A và bot Zalo chạy trên CÙNG laptop.
 
 Ngoài đời, app ngân hàng và kênh Zalo đều nói chuyện với máy chủ của ngân hàng. Bản demo thay máy chủ bằng tệp
 du_lieu_zalo/may_chu_ngan_hang.json (nằm trong .gitignore, không lên GitHub). Tệp giữ:
@@ -9,6 +9,8 @@ du_lieu_zalo/may_chu_ngan_hang.json (nằm trong .gitignore, không lên GitHub)
 
 - so_no: sổ nợ khách của từng hộ (chủ hộ ghi/gạch qua Zalo, app xem);
 - nhat_ky: nhật ký bảo mật của từng hộ (đăng nhập, cấp mã, liên kết, nhập sai mã, hủy) – app hiện ở "Hoạt động gần đây".
+- dien_thoai: hộp của điện thoại giả lập theo số điện thoại – SMS (mã OTP ngân hàng gửi), thông báo đẩy của app ngân hàng,
+  yêu cầu mở app (đường dẫn của ngân hàng bấm trên laptop → mở app trên điện thoại giả lập), nhịp "đang mở".
 
 An toàn dữ liệu (nâng cấp 14/12):
 - Hai tiến trình (bot, app) cùng ghi → mỗi lần đọc–sửa–ghi giữ khóa tệp (.lock, tạo độc quyền), ghi nguyên tử (tệp tạm rồi thay).
@@ -39,6 +41,10 @@ CHO_THU_LAI = (0.02, 0.04, 0.06, 0.1, 0.15, 0.2, 0.25, 0.3)  # ≈1,1 giây – 
 # Tiền vào/ra là việc chính của trợ lý nên bắt buộc; 3 mục dưới khách tự chọn trong app, đổi lúc nào cũng được.
 PHIEN_BAN_DIEU_KHOAN = "v1"
 QUYEN_TUY_CHON = {"so_no": "sổ nợ khách", "khoan_vay": "khoản vay", "loi_nhac": "lời nhắc"}
+# Điện thoại giả lập: giữ 40 tin / 40 thông báo gần nhất mỗi số; nhịp "đang mở" ghi tối đa 10 giây một lần, quá 25 giây coi như tắt
+SO_TIN_DIEN_THOAI = 40
+NHIP_GHI_GIAY = 10
+NHIP_SONG_GIAY = 25
 
 
 def _thu_lai(viec):
@@ -384,3 +390,83 @@ class MayChu:
                 del lk[c]
             self._su_kien(d, ma_ho, "rut_dong_y", f"Rút lại đồng ý cho trợ lý; hủy liên kết {len(bo)} máy Zalo", bay_gio=bay_gio)
             return len(bo)
+
+    # ---------- ĐIỆN THOẠI GIẢ LẬP của khách (bản demo chạy trên một laptop: tin nhắn SMS, thông báo đẩy của app ngân hàng)
+    # Ngoài đời: ngân hàng gửi SMS qua nhà mạng tới số điện thoại khách đăng ký, và đẩy thông báo tới app ngân hàng trên điện
+    # thoại khách. Bản demo: ngân hàng ghi vào "hộp" của số điện thoại đó trong máy chủ giả lập; giao diện điện thoại trong
+    # app_ngan_hang.py (vài giây đọc một lần) hiện thông báo trượt từ trên xuống, có tiếng "ting", và hiện tin trong app Tin nhắn.
+    @staticmethod
+    def _dt(d, sdt):
+        x = d.setdefault("dien_thoai", {}).setdefault(str(sdt), {})
+        x.setdefault("tin_nhan", [])
+        x.setdefault("thong_bao", [])
+        return x
+
+    @classmethod
+    def them_tin_nhan(cls, d, sdt, tu, noi_dung, bay_gio, ma_otp=None):
+        """Ghi một SMS vào máy của số `sdt` (trong lần khóa của nơi gọi). Kèm thông báo của app Tin nhắn. Trả mã tin."""
+        x = cls._dt(d, sdt)
+        ma = "tn" + format(int(bay_gio * 1000), "x") + format(len(x["tin_nhan"]) % 4096, "03x")
+        x["tin_nhan"].append(dict(ma=ma, luc=bay_gio, tu=tu, noi_dung=noi_dung, ma_otp=ma_otp, da_doc=False))
+        del x["tin_nhan"][:-SO_TIN_DIEN_THOAI]
+        cls.them_thong_bao(d, sdt, "tin_nhan", tu, noi_dung, bay_gio, mo=dict(app="tin_nhan", tu=tu), ma_otp=ma_otp)
+        return ma
+
+    @classmethod
+    def them_thong_bao(cls, d, sdt, app, tieu_de, noi_dung, bay_gio, mo=None, ma_otp=None):
+        """Thông báo đẩy tới máy của số `sdt`: app ('a'/'b'/'c' = app ngân hàng, 'tin_nhan'), bấm vào thì mở `mo`."""
+        x = cls._dt(d, sdt)
+        ma = "tb" + format(int(bay_gio * 1000), "x") + format(len(x["thong_bao"]) % 4096, "03x")
+        x["thong_bao"].append(dict(ma=ma, luc=bay_gio, app=app, tieu_de=tieu_de, noi_dung=noi_dung, mo=mo or dict(app=app),
+                                   ma_otp=ma_otp))
+        del x["thong_bao"][:-SO_TIN_DIEN_THOAI]
+        return ma
+
+    def dien_thoai(self, sdt):
+        """Hộp của điện thoại số `sdt`: dict(tin_nhan, thong_bao, mo_app, nhip) – bản sao để đọc."""
+        x = (self.doc().get("dien_thoai") or {}).get(str(sdt)) or {}
+        return dict(tin_nhan=list(x.get("tin_nhan") or []), thong_bao=list(x.get("thong_bao") or []),
+                    mo_app=x.get("mo_app"), nhip=x.get("nhip"))
+
+    def doc_tin_nhan(self, sdt, tu):
+        """Khách mở cuộc trò chuyện với `tu` trong app Tin nhắn → đánh dấu đã đọc."""
+        with self._sua() as d:
+            for t in self._dt(d, sdt)["tin_nhan"]:
+                if t["tu"] == tu:
+                    t["da_doc"] = True
+
+    def nhip_dien_thoai(self, sdt, bay_gio=None, bat_buoc=False):
+        """Giao diện điện thoại giả lập đang mở (ghi tối đa 1 lần / NHIP_GHI_GIAY; bat_buoc: vừa đổi chủ máy → ghi ngay) – để trang
+        ủy quyền biết mà mở app trên đó."""
+        e = time.time() if bay_gio is None else bay_gio
+        cu = ((self.doc().get("dien_thoai") or {}).get(str(sdt)) or {}).get("nhip") or 0
+        if e - cu < NHIP_GHI_GIAY and not bat_buoc:
+            return
+        with self._sua() as d:
+            self._dt(d, sdt)["nhip"] = e
+
+    def dien_thoai_dang_mo(self, bay_gio=None):
+        """Số điện thoại của điện thoại giả lập vừa mở gần nhất (còn nhịp trong NHIP_SONG_GIAY), không có → None."""
+        e = time.time() if bay_gio is None else bay_gio
+        ds = [(x.get("nhip") or 0, s) for s, x in (self.doc().get("dien_thoai") or {}).items()]
+        ds = [(n, s) for n, s in ds if e - n <= NHIP_SONG_GIAY]
+        return max(ds)[1] if ds else None
+
+    def mo_app_tren_dien_thoai(self, sdt, viec, bay_gio=None):
+        """Đường dẫn của ngân hàng được bấm trên máy có app → mở app trên điện thoại giả lập (app-to-app). viec: dict(nh, ...)."""
+        e = time.time() if bay_gio is None else bay_gio
+        with self._sua() as d:
+            self._dt(d, sdt)["mo_app"] = dict(viec, luc=e, ma="mo" + format(int(e * 1000), "x"))
+
+    def nhan_mo_app(self, sdt, ma):
+        """Điện thoại đã mở app theo yêu cầu `ma` → xóa yêu cầu (không mở lại lần nữa)."""
+        with self._sua() as d:
+            x = self._dt(d, sdt)
+            if (x.get("mo_app") or {}).get("ma") == ma:
+                x["mo_app"] = None
+
+    def xoa_dien_thoai(self, sdt):
+        """Lệnh tập dượt /moi: dọn hộp tin nhắn, thông báo của số này (như điện thoại mới)."""
+        with self._sua() as d:
+            x = self._dt(d, sdt)
+            x.update(tin_nhan=[], thong_bao=[], mo_app=None)

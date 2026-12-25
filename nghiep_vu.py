@@ -8,7 +8,31 @@ import pandas as pd
 from am_lich import ngay_am_sap_toi
 from du_lieu import KHOAN_VAY
 
-LOAI_NOI_BO = {"giai_ngan", "tu_chuyen", "hoan_tien"}
+LOAI_NOI_BO = {"giai_ngan", "tu_chuyen", "hoan_tien", "ca_nhan", "san_tmdt", "rut_vi", "nop_tm", "thu_no"}  # ca_nhan: chủ hộ đánh dấu tiền người nhà / cá nhân; san_tmdt: sàn TMĐT đã khấu trừ thuế thay (bên thứ ba); rut_vi: rút tiền ví về, chủ hộ đã báo tiền ví đó; thu_no: khách trả nợ mua chịu (doanh thu đã tính lúc bán chịu)
+# Các nguồn chủ hộ TỰ GHI (sổ phía Xì Mi, so_xi_mi.py) và dấu của từng nguồn khi tính doanh thu:
+#   tien_mat (+) tiền mặt bán hàng; vi (+) tiền bán qua ví điện tử; ban_chiu (+) bán chịu – doanh thu tính NGÀY BÁN dù chưa thu tiền
+#   (Nghị định 68/2026 Điều 5 khoản 1); no_cu (+) khách trả khoản nợ ghi TRƯỚC khi dùng Xì Mi – lúc bán chưa tính nên tính vào ngày
+#   trả; tra_hang (−) hàng bán bị trả lại (cùng điều, không tính doanh thu); anh_nh (+) tiền vào ngân hàng CHƯA nối với Xì Mi,
+#   chủ hộ gửi ảnh lịch sử giao dịch và tự xác nhận. Mục cũ không có nguon = tiền mặt.
+NGUON_GHI_TAY = ("tien_mat", "vi", "ban_chiu", "no_cu", "tra_hang", "anh_nh")
+DAU_NGUON = {"tien_mat": 1, "vi": 1, "ban_chiu": 1, "no_cu": 1, "tra_hang": -1, "anh_nh": 1}
+
+
+def nguon_cua(m):
+    return m.get("nguon") or "tien_mat"
+
+
+def cong_ghi_tay(ds):
+    """Tổng từng nguồn tự ghi + phần cộng vào doanh thu (trả hàng là số trừ). Trả dict(tien_mat, so_tien_mat, tien_vi, so_tien_vi,
+    ban_chiu, so_ban_chiu, tra_hang, so_tra_hang, anh_nh, so_anh_nh, doanh_thu)."""
+    out = {}
+    for ng, ten in (("tien_mat", "tien_mat"), ("vi", "tien_vi"), ("ban_chiu", "ban_chiu"), ("no_cu", "no_cu"), ("tra_hang", "tra_hang"),
+                    ("anh_nh", "anh_nh")):
+        x = [m for m in (ds or ()) if nguon_cua(m) == ng]
+        out[ten] = sum(int(m["so_tien"]) for m in x)
+        out["so_" + ten] = len(x)
+    out["doanh_thu"] = out["tien_mat"] + out["tien_vi"] + out["ban_chiu"] + out["no_cu"] - out["tra_hang"] + out["anh_nh"]
+    return out
 THU = {2: "Thứ Hai", 3: "Thứ Ba", 4: "Thứ Tư", 5: "Thứ Năm", 6: "Thứ Sáu", 7: "Thứ Bảy", 8: "Chủ nhật"}
 
 
@@ -86,8 +110,11 @@ def tra_tien_vao(gd: pd.DataFrame, now: datetime, so_tien=None, khung=None):
     return dict(
         mo_ta=mo_ta, so_tien=int(so_tien) if so_tien else None,
         so_khop=len(khop), tong_khop=int(khop["so_tien"].sum()),
-        cac_khoan=[dict(gio=gio(r.thoi_gian), so_tien=int(r.so_tien), nguoi=r.nguoi_chuyen) for r in khop.tail(5).itertuples()][::-1],
-        gan_nhat=None if gan_nhat is None else dict(gio=gio(gan_nhat.thoi_gian), so_tien=int(gan_nhat.so_tien)),
+        cac_khoan=[dict(gio=gio(r.thoi_gian), so_tien=int(r.so_tien), nguoi=r.nguoi_chuyen,
+                        **({"ngan_hang": r.ngan_hang_nhan} if "ngan_hang_nhan" in khop.columns else {}))
+                   for r in khop.tail(5).itertuples()][::-1],
+        gan_nhat=None if gan_nhat is None else dict(gio=gio(gan_nhat.thoi_gian), so_tien=int(gan_nhat.so_tien),
+                                                    **({"ngan_hang": gan_nhat.ngan_hang_nhan} if "ngan_hang_nhan" in vao.columns else {})),
     )
 
 
@@ -188,6 +215,21 @@ def _ky(ky, now: datetime, ngay=None):
 TANG_2 = {"tuan_nay", "tuan_truoc", "thang_nay", "thang_truoc", "nam_nay", "thang_cu_the", "quy_nay", "quy_truoc", "nam_truoc"}
 
 
+CHUYEN_TUI = {"rut_vi", "nop_tm"}  # xac_nhan: chủ hộ rút ví về / nộp tiền mặt vào, chưa trả lời – tiền đã bán từ trước
+
+
+def la_chuyen_tui(gd):
+    """Khoản chủ hộ chuyển tiền của mình từ túi này sang túi kia (rút ví về, nộp tiền mặt) mà chưa trả lời: tạm tính tiền hàng
+    khi tính THUẾ, nhưng không phải một lần bán → không cộng vào "bán được", không báo như khoản khách trả."""
+    return gd["xac_nhan"].isin(CHUYEN_TUI) if "xac_nhan" in gd else pd.Series(False, index=gd.index)
+
+
+def ghi_tay_trong_ky(ghi_tay, a, b):
+    """Các nguồn chủ hộ tự ghi có NGÀY nằm trong [a, b] (theo ngày): tiền mặt, tiền ví, bán chịu, trả hàng, ngân hàng chưa nối."""
+    tu, den = a.date().isoformat(), b.date().isoformat()
+    return cong_ghi_tay([m for m in (ghi_tay or ()) if tu <= str(m["ngay"]) <= den])
+
+
 def du_lieu_tu(gd: pd.DataFrame):
     """Ngày đầu tiên tài khoản có giao dịch bán hàng (cô Hoa mới mở tài khoản 4 tháng)."""
     ban = gd[gd["loai"] == "ban_hang"]
@@ -204,20 +246,38 @@ def tong_ket(gd: pd.DataFrame, now: datetime, ky="hom_nay", ngay=None):
     if tu and b.date() <= tu:  # cả kỳ nằm trước ngày tài khoản có dữ liệu
         return dict(ky=ky, mo_ta=mo_ta, chua_toi=False, chua_co_du_lieu=True, du_lieu_tu=ngay_ngan(tu), tong=0, so_khoan=0,
                     mo_ta_ss=mo_ta2, tong_ss=0, chenh_pt=None, gio_dong=None, gio_dong_den=None, so_khoan_loai_ra=0, tang=tang)
-    ban = gd[~gd["loai"].isin(LOAI_NOI_BO)]
+    # khoản chủ hộ RÚT TIỀN VÍ về mà chưa trả lời (xac_nhan "rut_vi"): tạm tính tiền hàng khi tính THUẾ, nhưng không phải lần bán
+    # trong kỳ (tiền đã nằm trong ví) → không cộng vào "bán được"; tiền bán qua ví tính theo các lần chủ hộ báo.
+    rut = la_chuyen_tui(gd)
+    ban = gd[~gd["loai"].isin(LOAI_NOI_BO) & ~rut]
     k1 = ban[(ban["thoi_gian"] >= a) & (ban["thoi_gian"] < b + timedelta(seconds=1))]
     k2 = ban[(ban["thoi_gian"] >= a2) & (ban["thoi_gian"] < b2 + timedelta(seconds=1))]
-    loai_ra = gd[(gd["thoi_gian"] >= a) & (gd["thoi_gian"] <= b) & gd["loai"].isin(LOAI_NOI_BO)]
+    trong = (gd["thoi_gian"] >= a) & (gd["thoi_gian"] <= b)
+    rut_ky = gd[trong & rut & (gd["xac_nhan"] == "rut_vi")] if "xac_nhan" in gd else gd[trong & rut]
+    nop_ky = gd[trong & rut & (gd["xac_nhan"] == "nop_tm")] if "xac_nhan" in gd else gd[trong & rut]
+    san_ky = gd[trong & (gd["loai"] == "san_tmdt")]  # tiền sàn trả về: vẫn là doanh thu năm, nhưng trả theo tuần → để riêng
+    loai_ra = gd[trong & gd["loai"].isin(LOAI_NOI_BO - {"san_tmdt", "thu_no"})]
+    thu_no_ky = gd[trong & (gd["loai"] == "thu_no")]  # khách trả nợ cũ: tiền có vào nhưng đã tính doanh thu lúc bán chịu
     gio_dong = None
     if len(k1):
         gio_dong = int(k1["thoi_gian"].dt.hour.value_counts().idxmax())
     t1, t2 = int(k1["so_tien"].sum()), int(k2["so_tien"].sum())
     thieu_ss = bool(tu and a2.date() < tu)  # kỳ so sánh có đoạn trước khi có dữ liệu → không so
-    return dict(ky=ky, mo_ta=mo_ta, chua_toi=False, tong=t1, so_khoan=len(k1), mo_ta_ss=mo_ta2, tong_ss=t2,
+    them = {}
+    if "ngan_hang_nhan" in k1.columns:  # bên thứ ba gom nhiều ngân hàng: tách tổng theo ngân hàng nhận
+        theo = k1.groupby("ngan_hang_nhan")["so_tien"].agg(["sum", "count"]).sort_values("sum", ascending=False)
+        them["theo_ngan_hang"] = [dict(ngan_hang=str(k), tong=int(v["sum"]), so_khoan=int(v["count"])) for k, v in theo.iterrows()]
+    return dict(**them, ky=ky, mo_ta=mo_ta, chua_toi=False, tong=t1, so_khoan=len(k1), mo_ta_ss=mo_ta2, tong_ss=t2,
                 khoang=(a, b), khoang_ss=(a2, b2),
                 chenh_pt=None if t2 == 0 or thieu_ss else round((t1 - t2) / t2 * 100),
                 gio_dong=gio_dong, gio_dong_den=None if gio_dong is None else gio_dong + 1,
-                so_khoan_loai_ra=len(loai_ra), tang=tang,
+                so_khoan_loai_ra=len(loai_ra), co_ca_nhan=bool((loai_ra["loai"] == "ca_nhan").any()),
+                co_san=bool(len(san_ky)), san_ky=dict(tong=int(san_ky["so_tien"].sum()), so=len(san_ky)),
+                rut_vi_cho=dict(tong=int(rut_ky["so_tien"].sum()), so=len(rut_ky),
+                                luc=[x.strftime("%H:%M") for x in rut_ky["thoi_gian"]]),
+                nop_tm_cho=dict(tong=int(nop_ky["so_tien"].sum()), so=len(nop_ky),
+                                luc=[x.strftime("%H:%M") for x in nop_ky["thoi_gian"]]), tang=tang,
+                thu_no=dict(tong=int(thu_no_ky["so_tien"].sum()), so=len(thu_no_ky)),
                 du_lieu_tu=ngay_ngan(tu) if tu and a.date() < tu else None)
 
 

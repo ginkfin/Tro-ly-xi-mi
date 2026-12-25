@@ -1,4 +1,4 @@
-"""Tab “🏦 App Ngân hàng Demo”: mô phỏng màn hình app ngân hàng cấp MÃ LIÊN KẾT TRỢ LÝ cho Zalo.
+"""Tab “🏦 App Ngân hàng A”: mô phỏng màn hình app ngân hàng cấp MÃ LIÊN KẾT TRỢ LÝ cho Zalo.
 
 Mã đổi mỗi 5 phút, dùng một lần, tính bằng lien_ket.ma_theo_gio(khóa bí mật chung, hộ, khung giờ). Bot Zalo tự tính lại
 đúng mã đó từ cùng khóa + giờ nên web và bot KHÔNG cần kết nối với nhau (cùng nguyên lý ứng dụng tạo mã xác thực).
@@ -55,7 +55,7 @@ def ve_app_ngan_hang(doc_bi_mat, ma_mac_dinh="lan"):
     ss = st.session_state
     khoa = doc_bi_mat("MA_LIEN_KET_BI_MAT")
     st.markdown(CSS, unsafe_allow_html=True)
-    st.subheader("Mô phỏng app Ngân hàng Demo: bật Trợ lý trên Zalo")
+    st.subheader("Mô phỏng app Ngân hàng A: bật Trợ lý trên Zalo")
     st.caption("Ngoài đời chủ hộ làm bước này trong app ngân hàng, sau khi xác thực vân tay hoặc khuôn mặt. "
                "Bản demo hiện thẳng mã để Ban giám khảo thử trên Zalo của mình.")
     trai, phai = st.columns([5, 6], gap="large")
@@ -77,7 +77,7 @@ def ve_app_ngan_hang(doc_bi_mat, ma_mac_dinh="lan"):
             _o_ma_tu_dong(ma, khoa)
     with phai:
         st.markdown("**Trên điện thoại (Zalo):**\n"
-                    "1. Mở cuộc trò chuyện với bot Trợ lý Ngân hàng Demo.\n"
+                    "1. Mở cuộc trò chuyện với bot Trợ lý Ngân hàng A.\n"
                     f"2. Nhắn **số điện thoại**: `{h['sdt']}`\n"
                     "3. Nhắn **mã liên kết** (6 ký tự gồm chữ và số) đang hiện bên trái. Gửi chung một tin cũng được, vd "
                     f"`{h['sdt']} K7M-4QP`.\n"

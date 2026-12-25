@@ -22,9 +22,17 @@ from tri_thuc import bo_dau
 from y_dinh_du_phong import _so_no as cau_so_no
 from y_dinh_du_phong import doc_khung, doc_ky_ro, doc_ky_so_voi, doc_moc_hoi, doc_so_tien, phan_tich
 
-CHAO = ("Chào {goi} {ten}! Em là **trợ lý AI** của Ngân hàng Demo (không phải nhân viên thật). "
+CHAO = ("Chào {goi} {ten}! Em là **trợ lý AI** của Ngân hàng A (không phải nhân viên thật). "
         "Em chỉ xem thông tin giúp {goi}: **không chuyển tiền** trong Zalo, **không bao giờ hỏi mật khẩu hay mã OTP**, "
         "**không gửi đường link**. {Goi} cứ nhắn chữ hoặc gửi tin thoại nha.")
+
+# Chế độ BÊN THỨ BA (mặc định của kênh Zalo): Xì Mi không phải ngân hàng, chỉ XEM tiền vào ở các ngân hàng khách cho phép.
+CHAO_BTB = ("Chào {goi} {ten}! Em là **trợ lý AI Xì Mi** – **không phải ngân hàng**, cũng không phải nhân viên thật. "
+            "Em chỉ **xem** tiền vào ở những ngân hàng {goi} đồng ý với chính ngân hàng: **không chuyển tiền**, "
+            "**không bao giờ hỏi mật khẩu, mã PIN hay mã chuyển tiền** (chỉ nhập trong app ngân hàng), **chỉ gửi đường dẫn khi "
+            "{goi} nhắn “kết nối ngân hàng”**. {Goi} cứ nhắn chữ hoặc gửi tin thoại nha.")
+KHONG_XEM_VAY_BTB = ("Dạ em là bên thứ ba nên **chưa xem được khoản vay**: các ngân hàng mới cho em xem tiền vào của tài khoản. "
+                     "{G} xem kỳ trả, dư nợ trong **app của ngân hàng cho vay** nha. Cần tư vấn vay thì em hẹn cán bộ tín dụng giúp {g}.")
 
 PHUT_XAC_THUC = 10  # tầng 3: hiệu lực 10 phút sau khi xác thực sinh trắc trong app
 # Có mô hình ngôn ngữ thì dùng TÁC TỬ AI (tự gọi hàm, nhớ ngữ cảnh, tự diễn đạt); đặt TAT_TAC_TU=1 để quay về
@@ -216,7 +224,7 @@ TU_TUONG_LAI = re.compile(r"\b(ngay|bua|sang|chieu|toi|trua) mai\b|\bmai (ban|du
 # đúng giọng nhưng sai nội dung, vd "lợi nhuận" mà không tính; "đã ghi nợ" mà không ghi). Bỏ câu của AI, trả lời bằng bộ quy tắc.
 # Câu bộ quy tắc không hiểu (khong_ro) hoặc ý định không nằm trong bảng → tin AI (AI linh hoạt hơn).
 # Ý định cần quyền nào (khách bật/tắt trong app → Trợ lý trên Zalo → Quyền của trợ lý)
-MUC_CUA_Y_DINH = {"xem_no": "so_no", "ghi_no": "so_no", "gach_no": "so_no", "khoan_vay": "khoan_vay",
+MUC_CUA_Y_DINH = {"xem_no": "so_no", "ghi_no": "so_no", "gach_no": "so_no", "tra_hang": "so_no", "nhac_no": "so_no", "khoan_vay": "khoan_vay",
                   "dat_nhac": "loi_nhac", "xem_nhac": "loi_nhac", "huy_nhac": "loi_nhac"}
 
 HAM_CHAP_NHAN = {
@@ -228,6 +236,8 @@ HAM_CHAP_NHAN = {
     "xem_no": {"xem_so_no"},
     "ghi_no": {"ghi_no", "xem_so_no"},
     "gach_no": {"gach_no", "xem_so_no"},
+    "tra_hang": {"tra_hang"},
+    "nhac_no": {"nhac_no"},  # phải gọi đúng hàm soạn tin: không thì khách không nhận được tin soạn sẵn và mã QR
     "khoan_vay": {"thong_tin_vay", "tim_dieu_khoan"},
     "xem_nhac": {"xem_nhac"},
     "dat_nhac": {"de_xuat_nhac", "giai_ngay", "xem_nhac"},
@@ -260,7 +270,12 @@ _KHAI_LAM = [  # (mẫu trên câu của AI, hàm phải được gọi – None
     (r"\bem (đã|vừa)\s+(chuyển|thanh toán|nộp tiền|trả tiền|chuyển khoản)\b", None, "AI nói đã chuyển/thanh toán tiền (trợ lý không làm được)"),
     (r"\b(đã|vừa)\s+(ghi|gạch|xóa|lưu|cập nhật)\b(?!\s+tạm)[^.!?\n]{0,25}\b(nợ|sổ)", None,
      "AI nói đã ghi/gạch sổ nợ (thật ra phải chờ khách bấm xác nhận)"),
-    (r"\b(đã|vừa)\s+(ghi|gạch)\s+tạm\b[^.!?\n]{0,25}\b(nợ|sổ)", {"ghi_no", "gach_no"}, "AI nói đã ghi tạm sổ nợ mà không gọi ghi_no/gach_no"),
+    (r"\b(đã|vừa)\s+(ghi|gạch)\s+tạm\b[^.!?\n]{0,25}\b(nợ|sổ)", {"ghi_no", "gach_no", "tra_hang"},
+     "AI nói đã ghi tạm sổ nợ mà không gọi ghi_no/gach_no"),
+    (r"\b(đã|vừa)\s+(ghi|trừ)\b(?!\s+tạm)[^.!?\n]{0,25}\btrả (lại )?hàng", None,
+     "AI nói đã ghi trả hàng (thật ra phải chờ khách bấm xác nhận)"),
+    (r"\b(đã|vừa)\s+(gửi|nhắn)\b[^.!?\n]{0,25}\b(anh|chị|cô|chú|khách)\b[^.!?\n]{0,25}\b(nợ|nhắc)", None,
+     "AI nói đã nhắn khách đòi nợ (Xì Mi chỉ soạn sẵn, chủ hộ tự gửi)"),
     (r"\b(đã|vừa)\s+(đặt|tạo|lưu|cài|ghi)\b(?!\s+tạm)[^.!?\n]{0,20}\bnhắc", None,
      "AI nói đã đặt lời nhắc (thật ra phải chờ khách bấm xác nhận)"),
     (r"\b(đã|vừa)\s+(đặt|tạo|lưu|ghi)\s+tạm\b[^.!?\n]{0,20}\bnhắc", {"de_xuat_nhac"}, "AI nói đã ghi tạm lời nhắc mà không gọi de_xuat_nhac"),
@@ -296,14 +311,59 @@ def tra_loi_ky_dac_biet(ky, ngay_hoi, cau, g, G, ket_qua_ham):
     return None
 
 
+def doc_ngay_ban(cau, now: datetime):
+    """Câu trả lời "bán chịu ngày nào": '15/12', '15/12/2025', 'hôm qua', 'hôm kia', '3 ngày trước', 'hôm nay' → date;
+    'năm trước' (không có ngày) → "nam_truoc"; không phải câu trả lời ngày → None. Ngày chưa tới → None."""
+    t = bo_dau(str(cau or "")).lower()
+    d = None
+    m = re.search(r"\b(\d{1,2})\s*[/.-]\s*(\d{1,2})(?:\s*[/.-]\s*(\d{2,4}))?\b", t)
+    if m:
+        ngay, thang = int(m.group(1)), int(m.group(2))
+        nam = int(m.group(3)) if m.group(3) else now.year
+        nam = nam + 2000 if nam < 100 else nam
+        try:
+            d = date(nam, thang, ngay)
+        except ValueError:
+            return None
+        if not m.group(3) and d > now.date():  # "28/12" nói hôm 2/1 → năm trước
+            d = date(nam - 1, thang, ngay)
+    elif re.search(r"\bhom kia\b", t):
+        d = now.date() - timedelta(days=2)
+    elif re.search(r"\bhom qua\b", t):
+        d = now.date() - timedelta(days=1)
+    elif re.search(r"\bhom nay\b", t):
+        d = now.date()
+    else:
+        m = re.search(r"\b(\d{1,3})\s*(ngay|bua|hom)\s*(truoc|trc)\b", t)
+        if m:
+            d = now.date() - timedelta(days=int(m.group(1)))
+        elif re.search(r"\bnam (truoc|ngoai|roi)\b", t):
+            return "nam_truoc"
+    if d is None or d > now.date() or d < date(now.year - 6, 1, 1):
+        return None
+    return d
+
+
 class TroLy:
-    def __init__(self, giao_dich, mo_hinh_cum, bo_loc, kho, ai=None, so_no=None):
+    def __init__(self, giao_dich, mo_hinh_cum, bo_loc, kho, ai=None, so_no=None, che_do="ngan_hang", ket_noi=None, ghi_tay=None,
+                 so_xm=None, gan_nhan=None, tk_qr=None):
         self.gd = giao_dich
+        self.ghi_tay = ghi_tay  # hàm(ma_ho) → tiền mặt, tiền ví chủ hộ tự ghi (bên thứ ba); None: không có
+        # Bên thứ ba, có sổ Xì Mi: sổ nợ NỐI với doanh thu – bán chịu tính doanh thu ngày bán, khách trả nợ không cộng lại, khách trả
+        # hàng trừ doanh thu (Nghị định 68/2026 Điều 5 khoản 1). so_xm: SoXiMi; gan_nhan: KetNoiNganHang.gan_nhan (đánh dấu khoản
+        # tiền vào là "khách trả nợ"); tk_qr(ma) → tài khoản nhận tiền để tạo mã QR đòi nợ.
+        self.so_xm = so_xm
+        self.gan_nhan = gan_nhan
+        self.tk_qr = tk_qr
+        # che_do="ben_thu_ba": Xì Mi đọc nhiều ngân hàng qua Open API; ket_noi(ma) → các ngân hàng hộ đang cho phép xem
+        self.btb = che_do == "ben_thu_ba"
+        self.ket_noi = ket_noi
         self.cum = mo_hinh_cum
         self.bo_loc = bo_loc
         self.kho = kho
         self.ai = ai
         self.so_no = so_no  # nơi lưu sổ nợ khách theo hộ (kênh Zalo: máy chủ giả lập, app ngân hàng xem được); None → trong phiên
+        self.noi_doanh_thu = self.btb and so_xm is not None
 
     # ---------------- sổ nợ khách (khách nợ chủ hộ)
     def doc_so_no(self, ma, tt, now):
@@ -328,7 +388,7 @@ class TroLy:
         self.luu_so_no(ma, tt, ds)
         return kq
 
-    # ---------------- quyền khách cho trợ lý (đồng ý trong App Ngân hàng Demo)
+    # ---------------- quyền khách cho trợ lý (đồng ý trong App Ngân hàng A)
     def quyen(self, ma):
         """Quyền từng mục; không có máy chủ (web cũ) → cho phép đủ. Máy chủ bận không đọc được → coi như KHÔNG cho phép
         (thà từ chối một câu còn hơn đọc dữ liệu khách đã tắt)."""
@@ -345,16 +405,27 @@ class TroLy:
         if not muc or (q if q is not None else self.quyen(ma)).get(muc, True):
             return None
         return (f"Dạ {g} đang **tắt quyền {QUYEN_TUY_CHON[muc]}** của trợ lý nên em không xem hay ghi phần này được. "
-                f"{G} muốn bật lại thì mở **app Ngân hàng Demo → Trợ lý trên Zalo → Quyền của trợ lý** nha.")
+                f"{G} muốn bật lại thì mở **app Ngân hàng A → Trợ lý trên Zalo → Quyền của trợ lý** nha.")
 
     # ------------------------------------------------------------------
     def loi_chao(self, ma, ngan=False):
         """Đầu mỗi phiên phải báo khách đang trò chuyện với AI. Lần đầu: đủ nguyên tắc "3 không"; các phiên sau: một dòng."""
         h = HO_MAU[ma]
         if ngan:
-            return f"Dạ em là **trợ lý AI** của Ngân hàng Demo đây, {h['goi']} cần gì cứ nhắn em nha."
+            if self.btb:
+                return f"Dạ em là **trợ lý AI Xì Mi** (không phải ngân hàng) đây, {h['goi']} cần gì cứ nhắn em nha."
+            return f"Dạ em là **trợ lý AI** của Ngân hàng A đây, {h['goi']} cần gì cứ nhắn em nha."
         ten = h["ten"].split()[-1]
-        return CHAO.format(goi=h["goi"], Goi=viet_hoa(h["goi"]), ten=ten)
+        return (CHAO_BTB if self.btb else CHAO).format(goi=h["goi"], Goi=viet_hoa(h["goi"]), ten=ten)
+
+    def ten_ngan_hang_xem(self, ma):
+        """Tên các ngân hàng hộ đang cho Xì Mi xem (chế độ bên thứ ba)."""
+        if not (self.btb and self.ket_noi):
+            return []
+        try:
+            return [x["ten"] for x in self.ket_noi(ma)]
+        except Exception:  # noqa: BLE001
+            return []
 
     @staticmethod
     def gioi_thieu_them(ma):
@@ -369,6 +440,23 @@ class TroLy:
         g, G = h["goi"], viet_hoa(h["goi"])
         vet = list(vet_truoc or [])
         nut = []
+
+        c_no = tt.get("no_cho") or {}
+        if c_no.get("cho_ngay"):  # vừa hỏi "bán chịu ngày nào": câu này là ngày bán thì ghi luôn
+            c_no["cho_ngay"] = False
+            d = doc_ngay_ban(cau, now)
+            if d is None:
+                tt["no_cho"] = None
+                if re.search(r"\d|hom|ngay|thang|nam", bo_dau(cau)):
+                    return self._kq(f"Dạ em chưa hiểu ngày bán nên chưa ghi khoản nợ này. {G} nhắn lại, ví dụ “{c_no['ten']} nợ "
+                                    f"{nv.tien(c_no['so_tien']).replace(' đồng', '')}” rồi chọn ngày nha.", [], vet, t0, [],
+                                    "sổ nợ (chờ ngày bán)", [("doc_ngay_ban", {}, dict(ten=c_no["ten"], so_tien=c_no["so_tien"]))], cau=cau)
+            else:
+                c_no.update(ngay=d if isinstance(d, date) else None, nam_truoc=d == "nam_truoc")
+                txt = self.xac_nhan_so_no(ma, now, tt)
+                return self._kq(txt, [], vet, t0, [dict(loai="ghi_no", tham_so=dict(ten=c_no["ten"]))], "sổ nợ (ngày bán)",
+                                [("so_no_khach – ghi bán chịu ngày khác", {}, dict(ten=c_no["ten"], so_tien=c_no["so_tien"],
+                                  ngay=str(d), nam=now.year, nam_ban=d.year if isinstance(d, date) else now.year - 1))], cau=cau)
 
         if tt["dang_gap_nv"]:
             return self._kq("_(Trợ lý đang tạm dừng vì {g} đang trao đổi với nhân viên. Bấm “Kết thúc trao đổi với nhân viên” để quay lại trợ lý.)_".format(g=g),
@@ -489,6 +577,7 @@ class TroLy:
             nut.append(dict(id="xac_thuc_app", nhan="✅ Đã xác thực trên app (mô phỏng)"))
         r = self._kq(an_toan.tra_lai_dinh_danh(txt, bang), nut, vet, t0, y_dinh,
                      f"{getattr(self.ai, 'ten', 'AI')} – tác tử gọi hàm ({ten_mh})", cac_lan_that, nguon_them, cau=cau)
+        r.update(getattr(cc, "gui_them", None) or {})
         if re.search(r"\[\s*(TEN|STK|TÊN)", r["tra_loi"], re.I):  # AI viết mã lạ/hỏng → không để mã lọt tới khách
             r["kiem_tra"]["so_lieu_khop_nguon"] = False
             r["kiem_tra"]["so_la"] = list(r["kiem_tra"].get("so_la") or []) + ["mã tên không trả lại được"]
@@ -555,6 +644,7 @@ class TroLy:
         g, G = h["goi"], viet_hoa(h["goi"])
         gd = self.gd[self.gd["ho"] == ma]
         doan, nut, ket_qua_ham, nguon_them = [], [], [], []
+        gui_them = {}  # tin gửi thêm sau câu trả lời (tin đòi nợ soạn sẵn, ảnh mã QR)
 
         # quyền khách cho trợ lý: mục khách đã tắt trong app → báo, không đọc/ghi phần đó (các ý khác vẫn trả lời)
         if any(y["loai"] in MUC_CUA_Y_DINH for y in ds_y_dinh):
@@ -573,13 +663,21 @@ class TroLy:
                     return self._kq("\n\n".join(doan), [], vet, t0, ds_y_dinh, nguon_yd, cau=cau)
                 ds_y_dinh = con
 
+        if self.btb and any(y["loai"] == "khoan_vay" for y in ds_y_dinh):  # bên thứ ba: ngân hàng chưa mở dữ liệu khoản vay
+            doan.append(KHONG_XEM_VAY_BTB.format(g=g, G=G))
+            vet.append(("4. Phạm vi dữ liệu", "Bên thứ ba chỉ được xem nhóm (b) Thông tư 64 (tài khoản, lịch sử giao dịch): "
+                                             "không có dữ liệu khoản vay."))
+            ds_y_dinh = [y for y in ds_y_dinh if y["loai"] != "khoan_vay"]
+            if not ds_y_dinh:
+                return self._kq("\n\n".join(doan), [], vet, t0, [dict(loai="khoan_vay")], nguon_yd, cau=cau)
+
         # tầng 3: hỏi khoản vay khi chưa xác thực -> giữ câu hỏi, nhắn mở app
         can_t3 = any(y["loai"] == "khoan_vay" for y in ds_y_dinh)
         con_hieu_luc = tt["xac_thuc_app_den"] and tt["xac_thuc_app_den"] > now
         if can_t3 and not con_hieu_luc:
             tt["cau_cho_xac_thuc"] = dict(y_dinh=ds_y_dinh, cau=cau)
             vet.append(("4. Phân tầng dữ liệu", "Tầng 3 (khoản vay) cần xác thực tách kênh: ngân hàng đẩy thông báo vào app, khách xác thực sinh trắc trong app. Trợ lý KHÔNG gửi link hay nút dẫn ra ngoài."))
-            txt = (f"Thông tin khoản vay cần {g} xác nhận trong app cho an toàn. {G} tự mở **app Ngân hàng Demo** trên điện thoại, "
+            txt = (f"Thông tin khoản vay cần {g} xác nhận trong app cho an toàn. {G} tự mở **app Ngân hàng A** trên điện thoại, "
                    f"em đã gửi sẵn một thông báo chờ xác nhận ở đó. Xác thực vân tay/khuôn mặt xong là em trả lời liền.")
             return self._kq(txt, [dict(id="xac_thuc_app", nhan="✅ Đã xác thực trên app (mô phỏng)")], vet, t0, ds_y_dinh, nguon_yd, cau=cau)
 
@@ -597,7 +695,7 @@ class TroLy:
                 if dac_biet:
                     doan.append(dac_biet)
                     continue
-                r = nv.tong_ket(gd, now, ky, ngay_hoi)
+                r = self._them_ghi_tay(nv.tong_ket(gd, now, ky, ngay_hoi), ma)
                 ket_qua_ham.append(("tong_ket", dict(ky=ky, ngay=str(ngay_hoi) if ngay_hoi else None), r))
                 if r.get("chua_co_du_lieu"):
                     doan.append(f"Dạ tài khoản của {g} chỉ có dữ liệu từ **{r['du_lieu_tu']}**, nên {r['mo_ta']} em chưa có số liệu ạ.")
@@ -608,7 +706,7 @@ class TroLy:
                                 f"{G} hỏi “sáng giờ bán được nhiêu” hoặc “hôm nay được bao nhiêu” nha.")
                     nguon_them.append(f"{now.hour} giờ {now.minute:02d}")
                 elif r["tang"] == 2 and not tt["xac_thuc_30_ngay"]:
-                    doan.append(f"Tổng {r['mo_ta']} là thông tin tầng 2: {g} cần xác thực lại trong app (lần gần nhất đã quá 30 ngày). {G} mở app Ngân hàng Demo xác thực xong hỏi lại em nha.")
+                    doan.append(f"Tổng {r['mo_ta']} là thông tin tầng 2: {g} cần xác thực lại trong app (lần gần nhất đã quá 30 ngày). {G} mở app Ngân hàng A xác thực xong hỏi lại em nha.")
                 else:
                     doan.append(self._m_tong_ket(r, g, G, bool(p.get("hoi_thue")),
                                                  bool(p.get("hoi_doanh_thu") or re.search(r"doanh (thu|so)", bo_dau(cau))),
@@ -621,7 +719,7 @@ class TroLy:
                     doan.append(dac_biet)
                 elif ky in nv.TANG_2 and not tt["xac_thuc_30_ngay"]:
                     doan.append(f"Thu chi theo tuần/tháng là thông tin tầng 2: {g} cần xác thực lại trong app (lần gần nhất đã quá 30 ngày). "
-                                f"{G} mở app Ngân hàng Demo xác thực xong hỏi lại em nha.")
+                                f"{G} mở app Ngân hàng A xác thực xong hỏi lại em nha.")
                 else:
                     r = dtn.dong_tien(ma, self.gd, now, ky, ngay_hoi, p.get("loai_chi"))
                     ket_qua_ham.append(("dong_tien (thu − chi qua tài khoản, chỉ đọc)",
@@ -665,6 +763,17 @@ class TroLy:
                 doan.append(txt)
                 nut += n2
                 ket_qua_ham += kqh
+            elif loai == "tra_hang":
+                txt, n2, kqh = self._de_xuat_tra_hang(p, ma, now, tt, g, G)
+                doan.append(txt)
+                nut += n2
+                ket_qua_ham += kqh
+            elif loai == "nhac_no":
+                txt, n2, kqh, them_ = self._de_xuat_nhac_no(p, ma, now, tt, g, G)
+                doan.append(txt)
+                nut += n2
+                ket_qua_ham += kqh
+                gui_them.update(them_)
             elif loai == "khoan_vay":
                 hoi = p.get("hoi") or "ky_tra_toi"
                 r = nv.thong_tin_vay(ma, now.date(), hoi, p.get("so_ngay_tre"))
@@ -739,17 +848,20 @@ class TroLy:
                 ket_qua_ham.append(("dat_bao_tien_vao (cài đặt tin chủ động, không phải giao dịch)", dict(nguong=p.get("nguong")), r))
                 doan.append(self._m_bao_tien(r, g, G))
             elif loai == "menu":
-                txt_menu = dv.danh_muc(g)
+                txt_menu = dv.danh_muc(g, self.btb)
                 nguon_them.append(txt_menu)
                 doan.append(txt_menu)
             elif loai == "chuyen_tien":
-                doan.append(f"Dạ, em **không chuyển tiền được trong Zalo** để giữ an toàn cho {g}. {G} mở **app Ngân hàng Demo** để chuyển nhé. "
+                doan.append(f"Dạ, em **không chuyển tiền được trong Zalo** để giữ an toàn cho {g}. {G} mở **app Ngân hàng A** để chuyển nhé. "
                             f"Nếu cần, em đặt lời nhắc chuyển khoản giúp {g} (ví dụ: “thứ Sáu nhắc trả mối rau 3 triệu”).")
             elif loai == "bao_mat":
-                doan.append(f"⚠️ Ngân hàng Demo **không bao giờ** hỏi mật khẩu, mã OTP hay mã xác thực, kể cả qua Zalo. Ai hỏi những thông tin này là lừa đảo — {g} đừng cung cấp nha.")
+                doan.append(f"⚠️ Ngân hàng A **không bao giờ** hỏi mật khẩu, mã OTP hay mã xác thực, kể cả qua Zalo. Ai hỏi những thông tin này là lừa đảo — {g} đừng cung cấp nha.")
             elif loai == "han_muc_vay":
                 doan.append(f"Dạ, hạn mức vay phải do cán bộ tín dụng thẩm định nên em không ước tính và không hứa được duyệt. {G} muốn em hẹn cán bộ tín dụng gọi tư vấn không ạ?")
                 nut.append(dict(id="hen_can_bo", nhan="📅 Hẹn cán bộ tín dụng"))
+            elif loai == "tu_van_thue" and self.btb:
+                doan.append(f"Dạ em không thay cơ quan thuế được, nhưng em ước tính được doanh thu năm và số thuế theo tiền hàng em thấy: "
+                            f"{g} nhắn **thuế năm nay**. Khai và nộp thuế thì {g} làm trên **eTax Mobile** hoặc hỏi cơ quan thuế nơi kinh doanh.")
             elif loai == "tu_van_thue":
                 doan.append(f"Dạ em không tư vấn thuế. {G} xem và khai thuế trên ứng dụng **eTax Mobile** của cơ quan thuế, hoặc hỏi cơ quan thuế nơi kinh doanh. Em có thể cho {g} xem tổng tiền vào tài khoản để tham khảo.")
             elif loai in ("gap_nhan_vien", "ngoai_pham_vi"):
@@ -769,7 +881,9 @@ class TroLy:
         txt = "\n\n".join(x for x in doan if x)
         if not txt.strip():  # không để khách nhận bong bóng rỗng
             txt = f"Dạ em chưa rõ ý {g}. {G} nói lại giúp em, hoặc nhắn “gặp nhân viên” để em chuyển người hỗ trợ nha."
-        return self._kq(txt, nut, vet, t0, ds_y_dinh, nguon_yd, ket_qua_ham, nguon_them, cau=cau)
+        r = self._kq(txt, nut, vet, t0, ds_y_dinh, nguon_yd, ket_qua_ham, nguon_them, cau=cau)
+        r.update(gui_them)
+        return r
 
     def _kq(self, txt, nut, vet, t0, y_dinh, nguon_yd="", ket_qua_ham=None, nguon_them=None, cau=""):
         """Bước 5: bỏ mọi đường link, rồi kiểm tra MỌI con số trong câu trả lời có nguồn: kết quả hàm nghiệp vụ,
@@ -798,18 +912,30 @@ class TroLy:
             if r["so_khop"] == 0:
                 s = f"**Chưa có** {g} ơi. Trong {r['mo_ta']} chưa có khoản {st} nào vào."
                 if r["gan_nhat"]:
-                    s += f" Khoản gần nhất là **{nv.tien(r['gan_nhat']['so_tien'])} lúc {r['gan_nhat']['gio']}**."
+                    s += f" Khoản gần nhất là **{nv.tien(r['gan_nhat']['so_tien'])} lúc {r['gan_nhat']['gio']}**" + (
+                        f" (vào {r['gan_nhat']['ngan_hang']})." if r["gan_nhat"].get("ngan_hang") else ".")
                 s += f"\n\n_Em tra theo số tiền và giờ, không theo tên (khách có thể chuyển bằng tài khoản người nhà). Nếu khách đưa bill mà chưa thấy tiền, {g} cẩn thận bill giả nha._"
                 return s
-            ds = "; ".join(f"lúc {k['gio']} từ {k['nguoi']}" for k in r["cac_khoan"])
+            ds = "; ".join(f"lúc {k['gio']} từ {k['nguoi']}" + (f" (vào {k['ngan_hang']})" if k.get("ngan_hang") else "")
+                           for k in r["cac_khoan"])
             return f"**Có rồi** {g}: {r['so_khop']} khoản {st} vào trong {r['mo_ta']} — {ds}."
         if r["so_khop"] == 0:
             s = f"Trong {r['mo_ta']} chưa có khoản tiền vào nào."
             if r["gan_nhat"]:
                 s += f" Khoản gần nhất là {nv.tien(r['gan_nhat']['so_tien'])} lúc {r['gan_nhat']['gio']}."
             return s
-        ds = "\n".join(f"- {k['gio']}: **{nv.tien(k['so_tien'])}** – {k['nguoi']}" for k in r["cac_khoan"][:5])
+        ds = "\n".join(f"- {k['gio']}: **{nv.tien(k['so_tien'])}** – {k['nguoi']}" + (f" · {k['ngan_hang']}" if k.get("ngan_hang") else "")
+                       for k in r["cac_khoan"][:5])
         return f"Trong {r['mo_ta']} có **{r['so_khop']} khoản** tiền vào, tổng **{nv.tien(r['tong_khop'])}**. Mấy khoản gần nhất:\n{ds}"
+
+    KY_BUOI = {"sang_nay", "chieu_nay"}  # kỳ nửa ngày: tiền mặt, tiền ví ghi theo NGÀY nên không chia được theo buổi
+
+    def _them_ghi_tay(self, r, ma):
+        """Gắn tiền mặt, tiền ví chủ hộ tự ghi trong kỳ (theo ngày) vào kết quả tổng kết (bên thứ ba)."""
+        if self.btb and self.ghi_tay and ma and r.get("khoang") and r.get("ky") not in self.KY_BUOI:
+            r["ghi_tay"] = nv.ghi_tay_trong_ky(self.ghi_tay(ma), *r["khoang"])
+            r["ghi_tay"]["ban_duoc_ca_tu_ghi"] = r["tong"] + r["ghi_tay"]["doanh_thu"]  # số cộng có trong kết quả hàm (kiểm số)
+        return r
 
     def _m_tong_ket(self, r, g, G, hoi_thue, hoi_doanh_thu=False, ky_so_voi=None, now=None, cau_kt=None):
         tien = nv.tien if r["tang"] == 1 else nv.tien_lam_tron
@@ -833,18 +959,57 @@ class TroLy:
                             + (f" Em so với {r['mo_ta_ss']} cho cân._" if r["chenh_pt"] is not None else "_"))
         if r["gio_dong"] is not None and r["tang"] == 1:
             s += f" Đông khách nhất khoảng {r['gio_dong']}–{r['gio_dong_den']} giờ."
+        if self.btb and len(r.get("theo_ngan_hang") or []) > 1 and r["tong"]:
+            s += "\nTrong đó: " + " · ".join(f"{x['ngan_hang']} **{tien(x['tong'])}**" for x in r["theo_ngan_hang"]) + "."
         s += ghi_lech
+        gt = r.get("ghi_tay") or {}
+        if self.btb and any(gt.get(k) for k in ("tien_mat", "tien_vi", "ban_chiu", "no_cu", "tra_hang", "anh_nh")):
+            s += (f"\n\nTính cả phần {g} tự ghi thì {r['mo_ta']} bán được **{tien(r['tong'] + gt['doanh_thu'])}**:"
+                  f"\n• Qua ngân hàng em đang xem: {tien(r['tong'])}"
+                  + (f"\n• Tiền ví {g} báo: {tien(gt['tien_vi'])}" if gt.get("tien_vi") else "")
+                  + (f"\n• Tiền mặt {g} ghi: {tien(gt['tien_mat'])}" if gt.get("tien_mat") else "")
+                  + (f"\n• Bán chịu (ghi sổ nợ, chưa thu tiền): {tien(gt['ban_chiu'])}" if gt.get("ban_chiu") else "")
+                  + (f"\n• Nợ cũ khách trả (lúc bán chưa tính): {tien(gt['no_cu'])}" if gt.get("no_cu") else "")
+                  + (f"\n• Ngân hàng chưa nối ({g} gửi ảnh): {tien(gt['anh_nh'])}" if gt.get("anh_nh") else "")
+                  + (f"\n• Trừ hàng khách trả lại: −{tien(gt['tra_hang'])}" if gt.get("tra_hang") else ""))
+        tn = r.get("thu_no") or {}
+        if self.btb and tn.get("so"):
+            s += (f"\n\n_Có {tien(tn['tong'])} khách chuyển khoản trả nợ ({tn['so']} khoản): em không cộng ở dòng ngân hàng để khỏi tính "
+                  f"2 lần – bán chịu đã tính lúc bán" + (", nợ cũ em cộng ở dòng “nợ cũ khách trả”" if gt.get("no_cu") else "") + "._")
+        rv = r.get("rut_vi_cho") or {}
+        if self.btb and rv.get("so"):
+            s += (f"\n\n_Có {tien(rv['tong'])} {g} rút từ ví về (lúc {', '.join(rv['luc'][:3])}). Đây là tiền đã nằm trong ví, không "
+                  f"phải khoản bán mới, nên em không cộng vào đây; tiền bán qua ví em tính theo các lần {g} báo. Nhắn **xem khoản chưa rõ** "
+                  f"để báo em khoản đó {g} đã báo chưa._")
+        nt = r.get("nop_tm_cho") or {}
+        if self.btb and nt.get("so"):
+            s += (f"\n\n_Có {tien(nt['tong'])} {g} nộp tiền mặt vào tài khoản (lúc {', '.join(nt['luc'][:3])}). Đây là tiền mặt đã bán "
+                  f"từ trước, không phải khoản bán mới, nên em không cộng vào đây; tiền mặt em tính theo các lần {g} ghi. Nhắn **xem "
+                  f"khoản chưa rõ** để báo em khoản đó {g} đã ghi chưa._")
+        if self.btb and r.get("co_san"):
+            s += (f"\n\n_Tiền sàn TMĐT trả về trong kỳ ({tien(r['san_ky']['tong'])}) em để riêng, không cộng vào đây vì sàn trả theo tuần "
+                  f"cho đơn đã bán trước đó; khi tính thuế năm em vẫn cộng vì đó là doanh thu._")
         if r["so_khoan_loai_ra"]:
-            s += f"\n\n_Em đã không tính {r['so_khoan_loai_ra']} khoản có mã nội bộ (giải ngân, tự chuyển cùng ngân hàng, hoàn tiền)._"
+            if self.btb:
+                s += (f"\n\n_Em đã không tính {r['so_khoan_loai_ra']} khoản không phải tiền hàng (giải ngân, {g} tự chuyển giữa "
+                      f"các tài khoản, hoàn tiền"
+                      + (f", tiền cá nhân {g} đã đánh dấu" if r.get("co_ca_nhan") else "") + ")._")
+            else:
+                s += f"\n\n_Em đã không tính {r['so_khoan_loai_ra']} khoản có mã nội bộ (giải ngân, tự chuyển cùng ngân hàng, hoàn tiền)._"
         if r.get("du_lieu_tu"):
             s += f"\n\n_Tài khoản có dữ liệu từ {r['du_lieu_tu']}, nên em chỉ tính từ ngày đó._"
         if r["tang"] == 2:
             s += "\n\n_Số đã làm tròn; đây là tiền vào tài khoản kinh doanh để tham khảo, không phải doanh thu._"
+            if self.btb:
+                s += f"\n_Muốn biết khoản nào là tiền hàng, khoản nào không, {g} nhắn **tách tiền hàng**._"
         elif hoi_doanh_thu:
             s += (f"\n\n_Đây là tiền khách **chuyển khoản** vào tài khoản. Tiền mặt em không thấy, nên doanh thu thật của {g} "
                   f"sẽ cao hơn số này._")
-        if hoi_thue:
-            s += (f"\n\n📌 Về thuế: con số này **chỉ là tiền vào tài khoản tại Ngân hàng Demo**, chưa gồm tiền mặt và tài khoản khác, "
+        if hoi_thue and self.btb:
+            s += (f"\n\n📌 Về thuế: con số này **chỉ là tiền vào các tài khoản {g} cho em xem**, chưa gồm tiền mặt và tài khoản chưa kết nối, "
+                  f"nên chưa phải doanh thu tính thuế. Em không so với ngưỡng thuế và không tư vấn thuế; {g} kiểm tra trên ứng dụng **eTax Mobile** của cơ quan thuế nha.")
+        elif hoi_thue:
+            s += (f"\n\n📌 Về thuế: con số này **chỉ là tiền vào tài khoản tại Ngân hàng A**, chưa gồm tiền mặt và tài khoản khác, "
                   f"nên chưa phải doanh thu tính thuế. Em không so với ngưỡng thuế và không tư vấn thuế; {g} kiểm tra trên ứng dụng **eTax Mobile** của cơ quan thuế nha.")
         return s
 
@@ -920,12 +1085,15 @@ class TroLy:
             h = r["co_the_da_tra"][0]
             s += (f"\n\n💡 Có khoản **{h['so_tien_hien_thi']}** vào lúc {h['luc']} ngày {h['ngay']} (từ {h['nguoi_chuyen_da_che']}) — "
                   f"đúng bằng số **{h['ten']}** còn nợ. Có phải {h['ten']} trả không ạ?")
-            tt["no_goi_y"] = dict(ten=h["ten"])
+            tt["no_goi_y"] = dict(ten=h["ten"], so_tien=h.get("so_tien"), ma_gd=h.get("ma_gd"), ma_nh=h.get("ma_nh"))
             nut = [dict(id="gach_no_goi_y", nhan=f"✅ Đúng, gạch nợ {h['ten']}"), dict(id="bo_qua_goi_y_no", nhan="Không phải")]
         return s + "\n\n_Sổ nợ chỉ để {g} ghi nhớ, không phải giao dịch tiền. Ghi thêm: “anh Tư nợ 150 ngàn”; gạch: “chị Ba trả rồi”._".format(g=g), nut
 
     def _de_xuat_so_no(self, loai, p, ma, now, tt, g, G):
-        """Ghi tạm việc ghi/gạch nợ, đọc lại cho chủ hộ xác nhận (giống lời nhắc). Trả (câu, nút, kết quả hàm)."""
+        """Ghi tạm việc ghi/gạch nợ, đọc lại cho chủ hộ xác nhận (giống lời nhắc). Trả (câu, nút, kết quả hàm).
+        Bên thứ ba có sổ Xì Mi: ghi nợ = BÁN CHỊU → hỏi bán hôm nay hay ngày khác (doanh thu tính ngày bán); gạch nợ → hỏi khách trả
+        tiền mặt hay chuyển khoản (chuyển khoản thì đánh dấu khoản tiền vào là "khách trả nợ" để không cộng doanh thu lần nữa) hoặc
+        ghi nhầm (bỏ luôn phần doanh thu bán chịu đã cộng)."""
         ten = p.get("ten")
         ten = (re.sub(r"\s+", " ", ten).strip()[:40].strip() or None) if isinstance(ten, str) else None
         st = p.get("so_tien")
@@ -952,6 +1120,12 @@ class TroLy:
                       sau_khi_ghi=(cu["con_lai"] if cu else 0) + int(st))
             if cu:
                 s += f". {cu['ten']} đang nợ sẵn **{nv.tien(cu['con_lai'])}**, ghi thêm thành **{nv.tien(kq['sau_khi_ghi'])}**"
+            if self.noi_doanh_thu:
+                s += (f".\nBán chịu vẫn là **doanh thu của ngày bán** (dù chưa thu tiền), nên em cộng {nv.tien(st)} vào doanh thu "
+                      f"**hôm nay**; lúc {tt['no_cho']['ten']} trả, em không cộng lần nữa. Đúng không ạ?")
+                return (s, [dict(id="xac_nhan_no", nhan="✅ Đúng, bán hôm nay"),
+                            dict(id="ghi_no_ngay_khac", nhan="📅 Nợ cũ – bán ngày khác"), dict(id="huy_no_cho", nhan="✖️ Thôi")],
+                        [("so_no_khach – ghi tạm bán chịu (chờ xác nhận, không phải giao dịch tiền)", dict(ten=ten, so_tien=st), kq)])
             return (s + ". Đúng không ạ?", [dict(id="xac_nhan_no", nhan="✅ Đúng, ghi vào sổ"), dict(id="huy_no_cho", nhan="✖️ Thôi")],
                     [("so_no_khach – ghi tạm (chờ xác nhận, không phải giao dịch tiền)", dict(ten=ten, so_tien=st), kq)])
         if not ten:
@@ -966,27 +1140,208 @@ class TroLy:
         con_lai = x["con_lai"] - gach
         tt["no_cho"] = dict(hanh_dong="gach", ten=x["ten"], so_tien=gach)
         s = f"📒 Gạch nợ **{x['ten']}**: trả **{nv.tien(gach)}**" + (f", còn nợ **{nv.tien(con_lai)}**" if con_lai else ", **hết nợ**")
+        T = viet_hoa(x["ten"])
         if st and int(st) > x["con_lai"]:
             s += f" ({x['ten']} chỉ còn nợ {nv.tien(x['con_lai'])} nên em gạch bấy nhiêu)"
         kq = dict(ten=x["ten"], dang_no=x["con_lai"], gach=gach, con_lai=con_lai)
+        if self.noi_doanh_thu:
+            s += (f". {T} trả **tiền mặt** hay **chuyển khoản**? (Chuyển khoản thì em đánh dấu khoản tiền vào đó là trả nợ, "
+                  f"không cộng doanh thu lần nữa.) Ghi nhầm thì chọn bỏ khoản nợ.")
+            return (s, [dict(id="xac_nhan_no", nhan="✅ Trả tiền mặt"), dict(id="gach_ck", nhan="✅ Trả chuyển khoản"),
+                        dict(id="gach_nham", nhan="✏️ Ghi nhầm – bỏ khoản nợ"), dict(id="huy_no_cho", nhan="✖️ Thôi")],
+                    [("so_no_khach – gạch tạm (chờ xác nhận)", dict(ten=ten, so_tien=st), kq)])
         return (s + ". Đúng không ạ?", [dict(id="xac_nhan_no", nhan="✅ Đúng, gạch nợ"), dict(id="huy_no_cho", nhan="✖️ Thôi")],
                 [("so_no_khach – gạch tạm (chờ xác nhận)", dict(ten=ten, so_tien=st), kq)])
 
-    def xac_nhan_so_no(self, ma, now, tt):
+    def _tim_khoan_tra_no(self, ma, so_tien, now, so_ngay=7, sau=None):
+        """Khoản tiền vào (chưa được chủ hộ đánh dấu) đúng số tiền, trong 7 ngày qua và SAU lúc ghi nợ (`sau`), gần nhất trước → dòng
+        giao dịch hoặc None."""
+        gd = self.gd[self.gd["ho"] == ma]
+        if not len(gd) or "ma_gd" not in gd:
+            return None
+        v = gd[(gd["loai"] == "ban_hang") & (gd["so_tien"] == int(so_tien)) & (gd["thoi_gian"] <= now)
+               & (gd["thoi_gian"] > max(now - timedelta(days=so_ngay), sau or datetime.min))]
+        if "xac_nhan" in v:
+            v = v[v["xac_nhan"] != "chu_ho"]
+        return v.sort_values("thoi_gian").iloc[-1] if len(v) else None
+
+    def _danh_dau_tra_no(self, ma, ma_gd, ten, ma_nh=None):
+        if self.gan_nhan and ma_gd:
+            self.gan_nhan(ma, "thu_no", ma_gd=str(ma_gd), mo_ta=f"{ten} trả nợ", ma_nh=ma_nh or None)
+            return True
+        return False
+
+    def xac_nhan_so_no(self, ma, now, tt, cach="tien_mat"):
+        """Lưu việc ghi/gạch nợ chủ hộ vừa xác nhận. cach (gạch nợ): tien_mat | chuyen_khoan | nham (ghi nhầm)."""
         g = HO_MAU[ma]["goi"]
         c = tt.get("no_cho")
         if not c:
             return "Việc ghi sổ nợ này đã được xử lý rồi ạ."
         tt["no_cho"] = None
         if c["hanh_dong"] == "ghi":
-            x, _ = self.sua_so_no(ma, tt, now, lambda ds: dtn.ghi_no(ds, c["ten"], c["so_tien"], now, c.get("ghi_chu")))
-            return (f"✅ Đã ghi: **{x['ten']}** còn nợ **{nv.tien(x['con_lai'])}**. Khi có khoản tiền vào đúng bằng số này, "
-                    f"em sẽ hỏi {g} có phải {x['ten']} trả không.")
+            ngay_ban = c.get("ngay") if isinstance(c.get("ngay"), date) else now.date()
+            nam_truoc = bool(c.get("nam_truoc"))
+            x, _ = self.sua_so_no(ma, tt, now, lambda ds: dtn.ghi_no(ds, c["ten"], c["so_tien"], now, c.get("ghi_chu"),
+                                                                    ngay_ban=None if nam_truoc else ngay_ban.isoformat()))
+            s = f"✅ Đã ghi: **{x['ten']}** còn nợ **{nv.tien(x['con_lai'])}**."
+            if self.noi_doanh_thu and not nam_truoc:
+                self.so_xm.ghi_ban_chiu(ma, ngay_ban, int(c["so_tien"]), x["ten"], ma_no=x["id"], ghi_chu=c.get("ghi_chu") or "")
+                s += (f" Em đã cộng **{nv.tien(c['so_tien'])}** vào doanh thu ngày **{ngay_ban:%d/%m/%Y}** (bán chịu)"
+                      + (f" – doanh thu năm {ngay_ban.year}, không phải năm nay" if ngay_ban.year != now.year else "") + ".")
+            elif self.noi_doanh_thu:
+                s += f" Bán từ năm trước nên doanh thu thuộc năm trước: em **không** cộng vào doanh thu năm {now.year}."
+            return s + f" Khi có khoản tiền vào đúng bằng số này, em sẽ hỏi {g} có phải {x['ten']} trả không."
+        if cach == "nham":
+            x0 = dtn.tim_no(self.doc_so_no(ma, tt, now), c["ten"])
+            if not x0:
+                return f"Em không còn thấy {c['ten']} trong sổ nợ ạ."
+            bo_dt = self.so_xm.bo_ban_chiu(ma, x0["id"], c["so_tien"]) if self.noi_doanh_thu else 0
+            x, bot = self.sua_so_no(ma, tt, now, lambda ds: dtn.bot_no(ds, c["ten"], c["so_tien"], now,
+                                                                     giam_chua_tinh=c["so_tien"] - bo_dt))
+            if not x:
+                return f"Em không còn thấy {c['ten']} trong sổ nợ ạ."
+            return (f"✏️ Đã bỏ **{nv.tien(bot)}** khỏi sổ nợ của **{x['ten']}** (ghi nhầm)"
+                    + (f" và trừ **{nv.tien(bo_dt)}** đã cộng vào doanh thu bán chịu" if bo_dt else "") + ". "
+                    + (f"Còn nợ **{nv.tien(x['con_lai'])}**." if x["con_lai"] else f"{x['ten']} không còn nợ."))
         x, gach = self.sua_so_no(ma, tt, now, lambda ds: dtn.tra_no(ds, c["ten"], c["so_tien"], now))
         if not x:
             return f"Em không còn thấy {c['ten']} trong sổ nợ ạ."
-        return (f"✅ Đã gạch {nv.tien(gach)} cho **{x['ten']}**. " +
-                (f"Còn nợ **{nv.tien(x['con_lai'])}**." if x["con_lai"] else f"{x['ten']} **hết nợ** rồi {g} nha."))
+        s = (f"✅ Đã gạch {nv.tien(gach)} cho **{x['ten']}**. " +
+             (f"Còn nợ **{nv.tien(x['con_lai'])}**." if x["con_lai"] else f"{viet_hoa(x['ten'])} **hết nợ** rồi {g} nha."))
+        if not self.noi_doanh_thu:
+            return s
+        tinh = int((x["lich_su"][-1] or {}).get("tinh_khi_tra") or 0)
+        if tinh:  # nợ cũ ghi trước khi dùng Xì Mi: lúc bán chưa tính → tính doanh thu vào ngày trả
+            self.so_xm.ghi_no_cu(ma, now.date(), tinh, x["ten"], ma_no=x["id"])
+            s += (f"\n📒 Khoản nợ này ghi từ trước khi {g} dùng em nên lúc bán chưa tính doanh thu: em cộng **{nv.tien(tinh)}** vào "
+                  f"doanh thu **hôm nay**.")
+        if c.get("mo_phong"):
+            return s
+        if cach == "chuyen_khoan":
+            k = None
+            if c.get("ma_gd"):
+                k = dict(ma_gd=c["ma_gd"], ma_nh=c.get("ma_nh"), thoi_gian=c.get("luc"))
+            else:
+                r = self._tim_khoan_tra_no(ma, gach, now, sau=dtn.luc_ghi_cuoi(x, now))
+                if r is not None:
+                    k = dict(ma_gd=r["ma_gd"], ma_nh=r.get("ma_nh"), thoi_gian=r["thoi_gian"])
+            if k and self._danh_dau_tra_no(ma, k["ma_gd"], x["ten"], k.get("ma_nh")):
+                luc = k.get("thoi_gian")
+                mo_ta = f" lúc {nv.gio(luc)} ngày {luc:%d/%m}" if isinstance(luc, (datetime, )) or hasattr(luc, "strftime") else ""
+                s += (f"\n💳 Em đã đánh dấu khoản **{nv.tien(gach)}**{mo_ta} là {x['ten']} trả nợ: **không cộng doanh thu lần nữa**"
+                      f"{' (phần chưa tính em đã cộng ở trên)' if tinh else ' (đã tính lúc bán chịu)'}. Không phải khoản đó thì {g} nhắn "
+                      f"**sửa khoản {nv.tien(gach).replace(' đồng', '')}** để đổi lại.")
+            else:
+                self.so_xm.them_cho_thu_no(ma, x["ten"], gach, now.date())
+                s += (f"\n💳 Em chưa thấy khoản {nv.tien(gach)} nào vào trong 7 ngày qua. Khi tiền về em sẽ hỏi {g} có phải "
+                      f"{x['ten']} trả không, để khỏi cộng doanh thu 2 lần.")
+        else:
+            s += f"\n💵 Tiền mặt trả nợ: em **không cộng doanh thu** nữa (đã tính lúc bán chịu)." if not tinh else ""
+        return s
+
+    # ---------------- khách trả hàng (hàng bán bị trả lại không tính doanh thu – Nghị định 68/2026 Điều 5 khoản 1) ----------------
+    def _de_xuat_tra_hang(self, p, ma, now, tt, g, G):
+        """Ghi tạm khách trả hàng, đọc lại chờ xác nhận. Khách đang nợ → hỏi hoàn tiền hay bớt vào nợ. Trả (câu, nút, kết quả hàm)."""
+        if not self.noi_doanh_thu:
+            return (f"Dạ phần ghi khách trả hàng em làm trong Xì Mi trên Zalo, nơi em tính doanh thu {g} nha.", [], [])
+        ten = p.get("ten")
+        ten = (re.sub(r"\s+", " ", ten).strip()[:40].strip() or None) if isinstance(ten, str) else None
+        st = tac_tu._so(p.get("so_tien"))
+        if not st:
+            return (f"Dạ khách trả lại hàng **bao nhiêu tiền** {g}? Nhắn kiểu “{ten or 'chị Ba'} trả lại hàng 100 ngàn” giúp em nha.",
+                    [], [("hỏi lại số tiền trả hàng", {}, dict(vi_du="trả lại hàng 100 ngàn"))])
+        if not 1_000 <= st <= 500_000_000:
+            return (f"Dạ số tiền {nv.tien(st)} nghe chưa đúng {g} ơi, {g} nói lại giúp em nha.", [],
+                    [("kiểm tra số tiền trả hàng", {}, dict(so_tien=st))])
+        x = dtn.tim_no(self.doc_so_no(ma, tt, now), ten) if ten else None
+        tt["tra_hang_cho"] = dict(ten=x["ten"] if x else ten, so_tien=int(st))
+        ai = f"**{tt['tra_hang_cho']['ten']}**" if ten else "khách"
+        s = (f"↩️ Em ghi: {ai} **trả lại hàng {nv.tien(st)}**. Hàng bán bị trả lại không tính doanh thu nên em **trừ {nv.tien(st)}** "
+             f"khỏi doanh thu hôm nay. (Đổi hàng cùng giá thì không cần ghi.)")
+        kq = dict(ten=tt["tra_hang_cho"]["ten"], so_tien=int(st), dang_no=x["con_lai"] if x else 0)
+        if x:
+            s += f"\n{x['ten']} đang nợ **{nv.tien(x['con_lai'])}**: {g} **hoàn tiền** cho khách hay **bớt vào nợ**?"
+            return (s, [dict(id="xac_nhan_tra_hang", nhan="✅ Đã hoàn tiền cho khách"),
+                        dict(id="tra_hang_bot_no", nhan=f"📒 Bớt vào nợ {x['ten']}"), dict(id="huy_tra_hang", nhan="✖️ Thôi")],
+                    [("tra_hang – ghi tạm (chờ xác nhận, không phải giao dịch tiền)", dict(ten=ten, so_tien=st), kq)])
+        return (s + " Đúng không ạ?", [dict(id="xac_nhan_tra_hang", nhan="✅ Đúng, ghi trả hàng"), dict(id="huy_tra_hang", nhan="✖️ Thôi")],
+                [("tra_hang – ghi tạm (chờ xác nhận, không phải giao dịch tiền)", dict(ten=ten, so_tien=st), kq)])
+
+    def xac_nhan_tra_hang(self, ma, now, tt, bot_no=False):
+        c = tt.get("tra_hang_cho")
+        if not c or not self.noi_doanh_thu:
+            return "Việc ghi trả hàng này đã được xử lý rồi ạ."
+        tt["tra_hang_cho"] = None
+        st, chua_tinh, s_no = int(c["so_tien"]), 0, ""
+        ma_no = None
+        if bot_no and c.get("ten"):
+            x0 = dtn.tim_no(self.doc_so_no(ma, tt, now), c["ten"])
+            if x0:
+                ma_no = x0["id"]
+                chua_tinh = min(st, x0["con_lai"], dtn.chua_tinh(x0))  # phần nợ chưa tính doanh thu: bớt không trừ
+                x, bot = self.sua_so_no(ma, tt, now, lambda ds: dtn.bot_no(ds, c["ten"], st, now, giam_chua_tinh=chua_tinh,
+                                                                         ly_do="tra_hang"))
+                if x:
+                    s_no = (f" Đã bớt **{nv.tien(bot)}** vào nợ của {x['ten']}: "
+                            + (f"còn nợ **{nv.tien(x['con_lai'])}**." if x["con_lai"] else "hết nợ."))
+                    if st > bot:
+                        s_no += f" Phần dư {nv.tien(st - bot)} {HO_MAU[ma]['goi']} hoàn tiền cho khách."
+        tru = st - chua_tinh
+        if tru > 0:
+            self.so_xm.ghi_tra_hang(ma, now.date(), tru, ten=c.get("ten") or "", ma_no=ma_no)
+        s = " ".join(x for x in (
+            f"✅ Đã ghi trả hàng **{nv.tien(st)}**" + (f" của {c['ten']}" if c.get("ten") else "") + ".",
+            f"Doanh thu hôm nay trừ **{nv.tien(tru)}**." if tru else "",
+            f"({nv.tien(chua_tinh)} nằm trong nợ cũ chưa tính doanh thu nên không phải trừ.)" if chua_tinh else "",
+            s_no.strip()) if x)
+        return s
+
+    # ---------------- tin đòi nợ soạn sẵn + mã QR đúng số tiền (chủ hộ TỰ gửi cho khách; Xì Mi không nhắn khách) ----------------
+    def _de_xuat_nhac_no(self, p, ma, now, tt, g, G):
+        """Trả (câu, nút, kết quả hàm, phần gửi thêm). Phần gửi thêm: dict(tin_rieng=[tin để chuyển tiếp cho khách],
+        anh=dict(urls=[ảnh QR, thử lần lượt], chu_thich, du_phong)) – kênh Zalo gửi sau câu trả lời."""
+        ds = [x for x in self.doc_so_no(ma, tt, now) if x["con_lai"] > 0]
+        ten = p.get("ten") if isinstance(p.get("ten"), str) else None
+        x = dtn.tim_no(ds, ten) if ten else (ds[0] if len(ds) == 1 else None)
+        if not x:
+            if not ds:
+                return (f"Dạ sổ nợ của {g} đang trống, chưa có ai để nhắc ạ.", [], [], {})
+            ten_ds = ", ".join(y["ten"] for y in ds[:6])
+            return ((f"Em không thấy **{ten}** trong sổ nợ. " if ten else "") + f"{G} muốn nhắc ai: {ten_ds}? Nhắn kiểu "
+                    f"“nhắc {ds[0]['ten']} trả nợ” nha.", [], [("so_no_khach (chỉ đọc)", {}, dict(so_nguoi=len(ds)))], {})
+        tk = self.tk_qr(ma) if self.tk_qr else None
+        ghi_chu = "TRA NO " + dtn.chuan_ten(x["ten"]).upper()
+        kq = dict(ten=x["ten"], con_no=x["con_lai"], tu_ngay=x["ngay_ghi"], noi_dung_chuyen_khoan=ghi_chu)
+        lay = f"khoản lấy hàng từ ngày {x['ngay_ghi'][:5]}" + (f" ({x['ghi_chu']})" if x.get("ghi_chu") else "")
+        goi_khach = x["ten"][:1].upper() + x["ten"][1:]
+        if tk:
+            kq.update(ngan_hang=tk["ten_nh"], so_tai_khoan=tk["stk"], chu_tai_khoan=tk.get("ten") or "")
+            tin = (f"{goi_khach} ơi, {lay} còn **{nv.tien(x['con_lai'])}** nha. {goi_khach} chuyển giúp vào **{tk['ten_nh']} {tk['stk']}**"
+                   + (f" – {tk['ten']}" if tk.get("ten") else "") + f", nội dung **{ghi_chu}**, hoặc quét mã QR gửi kèm (đã có sẵn số "
+                   f"tiền). Cảm ơn {x['ten'].split()[0]} nhiều!")
+        else:
+            tin = f"{goi_khach} ơi, {lay} còn **{nv.tien(x['con_lai'])}** nha. Khi nào tiện {x['ten'].split()[0]} gửi giúp. Cảm ơn nhiều!"
+        s = (f"📨 Em soạn sẵn tin nhắc **{x['ten']}** trả **{nv.tien(x['con_lai'])}** ngay dưới đây" + (" kèm **mã QR có sẵn số tiền**"
+             if tk else "") + f". {G} bấm giữ tin (và ảnh mã) → **Chuyển tiếp** cho {x['ten']} nha – em không tự nhắn khách.")
+        if tk:
+            s += (f"\nNội dung **{ghi_chu}** điền sẵn trong mã: khi tiền về, em nhận ra {x['ten']} trả nợ để gạch sổ và không cộng "
+                  f"doanh thu lần nữa.")
+            if tk.get("gia_lap"):
+                s += "\n_(Bản demo: tài khoản ngân hàng giả lập nên mã chỉ để xem, app ngân hàng thật không chuyển được.)_"
+        if not self.btb:  # app ngân hàng (không có kênh gửi tin riêng): đưa tin soạn sẵn vào ngay câu trả lời
+            return s + "\n\n" + tin, [], [("so_no_khach – soạn tin nhắc trả nợ (chủ hộ tự gửi)", dict(ten=ten), kq)], {}
+        them = dict(tin_rieng=[tin])
+        if tk:
+            try:
+                import ma_qr
+                chuoi = ma_qr.chuoi_vietqr(tk["bin"], tk["stk"], ghi_chu, so_tien=int(x["con_lai"]))
+                them["anh"] = dict(urls=ma_qr.url_anh_qr(chuoi), chu_thich=f"Mã QR trả nợ {nv.tien(x['con_lai'])} – {ghi_chu}",
+                                   du_phong=f"_(Em chưa gửi được ảnh mã QR. {G} chuyển tiếp tin nhắn trên là đủ: có số tài khoản, số "
+                                            f"tiền và nội dung.)_")
+                kq["co_ma_qr"] = True
+            except ValueError:
+                kq["co_ma_qr"] = False
+        return s, [], [("so_no_khach – soạn tin nhắc trả nợ (chủ hộ tự gửi)", dict(ten=ten), kq)], them
 
     def mo_phong_tra_no(self, ma, now, tt):
         """Lệnh trình diễn /trano: giả lập một khoản tiền vào ĐÚNG bằng số một người đang nợ (không đổi dữ liệu thật) để cho BGK
@@ -1000,7 +1355,7 @@ class TroLy:
         if not con:
             return self._kq(f"Sổ nợ của {g} đang trống, chưa có gì để giả lập ạ.", [], [], time.time(), [])
         x = con[0]
-        tt["no_goi_y"] = dict(ten=x["ten"])
+        tt["no_goi_y"] = dict(ten=x["ten"], mo_phong=True)
         s = (f"📒 {G} ơi, vừa có **{nv.tien(x['con_lai'])}** vào lúc {nv.gio(now)} (từ NGUYEN V••• T•••) — đúng bằng số **{x['ten']}** "
              f"còn nợ trong sổ. Có phải {x['ten']} trả không ạ?\n\n_(Khoản tiền giả lập để trình diễn.)_")
         return self._kq(s, [dict(id="gach_no_goi_y", nhan=f"✅ Đúng, gạch nợ {x['ten']}"), dict(id="bo_qua_goi_y_no", nhan="Không phải")],
@@ -1009,7 +1364,7 @@ class TroLy:
 
     def _m_vay(self, r, g, G):
         if not r.get("co_vay"):
-            return f"Hiện {g} chưa có khoản vay nào tại Ngân hàng Demo.", []
+            return f"Hiện {g} chưa có khoản vay nào tại Ngân hàng A.", []
         nut = []
         k = r.get("ky_toi")
         hoi = r["hoi"]
@@ -1065,7 +1420,7 @@ class TroLy:
         return f"Theo **{nguon} – {d['ma']} ({d['tieu_de']})**: {d['noi_dung']}"
 
     def _m_lai_suat(self, r, g):
-        ghi_chu = (f"\n\n_Bảng lãi suất giả lập của Ngân hàng Demo (áp dụng từ {r['ap_dung_tu']}), lãi trả cuối kỳ; rút trước hạn chỉ hưởng "
+        ghi_chu = (f"\n\n_Bảng lãi suất giả lập của Ngân hàng A (áp dụng từ {r['ap_dung_tu']}), lãi trả cuối kỳ; rút trước hạn chỉ hưởng "
                    f"lãi không kỳ hạn {r['khong_ky_han_hien_thi']}. Gửi tiết kiệm {g} làm trong app, em không mở sổ thay được._")
         if r.get("tinh_lai"):
             k, t = r["ky_han_hoi"], r["tinh_lai"]
@@ -1134,7 +1489,8 @@ class TroLy:
         def kq(txt, vet=None):
             return dict(tra_loi=txt, nut=[], vet=vet or [], y_dinh=[], nguon_y_dinh="", thoi_gian_ms=0)
 
-        muc = {"xac_nhan_nhac": "loi_nhac", "xac_nhan_no": "so_no", "gach_no_goi_y": "so_no"}.get(nut_id)
+        muc = {"xac_nhan_nhac": "loi_nhac", "xac_nhan_no": "so_no", "gach_no_goi_y": "so_no", "gach_ck": "so_no", "gach_nham": "so_no",
+               "ghi_no_ngay_khac": "so_no", "xac_nhan_tra_hang": "so_no", "tra_hang_bot_no": "so_no"}.get(nut_id)
         chan = self.chan_quyen(ma, muc, g, G)
         if chan:  # khách vừa tắt quyền trong app sau khi bot hỏi → không lưu
             tt["nhac_cho" if muc == "loi_nhac" else "no_cho"] = None
@@ -1151,6 +1507,25 @@ class TroLy:
             return self.xac_thuc_xong(ma, now, tt)
         if nut_id == "xac_nhan_no":
             return kq(self.xac_nhan_so_no(ma, now, tt), [("Sổ nợ khách", "Chủ hộ xác nhận ghi/gạch nợ (không phải giao dịch tiền).")])
+        if nut_id in ("gach_ck", "gach_nham"):
+            c = tt.get("no_cho") or {}
+            if c.get("hanh_dong") != "gach":
+                return kq("Việc ghi sổ nợ này đã được xử lý rồi ạ.")
+            return kq(self.xac_nhan_so_no(ma, now, tt, cach="chuyen_khoan" if nut_id == "gach_ck" else "nham"),
+                      [("Sổ nợ khách", "Chủ hộ xác nhận gạch nợ: " + ("khách chuyển khoản" if nut_id == "gach_ck" else "ghi nhầm"))])
+        if nut_id == "ghi_no_ngay_khac":
+            c = tt.get("no_cho") or {}
+            if c.get("hanh_dong") != "ghi":
+                return kq("Việc ghi sổ nợ này đã được xử lý rồi ạ.")
+            c["cho_ngay"] = True
+            return kq(f"Dạ {g} bán chịu cho **{c['ten']}** ngày nào? Nhắn ví dụ **15/12**, **hôm qua**, **3 ngày trước**. Bán từ năm "
+                      f"trước mà không nhớ ngày thì nhắn **năm trước** (doanh thu thuộc năm trước, em không cộng vào năm nay).")
+        if nut_id in ("xac_nhan_tra_hang", "tra_hang_bot_no"):
+            return kq(self.xac_nhan_tra_hang(ma, now, tt, bot_no=nut_id == "tra_hang_bot_no"),
+                      [("Trả hàng", "Chủ hộ xác nhận khách trả hàng (không phải giao dịch tiền).")])
+        if nut_id == "huy_tra_hang":
+            tt["tra_hang_cho"] = None
+            return kq("Dạ em không ghi trả hàng.")
         if nut_id == "huy_no_cho":
             tt["no_cho"] = None
             return kq("Dạ em không ghi gì vào sổ nợ.")
@@ -1160,8 +1535,11 @@ class TroLy:
             x = dtn.tim_no(self.doc_so_no(ma, tt, now), h.get("ten", ""))
             if not x:
                 return kq("Dạ gợi ý này đã hết hiệu lực ạ.")
-            tt["no_cho"] = dict(hanh_dong="gach", ten=x["ten"], so_tien=x["con_lai"])
-            return kq(self.xac_nhan_so_no(ma, now, tt), [("Sổ nợ khách", "Chủ hộ xác nhận khoản tiền vào là người nợ trả.")])
+            st = min(int(h["so_tien"]), x["con_lai"]) if h.get("so_tien") else x["con_lai"]
+            tt["no_cho"] = dict(hanh_dong="gach", ten=x["ten"], so_tien=st, ma_gd=h.get("ma_gd"), ma_nh=h.get("ma_nh"),
+                                luc=h.get("luc"), mo_phong=bool(h.get("mo_phong")))
+            return kq(self.xac_nhan_so_no(ma, now, tt, cach="chuyen_khoan"),
+                      [("Sổ nợ khách", "Chủ hộ xác nhận khoản tiền vào là người nợ trả.")])
         if nut_id == "bo_qua_goi_y_no":
             tt["no_goi_y"] = None
             return kq(f"Dạ em giữ nguyên sổ nợ. Khi người đó trả, {g} nhắn “… trả rồi” để em gạch nha.")
@@ -1257,21 +1635,21 @@ class TroLy:
                 s += f", người nhận **{n['nguoi_nhan']}**"
             s += f" (hẹn lúc {luc:%H:%M}{'' if luc.date() == now.date() else f' ngày {luc.day}/{luc.month}'}{', em nhắc trễ' if tre else ''})."
             if n.get("an_so_tien_vay"):
-                s += f" {G} mở **app Ngân hàng Demo** để xem số tiền kỳ trả và thanh toán nha — em không chuyển tiền trong Zalo."
+                s += f" {G} mở **app Ngân hàng A** để xem số tiền kỳ trả và thanh toán nha — em không chuyển tiền trong Zalo."
             else:
-                s += f" {G} mở **app Ngân hàng Demo** để chuyển nha — em không chuyển tiền trong Zalo."
+                s += f" {G} mở **app Ngân hàng A** để chuyển nha — em không chuyển tiền trong Zalo."
             kq = ("loi_nhac_den_han", dict(luc_quet=str(now)), dict(luc=str(luc), so_tien=n.get("so_tien")))
             ra.append(self._kq(s, [], [("Tự động hóa – lời nhắc đến giờ", "Lịch nền quét mỗi phút các lời nhắc đã xác nhận có giờ nhắc ≤ bây giờ; "
                                                                            "nhắc xong thì bỏ khỏi danh sách.")],
                                time.time(), [], nguon, [kq]))
         if chi_loi_nhac or ngoai_gio:  # lượt quét nhanh / ngoài khung giờ: chỉ lời nhắc, không gửi tin chủ động khác
             return ra
-        r = nv.thong_tin_vay(ma, hom_nay) if q.get("khoan_vay", True) else {}
+        r = nv.thong_tin_vay(ma, hom_nay) if q.get("khoan_vay", True) and not self.btb else {}
         k = r.get("ky_toi") if r.get("co_vay") else None
         if k and 0 <= k["con_ngay"] <= NGAY_NHAC_KY_TRA and f"ky_tra:{k['han']}" not in da_gui:
             da_gui.append(f"ky_tra:{k['han']}")
             khi = "là **hôm nay**" if k["con_ngay"] == 0 else f"còn **{k['con_ngay']} ngày** nữa"
-            s = (f"📅 {G} ơi, kỳ trả nợ vay {khi}. {G} mở **app Ngân hàng Demo** để xem số tiền và thanh toán nha.\n\n"
+            s = (f"📅 {G} ơi, kỳ trả nợ vay {khi}. {G} mở **app Ngân hàng A** để xem số tiền và thanh toán nha.\n\n"
                  f"_Số tiền kỳ trả là thông tin cần xác thực nên em không gửi qua Zalo; {g} xác thực trong app rồi hỏi em cũng được._")
             kq = ("nhac_ky_tra_no", dict(nhac_truoc_ngay=NGAY_NHAC_KY_TRA), dict(con_ngay=k["con_ngay"]))
             ra.append(self._kq(s, [], [("Tự động hóa – nhắc kỳ trả nợ vay",
@@ -1279,18 +1657,20 @@ class TroLy:
                                time.time(), [], nguon, [kq]))
         if tt.get("tong_ket_cuoi_ngay") and now.hour >= GIO_TONG_KET_NGAY and f"tong_ket:{hom_nay}" not in da_gui:
             da_gui.append(f"tong_ket:{hom_nay}")
-            rt = nv.tong_ket(self.gd[self.gd["ho"] == ma], now, "hom_nay")
+            rt = self._them_ghi_tay(nv.tong_ket(self.gd[self.gd["ho"] == ma], now, "hom_nay"), ma)
             s = "🌙 **Tổng kết cuối ngày** — " + self._m_tong_ket(rt, g, G, False)
-            s += f"\n\n_{G} đã bật tin này trong app; tắt lúc nào cũng được._"
-            ra.append(self._kq(s, [], [("Tự động hóa – tổng kết cuối ngày", f"Chủ hộ đã bật; gửi từ {GIO_TONG_KET_NGAY} giờ.")],
-                               time.time(), [], nguon, [("tong_ket", dict(ky="hom_nay"), rt)]))
+            s += f"\n\n_{G} đã bật tin này; tắt lúc nào cũng được._"
+            r_tk = self._kq(s, [], [("Tự động hóa – tổng kết cuối ngày", f"Chủ hộ đã bật; gửi từ {GIO_TONG_KET_NGAY} giờ.")],
+                            time.time(), [], nguon, [("tong_ket", dict(ky="hom_nay"), rt)])
+            r_tk["loai_tin"] = "tong_ket_toi"  # kênh Zalo gắn thêm tối đa 2 khoản chưa rõ trong ngày vào cuối tin này
+            ra.append(r_tk)
         ra += self._quet_tien_vao(ma, now, tt)
         return ra
 
     # ---------------- theo dõi dòng tiền: báo khoản từ ngưỡng, cảnh báo khoản lạ ----------------
     def _ban_hang(self, ma):
         gd = self.gd[self.gd["ho"] == ma]
-        return gd[gd["loai"] == "ban_hang"]
+        return gd[(gd["loai"] == "ban_hang") & ~nv.la_chuyen_tui(gd)]  # rút ví về / nộp tiền mặt: không báo như khoản khách trả
 
     def _quet_tien_vao(self, ma, now, tt):
         """Chỉ xét các khoản MỚI vào kể từ lần quét trước (lần quét đầu chỉ đặt mốc, không báo dồn khoản cũ):
@@ -1321,12 +1701,20 @@ class TroLy:
                       if self.quyen(ma).get("so_no", True) else {})
         except Exception:  # noqa: BLE001 – sổ nợ lỗi không được làm hỏng tin chủ động khác
             con_no = {}
+        try:
+            ds_no_mo = [x for x in self.doc_so_no(ma, tt, now) if x["con_lai"] > 0] if con_no or self.quyen(ma).get("so_no", True) else []
+        except Exception:  # noqa: BLE001
+            ds_no_mo = []
         for k in moi.itertuples():
-            x = con_no.get(int(k.so_tien))
+            x = dtn.khop_ghi_chu_no(getattr(k, "noi_dung", ""), ds_no_mo) or con_no.get(int(k.so_tien))
+            tu = dtn.luc_ghi_cuoi(x, now) if x else None
+            if x and tu and k.thoi_gian < tu:  # tiền vào trước lúc ghi nợ: không phải trả cho lần nợ đó
+                x = None
             khoa = f"no:{k.thoi_gian}:{k.so_tien}"
             if x and khoa not in da_gui:
                 da_gui.append(khoa)
-                tt["no_goi_y"] = dict(ten=x["ten"])
+                tt["no_goi_y"] = dict(ten=x["ten"], so_tien=int(k.so_tien), ma_gd=str(getattr(k, "ma_gd", "") or "") or None,
+                                      ma_nh=str(getattr(k, "ma_nh", "") or "") or None, luc=k.thoi_gian)
                 s = (f"📒 {G} ơi, vừa có **{nv.tien(int(k.so_tien))}** vào lúc {nv.gio(k.thoi_gian)} (từ {str(k.nguoi_chuyen).replace('*', '•')}) — "
                      f"đúng bằng số **{x['ten']}** còn nợ trong sổ. Có phải {x['ten']} trả không ạ?")
                 kq = ("so_no_khop_tien_vao", {}, dict(ten=x["ten"], so_tien=int(k.so_tien), luc=nv.gio(k.thoi_gian)))
@@ -1339,14 +1727,21 @@ class TroLy:
         if nguong:
             lon = moi[moi["so_tien"] >= nguong]
             if len(lon):
-                cac = [dict(gio=nv.gio(k.thoi_gian), so_tien=int(k.so_tien), nguoi=k.nguoi_chuyen) for k in lon.itertuples()][::-1]
-                ds = "\n".join(f"- {c['gio']}: **{nv.tien(c['so_tien'])}** – {c['nguoi']}" for c in cac[:5])
-                s = (f"💰 {G} ơi, vừa có **{len(cac)} khoản** từ {nv.tien(nguong)} trở lên vào tài khoản:\n{ds}"
+                co_nh = "ngan_hang_nhan" in lon.columns
+                cac = [dict(gio=nv.gio(k.thoi_gian), so_tien=int(k.so_tien), nguoi=k.nguoi_chuyen,
+                            **({"ngan_hang": k.ngan_hang_nhan} if co_nh else {})) for k in lon.itertuples()][::-1]
+                ds = "\n".join(f"- {c['gio']}: **{nv.tien(c['so_tien'])}** – {c['nguoi']}" + (f" (vào {c['ngan_hang']})" if co_nh else "")
+                                for c in cac[:5])
+                s = (f"💰 {G} ơi, vừa có **{len(cac)} khoản** từ {nv.tien(nguong)} trở lên vào "
+                     + ("các tài khoản em đang xem" if co_nh else "tài khoản") + f":\n{ds}"
                      f"\n\n_{G} đã nhờ em báo khoản từ mức này; muốn tắt thì nhắn “tắt báo tiền vào”._")
                 kq = ("bao_tien_vao_theo_nguong", dict(nguong=nguong), dict(so_khoan=len(cac), cac_khoan=cac[:5]))
-                ra.append(self._kq(s, [], [("Tự động hóa – báo tiền vào theo ngưỡng chủ hộ đặt",
-                                            f"Quét các khoản mới từ {nv.gio(moc)} đến {nv.gio(now)}, lọc khoản ≥ {nv.tien(nguong)}.")],
-                                   time.time(), [], "tự động hóa (lịch chạy nền)", [kq]))
+                r = self._kq(s, [], [("Tự động hóa – báo tiền vào theo ngưỡng chủ hộ đặt",
+                                      f"Quét các khoản mới từ {nv.gio(moc)} đến {nv.gio(now)}, lọc khoản ≥ {nv.tien(nguong)}.")],
+                             time.time(), [], "tự động hóa (lịch chạy nền)", [kq])
+                # kênh Zalo dùng để gộp tin khi khách im lâu (quy định 48 giờ của Zalo OA)
+                r.update(loai_tin="bao_tien_vao", gop=dict(so_khoan=len(cac), tong=int(lon["so_tien"].sum()), nguong=nguong))
+                ra.append(r)
         return ra
 
     def _canh_bao_khoan_la(self, k, x, g, G, mo_phong=False):
