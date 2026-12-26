@@ -45,7 +45,9 @@ NHIP_KIEU = {
 
 def che_ten(ten: str) -> str:
     """NGUYEN VAN AN -> NGUYEN V*** A*"""
-    p = ten.split()
+    p = str(ten or "").split()
+    if not p:  # nhiều sao kê không có cột tên người chuyển; Thông tư 64 (Phụ lục 01 mục 3.7) để tên là ô tùy chọn
+        return "người không rõ tên"
     if len(p) == 1:
         return p[0][0] + "***"
     return " ".join([p[0]] + [x[0] + "***" for x in p[1:-1]] + [p[-1][0] + "*" * (len(p[-1]) - 1)])

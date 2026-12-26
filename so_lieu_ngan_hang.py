@@ -147,6 +147,8 @@ def rut_bot(ma, giao_dich, den):
 
 def so_lieu(ma, now, moc=None, gd=None):
     """Mọi số liệu app cần cho một hộ: giao dịch (vào + ra, mới nhất trước), số dư, tiền vào hôm nay."""
+    if ma not in TAI_KHOAN:  # sổ khách tự mở: không có tài khoản giả lập nào
+        return dict(giao_dich=[], so_du=0, vao_hom_nay=0, so_khoan_hom_nay=0, tai_khoan={}, ho=HO_MAU.get(ma), lien_ket=HO_LIEN_KET.get(ma))
     gd = tien_vao(now, moc) if gd is None else gd
     g = gd[gd["ho"] == ma]
     tu = now.date() - timedelta(days=SO_NGAY_SO_DU)

@@ -104,7 +104,7 @@ def che_ten_chu(ten):
 
 
 def tim_ho(sdt):
-    return next((ma for ma, h in HO_LIEN_KET.items() if h["sdt"] == sdt), None)
+    return next((ma for ma, h in list(HO_LIEN_KET.items()) if h["sdt"] == sdt), None)
 
 
 def khung(epoch=None):

@@ -16,7 +16,7 @@ Luồng đồng ý = LUỒNG CHUYỂN HƯỚNG của Thông tư 64 (Phụ lục 
      &redirect_uri=…&scope=AIS&state=…&code_challenge=…&code_challenge_method=S256   (API 3.1 "Xác nhận và lấy sự đồng ý")
      → kiem_yeu_cau_uy_quyen(): ngân hàng kiểm bên thứ ba đã ký hợp đồng, địa chỉ chuyển về đúng địa chỉ đã đăng ký.
   2. Khách ĐĂNG NHẬP NGÂN HÀNG trên trang đó, xem bên thứ ba xin gì, bấm Đồng ý / Từ chối → uy_quyen(): ngân hàng ghi sự đồng ý
-     cho đúng khách vừa đăng nhập và chuyển khách về redirect_uri kèm MÃ ỦY QUYỀN (code, dùng 1 lần, ≤ 10 phút) + state.
+     cho đúng khách vừa đăng nhập và chuyển khách về redirect_uri kèm MÃ ỦY QUYỀN (code, dùng 1 lần, 180 giây) + state.
   3. Bên thứ ba đổi mã lấy token: cap_token(code, code_verifier) (API 3.2 "Lấy mã truy cập"); ngân hàng kiểm PKCE: băm của
      code_verifier phải trùng code_challenge ở bước 1 → ai nhặt được mã ủy quyền cũng không đổi lấy token được. Ngân hàng trả
      HAI vé: access_token (đọc dữ liệu, sống 1 giờ) và refresh_token (chỉ để xin access_token mới, sống tới hết sự đồng ý).
@@ -33,6 +33,7 @@ gom vào một tệp dùng chung (máy chủ giả lập, may_chu_gia_lap.py) đ
 """
 import base64
 import hashlib
+import os
 import secrets
 import threading
 import time
@@ -42,6 +43,7 @@ from urllib.parse import urlencode
 import numpy as np
 import pandas as pd
 
+import cau_hinh_thue as ct
 import lien_ket as lk
 from dia_chi_demo import url_hom_thu
 from du_lieu import TZ
@@ -113,7 +115,7 @@ BEN_THU_BA_DA_KY = {v["ten"] for v in KHACH_HANG_OAUTH.values()}
 PHAM_VI_HO_TRO = {"tai_khoan": "danh sách và chi tiết tài khoản", "giao_dich": "lịch sử giao dịch (tiền vào, tiền ra)"}
 PHAM_VI_SCOPE = {"AIS": ("tai_khoan", "giao_dich")}  # scope trong đường dẫn ủy quyền (Phụ lục 01: scope AIS) → phạm vi
 SO_NGAY_TOI_DA = 180  # Thông tư 64: quyền truy cập sau khi đồng ý không quá 180 ngày
-HAN_MA_UY_QUYEN_GIAY = 600  # mã ủy quyền dùng 1 lần, sống 10 phút (RFC 6749 mục 4.1.2 khuyến nghị tối đa 10 phút)
+HAN_MA_UY_QUYEN_GIAY = 180  # mã ủy quyền dùng 1 lần, sống 180 giây (Thông tư 64, Phụ lục 01 mục 1)
 HAN_VE_TRUY_CAP_GIAY = 3600  # access_token sống 1 giờ = mức tối đa Thông tư 64 (Phụ lục 01 mục 1) cho nhóm API xem thông tin
 # MỖI NGÂN HÀNG MỘT KIỂU LẤY SỰ ĐỒNG Ý (ngoài đời mỗi ngân hàng tự chọn: SePay ghi nhận ACB hỏi OTP qua SMS / SafeKey, VPBank mở
 # cửa sổ của ngân hàng rồi hỏi OTP; Thông tư 64 nêu luồng chuyển hướng, luồng tách rời – duyệt trên app – và OTP):
@@ -123,7 +125,14 @@ HAN_VE_TRUY_CAP_GIAY = 3600  # access_token sống 1 giờ = mức tối đa Th�
 #   C – otp: khách nhắn Xì Mi số tài khoản → Ngân hàng C nhắn MÃ OTP tới số điện thoại khách đăng ký ở ngân hàng → khách nhắn mã
 #       vào Zalo cho Xì Mi → Xì Mi gửi mã cho ngân hàng kiểm (người đọc được tin nhắn của số đó mới có mã).
 # Ở tầng API, cả 3 ngân hàng vẫn nhận luồng chuyển hướng (dùng để đặt kết nối mẫu cho buổi demo và trong kiểm thử).
-KIEU_DONG_Y = {"a": "chuyen_huong", "b": "tren_app", "c": "otp"}
+# MẶC ĐỊNH cả 3 ngân hàng dùng luồng CHUYỂN HƯỚNG: với API xem tài khoản, Thông tư 64 (Điều 5 khoản 1, Phụ lục 01 mục 3) chỉ mô tả một luồng này.
+# Kiểu B, C ở trên là cách một số nơi làm ngoài mẫu; giữ trong mã để thử, bật bằng XI_MI_KIEU_DONG_Y="b=tren_app,c=otp". Không diễn kiểu OTP
+# trên sân khấu: tập cho khách đọc mã OTP vào khung chat là thói quen kẻ lừa đảo lợi dụng.
+KIEU_DONG_Y = {"a": "chuyen_huong", "b": "chuyen_huong", "c": "chuyen_huong"}
+for _x in (os.environ.get("XI_MI_KIEU_DONG_Y") or "").split(","):
+    _k, _, _v = _x.strip().partition("=")
+    if _k in KIEU_DONG_Y and _v in ("chuyen_huong", "tren_app", "otp"):
+        KIEU_DONG_Y[_k] = _v
 TEN_KIEU_DONG_Y = {"chuyen_huong": "đồng ý trong app / trang của ngân hàng", "tren_app": "duyệt trong app ngân hàng",
                    "otp": "mã OTP qua tin nhắn", "mau_demo": "kết nối mẫu của buổi demo"}
 HAN_YEU_CAU_GIAY = 300  # yêu cầu duyệt trên app và mã OTP sống 5 phút
@@ -192,6 +201,11 @@ def _sdt(x):
 
 def ten_chu_tk(ma_ho):
     return lk.HO_LIEN_KET[ma_ho]["chu_tk"]
+
+
+def ten_tren_tk(ma_ho):
+    """Tên in trên tài khoản kinh doanh: "HO KINH DOANH NGUYEN THI LAN" (Thông tư 25/2025/TT-NHNN: từ 1/3/2026 tài khoản của hộ đứng tên hộ)."""
+    return ("HO KINH DOANH " if ct.TEN_HKD else "") + ten_chu_tk(ma_ho)
 
 
 # ------------------------------------------------------------------ tách dữ liệu cũ ra các ngân hàng (không sinh thêm)
@@ -433,7 +447,7 @@ class OpenApiGiaLap:
 
     def _cap_nhat_het_han(self, dy, e):
         if dy["trang_thai"] == "da_duyet" and not dy.get("da_cap_token") and e > dy.get("han_ma", 0):
-            dy["trang_thai"] = "khong_hoan_tat"  # khách đồng ý nhưng bên thứ ba không đổi mã lấy token trong 10 phút
+            dy["trang_thai"] = "khong_hoan_tat"  # khách đồng ý nhưng bên thứ ba không đổi mã lấy token kịp (HAN_MA_UY_QUYEN_GIAY)
         if dy["trang_thai"] == "da_duyet" and e > dy["het_han"]:
             dy["trang_thai"] = "het_han"
 
@@ -893,7 +907,7 @@ class OpenApiGiaLap:
             dy = self._kiem_token(d, nh, token, "tai_khoan", e)
             ma_ho = lk.tim_ho(dy["sdt"])
             stk = TAI_KHOAN_NH.get(ma_ho, {}).get(nh)
-            ds = [] if not stk else [dict(stk=stk, ten_chu_tk=ten_chu_tk(ma_ho), loai="Tài khoản thanh toán", tien_te="VND",
+            ds = [] if not stk else [dict(stk=stk, ten_chu_tk=ten_tren_tk(ma_ho), loai="Tài khoản thanh toán", tien_te="VND",
                                           **({"tk_dinh_danh": [TK_DINH_DANH[ma_ho][nh]]} if nh in TK_DINH_DANH.get(ma_ho, {}) else {}))]
             self._ghi_truy_cap(d, nh, dy, "ds_tai_khoan", len(ds), e)
         return ds
@@ -907,7 +921,7 @@ class OpenApiGiaLap:
             if TAI_KHOAN_NH.get(ma_ho, {}).get(nh) != stk:
                 raise LoiApi("khong_tim_thay", "tài khoản không thuộc khách đã đồng ý", 404)
             self._ghi_truy_cap(d, nh, dy, "chi_tiet_tai_khoan", 1, e)
-        return dict(stk=stk, ten_chu_tk=ten_chu_tk(ma_ho), loai="Tài khoản thanh toán", tien_te="VND", trang_thai="Đang hoạt động",
+        return dict(stk=stk, ten_chu_tk=ten_tren_tk(ma_ho), loai="Tài khoản thanh toán", tien_te="VND", trang_thai="Đang hoạt động",
                     ngan_hang=ten_nh(nh))
 
     def lich_su_giao_dich(self, nh, token, stk, den: datetime, tu: datetime | None = None):

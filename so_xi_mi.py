@@ -11,6 +11,7 @@ Không lưu giao dịch ngân hàng: mỗi lần trả lời, Xì Mi đọc lạ
 Bản demo lưu chung tệp máy chủ giả lập (khóa "xi_mi"); ngoài đời là cơ sở dữ liệu riêng của Xì Mi.
 """
 import secrets
+import threading
 import time
 from datetime import date
 
@@ -23,6 +24,37 @@ class SoXiMi:
     def __init__(self, kho, dong_ho_epoch=None):
         self.kho = kho
         self.dong_ho_epoch = dong_ho_epoch or time.time
+        self._may = threading.local()
+
+    def dat_may(self, may):
+        """Kênh Zalo báo máy nào đang nhắn (theo luồng xử lý)."""
+        self._may.ma = may
+
+    def sua_muc(self, ma_ho, ma_muc, so_tien):
+        """Sửa số tiền của một lần tự ghi. Trả bản sao của mục kèm "cu" = số cũ, hoặc None."""
+        with self.kho._sua() as d:
+            for m in self._x(d)["tien_mat"].get(ma_ho) or []:
+                if m.get("id") == ma_muc:
+                    cu, m["so_tien"] = int(m["so_tien"]), int(so_tien)
+                    return dict(m, cu=cu)
+        return None
+
+    # ---------------- doanh thu từ đầu năm chủ hộ báo (phần trước khi dùng Xì Mi) ----------------
+    def dat_dau_ky(self, ma_ho, nam, so_tien, kieu, den: date):
+        """kieu: "tat_ca" (mọi tiền bán) | "tien_mat". den: số này tính tới hết ngày nào."""
+        with self.kho._sua() as d:
+            self._x(d)["cai_dat"].setdefault(ma_ho, {}).setdefault("dau_ky", {})[str(nam)] = dict(so_tien=int(so_tien), kieu=kieu, den=den.isoformat())
+
+    # ---------------- giờ nhắc chốt sổ của từng máy (nhớ sau khi bật lại bot) ----------------
+    def gio_nhac(self, ma_ho, may):
+        return (((self._doc("cai_dat").get(ma_ho) or {}).get("nhac_chot")) or {}).get(may)
+
+    def dat_gio_nhac(self, ma_ho, may, gio):
+        with self.kho._sua() as d:
+            c = self._x(d)["cai_dat"].setdefault(ma_ho, {}).setdefault("nhac_chot", {})
+            c.pop(may, None)
+            if gio:
+                c[may] = int(gio)
 
     @staticmethod
     def _x(d):
@@ -46,9 +78,12 @@ class SoXiMi:
             raise ValueError("số tiền phải là số nguyên dương")
         if nguon not in nv.NGUON_GHI_TAY:
             raise ValueError("nguồn không hợp lệ")
+        may = getattr(self._may, "ma", None)  # máy Zalo đang nhắn (nhãn ngắn): để biết ai ghi, và hỏi lại khi hai máy ghi cùng một số
+        if may:
+            them = dict(them, may=may)
         muc = dict(id=secrets.token_hex(4), ngay=ngay.isoformat(), so_tien=int(so_tien), luc=self.dong_ho_epoch(),
                    boi="chu_ho", ghi_chu=str(ghi_chu)[:80], nguon=nguon, **({"vi": str(vi)[:20]} if nguon == "vi" and vi else {}),
-                   **{k: (str(v)[:60] if isinstance(v, str) else v) for k, v in them.items() if k in ("ten", "ma_no", "dau_vet", "lo") and v})
+                   **{k: (str(v)[:60] if isinstance(v, str) else v) for k, v in them.items() if k in ("ten", "ma_no", "dau_vet", "lo", "may") and v})
         with self.kho._sua() as d:
             self._x(d)["tien_mat"].setdefault(ma_ho, []).append(muc)
         return muc
@@ -124,6 +159,9 @@ class SoXiMi:
     def ghi_tay(self, ma_ho, tu: date | None = None, den: date | None = None, nguon=None):
         """Các lần chủ hộ tự ghi (nguon=None: cả tiền mặt lẫn tiền ví – dùng khi tính doanh thu)."""
         ds = list(self._doc("tien_mat").get(ma_ho) or [])
+        if nguon is None:  # số "từ đầu năm" chủ hộ báo: chỉ doanh thu CẢ NĂM dùng tới (thue_ho.doanh_thu_nam), sổ từng ngày thì không
+            ds += [dict(id=f"dau_ky{n}", ngay=x["den"], so_tien=int(x["so_tien"]), nguon="dau_ky", kieu=x["kieu"], ghi_chu="", luc=0)
+                   for n, x in ((self._doc("cai_dat").get(ma_ho) or {}).get("dau_ky") or {}).items()]
         return [m for m in ds if (tu is None or m["ngay"] >= tu.isoformat()) and (den is None or m["ngay"] <= den.isoformat())
                 and (nguon is None or (m.get("nguon") or "tien_mat") == nguon)]
 
@@ -201,8 +239,10 @@ class SoXiMi:
         """Lệnh /batdau của người trình diễn (chạy lại kịch bản): xóa tiền mặt đã ghi, cài đặt, cờ tin chủ động, lượt AI."""
         with self.kho._sua() as d:
             x = self._x(d)
-            for k in ("tien_mat", "cai_dat", "da_gui", "luot_ai"):
-                x[k].clear()
+            rieng = x.get("ho_moi") or {}  # sổ khách tự mở không phải kịch bản mẫu: giữ nguyên
+            for k in ("tien_mat", "cai_dat", "da_gui"):
+                x[k] = {ma: v for ma, v in x[k].items() if ma in rieng}
+            x["luot_ai"].clear()
 
     # ---------------- cờ "đã gửi" của tin chủ động ----------------
     def da_gui(self, ma_ho, khoa):

@@ -389,6 +389,19 @@ class GeminiAI:
         return lam_sach_anh(doc_json(self._goi_mo_rong([phan, "Đọc ảnh này, chỉ trả JSON."], HD_DOC_BILL, True, cho_toi_da,
                                                         {"_mot_lan_ms": ANH_MOT_LAN_TOI_DA_MS}, False, "minimal")))
 
+    def doc_pdf(self, du_lieu: bytes, he_thong, cho_toi_da=90.0):
+        """File PDF + lời dặn → JSON (sao_ke_pdf.py: chép sao kê rồi máy cộng lại để dò). Gói miễn phí: đừng gửi sao kê thật của khách."""
+        phan = self.types.Part.from_bytes(data=du_lieu, mime_type="application/pdf")
+        return doc_json(self._goi_mo_rong([phan, "Chép lại sao kê này, chỉ trả JSON."], he_thong, True, cho_toi_da, {"_mot_lan_ms": 80_000}, False, "minimal"))
+
+    def json_ngan(self, noi_dung, he_thong, cho_toi_da=9.0):
+        """Một câu vào, một JSON ra (ghi_nhieu.py: tách nhiều khoản tiền từ một câu nói)."""
+        return doc_json(self._goi_mo_rong(noi_dung, he_thong, True, cho_toi_da, None, False, "minimal"))
+
+    def doan_loai_tien(self, ds, he_thong, cho_toi_da=9.0):
+        """Đoán loại tiền của nhiều nội dung chuyển khoản trong một lần gọi (doan_loai.py). Trả JSON {"kq": [{"i", "loai"}]}."""
+        return doc_json(self._goi_mo_rong("\n".join(f"{i}. {x}" for i, x in enumerate(ds, 1)), he_thong, True, cho_toi_da, None, False, "minimal"))
+
     def hieu_y_dinh(self, cau_da_che: str, cho_toi_da=8.0):
         khoa = ("yd", cau_da_che.strip().lower())
         if khoa in self.bo_nho:

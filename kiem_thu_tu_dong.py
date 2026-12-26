@@ -31,6 +31,9 @@ THU_MUC = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, THU_MUC)
 # Mục 1–10 kiểm bản Vòng 2 (trợ lý của một ngân hàng); mục 11 kiểm chế độ bên thứ ba (mặc định khi chạy bot) bằng tham số riêng.
 os.environ["XI_MI_CHE_DO"] = "ngan_hang"
+# Bản cập nhật 26/12 đổi mặc định: tin gọn, không tự đọc ngân hàng, cả 3 ngân hàng chuyển hướng, tài khoản đứng tên "HO KINH DOANH …".
+# Các mục dưới kiểm phần lõi với tin dài và đủ 3 kiểu đồng ý như trước; cách chạy mặc định mới kiểm ở kiem_thu_26_12.py.
+os.environ.update({"XI_MI_TIN_GON": "0", "XI_MI_DOC_NEN": "1", "XI_MI_TEN_HKD": "0", "XI_MI_KIEU_DONG_Y": "a=chuyen_huong,b=tren_app,c=otp"})
 
 import nghiep_vu as nv  # noqa: E402
 from am_lich import am_sang_duong, tet_sap_toi  # noqa: E402
@@ -4244,6 +4247,11 @@ def main():
         app_ngan_hang_giao_dien()
         ben_thu_ba_giao_dien()
         dien_thoai_gia_lap()
+    import subprocess
+    print("\n26/12. CÁCH CHẠY MẶC ĐỊNH MỚI (kiem_thu_26_12.py)", flush=True)
+    moi_truong = {k: v for k, v in os.environ.items() if not k.startswith("XI_MI_")}
+    if subprocess.run([sys.executable, "-X", "utf8", os.path.join(THU_MUC, "kiem_thu_26_12.py")], env=moi_truong).returncode:
+        HONG.append("bộ kiểm cách chạy mặc định mới (kiem_thu_26_12.py)")
     print(f"\nXong sau {time.time() - t0:.0f} giây. " + ("TẤT CẢ ĐẠT." if not HONG else f"{len(HONG)} MỤC HỎNG:"))
     for h in HONG:
         print("  - " + h)

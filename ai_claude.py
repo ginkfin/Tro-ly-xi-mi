@@ -99,8 +99,9 @@ class ClaudeAI:
             raise LoiAI(f"Claude vừa lỗi liên tiếp → tạm dùng bộ dự phòng thêm {int(self.tam_nghi_den - time.time())} giây")
         if self.chi_phi.get("ngay") == self._hom_nay() and self.chi_phi.get("usd_ngay", 0) >= self.tran:
             raise LoiAI(f"Đã chạm trần chi tiêu Claude hôm nay ({self.tran:.2f} USD) → dùng bộ dự phòng")
+        tran_cho = kw.pop("tran_cho", THOI_GIAN_CHO_GIAY)
         try:
-            r = self.client.with_options(timeout=max(3.0, min(THOI_GIAN_CHO_GIAY, cho_toi_da))).messages.create(
+            r = self.client.with_options(timeout=max(3.0, min(tran_cho, cho_toi_da))).messages.create(
                 model=self.model, **kw)
         except anthropic.AuthenticationError as e:
             raise LoiAI("Khóa Claude không hợp lệ hoặc đã bị thu hồi (401)") from e
@@ -171,6 +172,17 @@ class ClaudeAI:
         raise LoiAI("Tác tử AI gọi hàm quá nhiều bước")
 
     # ---------- các việc cũ (đường dự phòng, trang Đo kiểm)
+    def json_ngan(self, noi_dung, he_thong, cho_toi_da=9.0):
+        """Một câu vào, một JSON ra (ghi_nhieu.py: tách nhiều khoản tiền từ một câu nói)."""
+        r = self._tao(cho_toi_da, max_tokens=1200, output_config={"effort": "low"}, system=he_thong, messages=[{"role": "user", "content": noi_dung}])
+        return doc_json(self._chu(r))
+
+    def doan_loai_tien(self, ds, he_thong, cho_toi_da=9.0):
+        """Đoán loại tiền của nhiều nội dung chuyển khoản trong một lần gọi (doan_loai.py). Trả JSON {"kq": [{"i", "loai"}]}."""
+        r = self._tao(cho_toi_da, max_tokens=2500, output_config={"effort": "low"}, system=he_thong,
+                      messages=[{"role": "user", "content": "\n".join(f"{i}. {x}" for i, x in enumerate(ds, 1))}])
+        return doc_json(self._chu(r))
+
     def hieu_y_dinh(self, cau_da_che: str, cho_toi_da=8.0):
         khoa = ("yd", cau_da_che.strip().lower())
         if khoa in self.bo_nho:
@@ -201,9 +213,16 @@ class ClaudeAI:
         if mime not in ("image/jpeg", "image/png", "image/webp", "image/gif"):
             raise LoiAI(f"Định dạng ảnh chưa hỗ trợ ({mime})")
         anh = {"type": "image", "source": {"type": "base64", "media_type": mime, "data": base64.b64encode(du_lieu).decode()}}
-        r = self._tao(cho_toi_da, max_tokens=1500, output_config={"effort": "low"}, system=HD_DOC_BILL,
+        r = self._tao(cho_toi_da, tran_cho=cho_toi_da, max_tokens=4000, output_config={"effort": "low"}, system=HD_DOC_BILL,
                       messages=[{"role": "user", "content": [anh, {"type": "text", "text": "Đọc ảnh này, chỉ trả JSON."}]}])
         return lam_sach_anh(doc_json(self._chu(r)))
+
+    def doc_pdf(self, du_lieu: bytes, he_thong, cho_toi_da=90.0):
+        """File PDF + lời dặn → JSON (sao_ke_pdf.py: chép sao kê rồi máy cộng lại để dò)."""
+        tep = {"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": base64.b64encode(du_lieu).decode()}}
+        r = self._tao(cho_toi_da, tran_cho=cho_toi_da, max_tokens=16000, output_config={"effort": "low"}, system=he_thong,
+                      messages=[{"role": "user", "content": [tep, {"type": "text", "text": "Chép lại sao kê này, chỉ trả JSON."}]}])
+        return doc_json(self._chu(r))
 
     def chep_loi(self, du_lieu: bytes, mime: str, cho_toi_da=8.0):
         if self.stt is None:

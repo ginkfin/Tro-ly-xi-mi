@@ -26,7 +26,7 @@ exit /b 0
 :HOI_TOKEN
 echo.
 echo ---------------------------------------------------------------
-echo  1/2  TOKEN BOT ZALO
+echo  1/3  TOKEN BOT ZALO
 echo ---------------------------------------------------------------
 echo  Cach lay: mo Zalo, tim tai khoan "Zalo Bot Manager" -^> Tao bot.
 echo  Ten bot PHAI bat dau bang chu "Bot", vd: Bot Tro ly Tieu thuong Demo
@@ -44,7 +44,7 @@ set /p ZTOKEN="Dan token bot Zalo vao day: "
 
 echo.
 echo ---------------------------------------------------------------
-echo  2/2  KHOA GEMINI API
+echo  2/3  KHOA GEMINI API
 echo ---------------------------------------------------------------
 echo  Cach lay (mien phi):
 echo    1. Mo https://aistudio.google.com/apikey
@@ -61,10 +61,26 @@ echo.
 set "GKEY="
 set /p GKEY="Dan khoa Gemini vao day: "
 
+echo.
+echo ---------------------------------------------------------------
+echo  3/3  KHOA VIETTEL AI (tuy chon)
+echo ---------------------------------------------------------------
+echo  Mo hinh VAI-1.3 cua Viettel, xu ly trong nuoc. Cach lay:
+echo    1. Mo https://platform.viettelai.vn, bam "Trai nghiem ngay"
+echo    2. Dang ky tai khoan (tang 60.000 credits)
+echo    3. Tao API key trong trang quan ly, chep khoa
+echo  Co nhieu khoa thi bot tu chuyen sang khoa khac khi mot cai loi.
+echo.
+echo  (Khong co thi bo trong roi Enter.)
+echo.
+set "VKEY="
+set /p VKEY="Dan khoa Viettel AI vao day: "
+
 if not exist ".streamlit" mkdir ".streamlit"
 > ".streamlit\secrets.toml" echo # File khoa rieng cua may nay - KHONG dua len GitHub, KHONG gui cho ai.
 >> ".streamlit\secrets.toml" echo ZALO_BOT_TOKEN = "!ZTOKEN!"
 >> ".streamlit\secrets.toml" echo GEMINI_API_KEY = "!GKEY!"
+if not "!VKEY!"=="" >> ".streamlit\secrets.toml" echo VIETTEL_API_KEY = "!VKEY!"
 
 echo.
 echo ================================================================
@@ -72,12 +88,12 @@ echo  XONG. Da tao: %CD%\.streamlit\secrets.toml
 echo ================================================================
 echo.
 if "!ZTOKEN!"=="" goto KHONG_TOKEN
-if "!GKEY!"=="" goto CO_TOKEN_KHONG_KHOA
+if "!GKEY!!VKEY!"=="" goto CO_TOKEN_KHONG_KHOA
 echo  Buoc tiep: bam dup chay_demo_zalo.bat
 goto XONG
 
 :CO_TOKEN_KHONG_KHOA
-echo  Chua co khoa Gemini -^> buoc tiep: chay_demo_zalo.bat du-phong
+echo  Chua co khoa AI -^> buoc tiep: chay_demo_zalo.bat du-phong
 goto XONG
 
 :KHONG_TOKEN

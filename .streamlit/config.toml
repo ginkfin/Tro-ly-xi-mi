@@ -1,0 +1,16 @@
+# Cấu hình chung cho cả Streamlit Community Cloud và khi chạy trên máy (KHÔNG chứa khóa API – khóa để ở secrets.toml).
+
+[theme]
+# Luôn dùng giao diện sáng: máy của đội để chế độ tối thì máy chiếu vẫn hiện nền sáng, khung chat điện thoại không bị chìm.
+base = "light"
+primaryColor = "#1764e8"
+
+[client]
+# Ẩn bớt menu dành cho lập trình viên khi trình chiếu.
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
+
+[server]
+runOnSave = false

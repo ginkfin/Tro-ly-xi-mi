@@ -41,6 +41,7 @@ Xóa dữ liệu (tối thiểu hóa theo Luật Bảo vệ dữ liệu cá nhâ
 - chủ hộ ngừng dùng Xì Mi (hủy liên kết máy Zalo cuối cùng) → thu hồi mọi token và xóa toàn bộ dữ liệu của hộ (xoa_ho).
 """
 import hashlib
+from functools import lru_cache
 import os
 import re
 import secrets
@@ -118,26 +119,55 @@ def chuan_hoa(nh, kq) -> pd.DataFrame:
     return out.reset_index(drop=True)
 
 
+def _chuoi(x):
+    """Cột chữ → danh sách chuỗi (ô trống, NaN → "")."""
+    return [v if isinstance(v, str) else "" if v is None or v != v else str(v) for v in np.asarray(x, dtype=object)]
+
+
+_RE_CTY = re.compile(r"\b(?:CONG TY|CTY|CTCP|TNHH|JSC|LTD|COMPANY|CORP)\b|^\s*$")
+_RE_SAN = re.compile("|".join(ct.SAN_TMDT))
+_RE_KHONG_SAN = re.compile("|".join(ct.KHONG_PHAI_SAN))
+
+
+@lru_cache(maxsize=200_000)
+def _la_san(ten, noi_dung):
+    a, b = bo_dau_hoa(ten), bo_dau_hoa(noi_dung)
+    # tên sàn nằm trong NỘI DUNG thì người chuyển phải là công ty (hoặc sao kê không ghi tên): khách ghi "mua vai shopee cho con" không phải sàn
+    co = _RE_SAN.search(a) or (_RE_SAN.search(b) and _RE_CTY.search(a))
+    return bool(co) and not _RE_KHONG_SAN.search(a + " | " + b)
+
+
+@lru_cache(maxsize=200_000)
+def _dau_hieu(noi_dung):
+    """(hoàn tiền, giải ngân, ghi chú mã QR quầy, nộp tiền mặt, rút ví) của một nội dung chuyển khoản."""
+    u, t = noi_dung.upper(), f" {bo_dau_hoa(noi_dung)} "
+    return ("HOAN TIEN" in u, "GIAI NGAN" in u, GHI_CHU_QR in re.sub(r"\s+", " ", u), any(d in t for d in ct.DAU_HIEU_NOP_TIEN_MAT), ct.DAU_HIEU_RUT_VI in t)
+
+
 def la_tien_san(ten, noi_dung) -> np.ndarray:
-    """Khoản do sàn thương mại điện tử (có chức năng thanh toán) trả doanh thu: tên người chuyển hoặc nội dung có tên sàn,
+    """Khoản do sàn thương mại điện tử, app giao đồ ăn (có chức năng thanh toán) trả doanh thu: tên người chuyển hoặc nội dung có tên sàn,
     trừ ví điện tử của chính chủ hộ (SHOPEEPAY…). Nhận ra bằng quy tắc, không đoán."""
-    t = (pd.Series(ten, dtype=object).fillna("").astype(str).map(bo_dau_hoa) + " | "
-         + pd.Series(noi_dung, dtype=object).fillna("").astype(str).map(bo_dau_hoa)).reset_index(drop=True)
-    co_san = t.str.contains("|".join(ct.SAN_TMDT), regex=True)
-    vi = t.str.contains("|".join(ct.KHONG_PHAI_SAN), regex=True)
-    return (co_san & ~vi).to_numpy()
+    return np.array([_la_san(x, y) for x, y in zip(_chuoi(ten), _chuoi(noi_dung))], dtype=bool)
+
+
+@lru_cache(maxsize=200_000)
+def _bo_dau_hoa(s):
+    return bo_dau(s).upper()
 
 
 def bo_dau_hoa(x):
-    return bo_dau(str(x)).upper()
+    """Bỏ dấu, chữ hoa. Có nhớ đệm: mỗi câu hỏi phân loại lại cả năm giao dịch (hơn 30.000 dòng, nội dung lặp nhiều), không nhớ thì mất ~1 giây."""
+    return _bo_dau_hoa(str(x))
 
 
+@lru_cache(maxsize=100_000)
 def ten_vi(ten_nguoi_chuyen):
     """Tên ví ("MoMo"…) nếu người chuyển là công ty ví điện tử (cau_hinh_thue.CONG_TY_VI), không thì ""."""
     t = bo_dau_hoa(ten_nguoi_chuyen or "")
     return next((vi for cty, vi in ct.CONG_TY_VI.items() if cty in t), "")
 
 
+@lru_cache(maxsize=100_000)
 def ten_khong_dau(ten) -> str:
     """Tên chủ tài khoản để so: bỏ dấu, chữ hoa, bỏ tiền tố "HỘ KINH DOANH" / "HKD" (Thông tư 25/2025/TT-NHNN: từ 01/03/2026 tài
     khoản của hộ mang tên "Hộ kinh doanh Nguyễn Văn A" theo giấy phép), bỏ dấu câu, gộp khoảng trắng."""
@@ -151,16 +181,15 @@ def ten_khong_dau(ten) -> str:
 
 def la_nop_tien_mat(noi_dung) -> np.ndarray:
     """Khoản chủ hộ nộp tiền mặt vào tài khoản: nội dung có một trong DAU_HIEU_NOP_TIEN_MAT (đã bỏ dấu, chữ hoa)."""
-    t = pd.Series(noi_dung, dtype=object).fillna("").astype(str).map(lambda x: " " + bo_dau_hoa(x) + " ")
-    return t.map(lambda x: any(d in x for d in ct.DAU_HIEU_NOP_TIEN_MAT)).to_numpy(dtype=bool)
+    return np.array([_dau_hieu(x)[3] for x in _chuoi(noi_dung)], dtype=bool)
 
 
 def la_rut_vi(noi_dung) -> np.ndarray:
     """Khoản chủ ví tự rút tiền ví về tài khoản: nội dung có DAU_HIEU_RUT_VI (đã bỏ dấu, chữ hoa)."""
-    return pd.Series(noi_dung, dtype=object).fillna("").astype(str).map(bo_dau_hoa).str.contains(
-        ct.DAU_HIEU_RUT_VI, regex=False).to_numpy()
+    return np.array([_dau_hieu(x)[4] for x in _chuoi(noi_dung)], dtype=bool)
 
 
+@lru_cache(maxsize=200_000)
 def khoa_nguoi(so_tk, ten):
     """Khóa ẩn danh của người chuyển (để "nhớ người này"): băm số tài khoản, không có thì băm tên đầy đủ. Không lưu số thật."""
     goc = str(so_tk or "").strip() or ("ten:" + str(ten or "").strip().upper())
@@ -194,11 +223,13 @@ def phan_loai(ma_ho, bang: pd.DataFrame, tk_cua_minh: set, ten_cua_minh: set, nh
         return pd.DataFrame(columns=COT_GD)
     vao = bang[bang["so_tien"] > 0].copy()
     ra = bang[bang["so_tien"] < 0]
-    nd = vao["noi_dung"].fillna("").str.upper()
+    nd = _chuoi(vao["noi_dung"])
+    ten_doi = _chuoi(vao["ten_doi_ung"])
+    dh = np.array([_dau_hieu(x) for x in nd], dtype=bool).reshape(-1, 5)
     loai = np.full(len(vao), "ban_hang", dtype=object)
     tk_minh = vao["so_tk_doi_ung"].isin(tk_cua_minh).to_numpy()
     ten_so = {ten_khong_dau(x) for x in ten_cua_minh}
-    ten_minh = vao["ten_doi_ung"].map(ten_khong_dau).isin(ten_so).to_numpy()
+    ten_minh = np.array([ten_khong_dau(x) in ten_so for x in ten_doi], dtype=bool)
     ghep_ok = np.zeros(len(vao), dtype=bool)
     if len(ra):  # ghép tiền ra ↔ tiền vào: cùng số tiền, khác tài khoản, cách nhau ≤ 5 phút, tiền ra đi ĐÚNG vào tài khoản nhận
         v = vao.reset_index()[["index", "thoi_gian", "so_tien", "stk"]]
@@ -211,13 +242,13 @@ def phan_loai(ma_ho, bang: pd.DataFrame, tk_cua_minh: set, ten_cua_minh: set, nh
         ghep_ok = vao.index.isin(ghep["index"])
     chi_ten = ten_minh & ~tk_minh & ~ghep_ok  # chỉ trùng họ tên: có thể là khách trùng tên → hỏi chủ hộ
     loai[tk_minh | ghep_ok | ten_minh] = "tu_chuyen"
-    loai[nd.str.contains("HOAN TIEN").to_numpy()] = "hoan_tien"
-    loai[nd.str.contains("GIAI NGAN").to_numpy()] = "giai_ngan"
-    loai[la_tien_san(vao["ten_doi_ung"], nd)] = "san_tmdt"  # vẫn là doanh thu; tách riêng vì sàn đã khấu trừ thuế thay
-    vi = np.array([ten_vi(x) for x in vao["ten_doi_ung"]], dtype=object)
+    loai[dh[:, 0]] = "hoan_tien"
+    loai[dh[:, 1]] = "giai_ngan"
+    loai[la_tien_san(ten_doi, nd)] = "san_tmdt"  # vẫn là doanh thu; tách riêng vì sàn đã khấu trừ thuế thay
+    vi = np.array([ten_vi(x) for x in ten_doi], dtype=object)
     la_vi = vi != ""  # tiền chuyển qua ví: tên người chuyển là công ty ví, không phải người bấm chuyển
-    rut = la_rut_vi(vao["noi_dung"])
-    nop = la_nop_tien_mat(vao["noi_dung"]) & ~rut
+    rut = dh[:, 4]
+    nop = dh[:, 3] & ~rut
     # rút ví về / nộp tiền mặt mà sao kê ghi tên chủ hộ: vẫn phải hỏi (có thể đã báo / chưa báo), không coi là tự chuyển
     loai[(rut | nop) & (loai == "tu_chuyen") & ~tk_minh] = "ban_hang"
     # ---- tách bạch tiền hàng
@@ -225,9 +256,11 @@ def phan_loai(ma_ho, bang: pd.DataFrame, tk_cua_minh: set, ten_cua_minh: set, nh
     nk, nn = nhan.get("khoan") or {}, nhan.get("nguoi") or {}
     cua = vao["cua"].fillna("").astype(str).to_numpy(dtype=object) if "cua" in vao else np.full(len(vao), "", dtype=object)
     ma_gd = vao["ma_gd"].astype(str).to_numpy(dtype=object) if "ma_gd" in vao else np.full(len(vao), "", dtype=object)
-    kn_ = np.array([khoa_nguoi(a, b) for a, b in zip(vao["so_tk_doi_ung"], vao["ten_doi_ung"])], dtype=object)
+    kn_ = np.array([khoa_nguoi(a, b) if str(a or "").strip() or str(b or "").strip() else khoa_nguoi("", f"khong ten {m}")
+                    for a, b, m in zip(vao["so_tk_doi_ung"], vao["ten_doi_ung"], ma_gd)], dtype=object)  # không tên, không số TK: mỗi khoản
+    # một khóa riêng, để "nhớ người này" không gắn nhãn cho mọi khoản không tên
     xac = np.where(loai == "ban_hang", "mac_dinh", "quy_tac").astype(object)
-    co_ghi_chu = nd.str.replace(r"\s+", " ", regex=True).str.contains(GHI_CHU_QR, regex=False).to_numpy()
+    co_ghi_chu = dh[:, 2]
     ban = loai == "ban_hang"
     for i in np.flatnonzero(ban):
         tag = nk.get(ma_gd[i])
@@ -259,7 +292,7 @@ def phan_loai(ma_ho, bang: pd.DataFrame, tk_cua_minh: set, ten_cua_minh: set, nh
             loai[i], xac[i] = "ca_nhan", "chu_ho"
         else:
             xac[i] = "chu_ho" if tag == "tu_chuyen" else "trung_ten"
-    nguoi = vao["ten_doi_ung"].astype(str).to_numpy(dtype=object)
+    nguoi = vao["ten_doi_ung"].fillna("").astype(str).to_numpy(dtype=object)
     tc = loai == "tu_chuyen"  # tên đầy đủ của chính chủ hộ → che trước khi hiện hoặc gửi AI
     tt = tc & (xac == "trung_ten")
     nguoi[tc & ~tt] = [(che_ten(x) if "*" not in x else x) + " (TK cá nhân)" for x in nguoi[tc & ~tt]]
@@ -436,8 +469,18 @@ class KetNoiNganHang:
             kn.update(token=tok["access_token"], lam_moi=tok["refresh_token"], het_han_ve=tok["het_han_ve"])
         return kn["token"]
 
+    # Ngân hàng đang nghẽn. nghen: người trình diễn giả lập bằng lệnh /nghen b. thieu: {hộ: [ngân hàng không đọc được ở lần đọc gần nhất]}.
+    nghen, thieu = frozenset(), {}
+
+    def dat_nghen(self, nh):
+        """Bật / tắt giả lập một ngân hàng nghẽn. Trả True nếu đang nghẽn sau lệnh này."""
+        self.nghen = self.nghen ^ {nh}
+        return nh in self.nghen
+
     def _goi(self, ma_ho, nh, kn, ham):
         """Gọi một API đọc dữ liệu bằng access_token; ngân hàng báo vé quá giờ thì làm mới một lần rồi gọi lại."""
+        if nh in self.nghen:
+            raise LoiApi("ngan_hang_ban", f"{ten_nh(nh)} đang nghẽn (giả lập)", 503)
         try:
             return ham(self._ve(ma_ho, nh, kn))
         except LoiApi as e:
@@ -526,7 +569,7 @@ class KetNoiNganHang:
     @staticmethod
     def ho_theo_ten(ten):
         """Hộ (trong danh sách khách của Xì Mi) có tên chủ tài khoản trùng tên ngân hàng trả về, không có → None."""
-        return next((ma for ma, h in lk.HO_LIEN_KET.items() if ten == {ten_khong_dau(h["chu_tk"])}), None)
+        return next((ma for ma, h in list(lk.HO_LIEN_KET.items()) if ten == {ten_khong_dau(h["chu_tk"])}), None)
 
     def _kiem_chu(self, ma_ho, nh, tok):
         """Vừa có vé: đọc tên chủ tài khoản ngân hàng trả về. Máy Zalo đã biết hộ → tên phải trùng tên chủ hộ (không trùng, ví dụ
@@ -746,6 +789,10 @@ class KetNoiNganHang:
                 if e.ma in LOI_MAT_KET_NOI:
                     self._bo(ma_ho, nh)
                     self._su_kien.append((ma_ho, nh, e.ma))
+            except (OSError, TimeoutError, ValueError) as e:  # mất mạng, quá giờ, dữ liệu trả về hỏng: coi như chưa đọc được, không làm sập câu trả lời
+                bao_cao[nh] = "loi_ket_noi"
+                print(f"Chưa đọc được {ten_nh(nh)}: {type(e).__name__}: {str(e)[:120]}", flush=True)
+        self.thieu = {**self.thieu, ma_ho: [nh for nh, v in bao_cao.items() if v != "ok"]}
         for ma_sk, tk in self.sao_ke_cua(ma_ho).items():  # tài khoản chủ hộ gửi FILE SAO KÊ (ngân hàng chưa nối)
             b_sk = self.bang_sao_ke(ma_ho, ma_sk, tk, den)
             if len(b_sk):
@@ -753,8 +800,8 @@ class KetNoiNganHang:
                 if tk.get("so_tk"):
                     tk_cua_minh.add(tk["so_tk"])
                 bao_cao[ma_sk] = "sao_ke"
-        if not phan:
-            return pd.DataFrame(columns=COT_GD), bao_cao
+        if not phan:  # bảng rỗng nhưng đúng kiểu cột: các hàm lọc theo ngày, theo số tiền vẫn chạy
+            return pd.DataFrame({c: pd.Series(dtype="int64" if c == "so_tien" else "datetime64[ns]" if c == "thoi_gian" else object) for c in COT_GD}), bao_cao
         bang = pd.concat(phan, ignore_index=True)
         return phan_loai(ma_ho, bang, tk_cua_minh, ten_cua_minh, self.doc_nhan(ma_ho)), bao_cao
 

@@ -144,8 +144,10 @@ MOC_CANH_BAO = (0.8, 0.9, 1.0)  # báo khi doanh thu năm tới 80%, 90%, 100% n
 
 # Sàn thương mại điện tử có chức năng thanh toán (khấu trừ, nộp thuế thay). Nhận ra theo TÊN người chuyển hoặc NỘI DUNG
 # (đã bỏ dấu, chữ hoa) để tách riêng: vẫn là doanh thu, nhưng thuế đã bị sàn khấu trừ. Ví ShopeePay KHÔNG phải sàn → loại trừ.
-SAN_TMDT = ("SHOPEE", "LAZADA", "TIKTOK", "TIKI")
-KHONG_PHAI_SAN = ("SHOPEEPAY", "SHOPEE PAY", "VI SHOPEE")
+SAN_TMDT = ("SHOPEE", "LAZADA", "TIKTOK", "TIKI", "GRAB", "FOODY", "BEFOOD", "BE GROUP")  # app giao đồ ăn: GrabFood, ShopeeFood (Foody), beFood –
+# cũng là nền tảng có chức năng thanh toán; tên người chuyển của Grab, be CHƯA kiểm bằng sao kê thật
+KHONG_PHAI_SAN = ("SHOPEEPAY", "SHOPEE PAY", "VI SHOPEE", "GRABPAY", "GRAB PAY", "VI GRAB", "MOCA")  # ví (khách trả qua ví) KHÔNG phải sàn trả doanh thu:
+# coi nhầm là sàn thì bot sẽ báo "sàn đã khấu trừ thuế thay" trong khi chưa ai khấu trừ
 
 # Ví điện tử. Tiền chuyển QUA VÍ vào tài khoản ngân hàng mang TÊN CÔNG TY VÍ, không phải tên người bấm chuyển (khách, người
 # nhà hay chính chủ hộ đều ra cùng một tên) → với khoản này Xì Mi không "nhớ người" được. Chỉ ghi tên đã kiểm bằng sao kê thật:
@@ -158,6 +160,20 @@ DAU_HIEU_RUT_VI = "RUT TIEN TU VI"
 # ghi ("tiền mặt hôm nay …") → Xì Mi không tự cộng, hỏi chủ hộ. CHƯA kiểm bằng sao kê thật: các cụm dưới là cách ghi thường gặp,
 # kiểm sao kê thật rồi thêm / bớt.
 DAU_HIEU_NOP_TIEN_MAT = ("NOP TIEN MAT", "NOP TM", "NOPTM", "GUI TIEN MAT", "NOP TIEN TAI QUAY", "CASH DEPOSIT")
+
+# ---------------- bản cập nhật 26/12/2026 (đổi bằng biến môi trường; bộ kiểm thử cũ tắt đi để kiểm bản tin dài) ----------------
+def _bat(ten, mac_dinh):
+    v = os.environ.get(ten)
+    return mac_dinh if v in (None, "") else v == "1"
+
+
+TIN_GON = _bat("XI_MI_TIN_GON", True)  # tin ngắn, chốt sổ, hỏi đáp trước khi nối ngân hàng… (them_26_12.py)
+# Thông tư 64/2024, Phụ lục 01 mục 3: API xem thông tin "chỉ áp dụng với các truy vấn mà khách hàng chủ động thực hiện"; Điều 11 khoản 9: ngân
+# hàng giới hạn truy vấn tự động. Mặc định bot KHÔNG tự đọc ngân hàng: tối chỉ nhắc "chốt sổ chưa", chủ hộ nhắn thì mới đọc.
+DOC_NEN = _bat("XI_MI_DOC_NEN", False)
+TEN_HKD = _bat("XI_MI_TEN_HKD", True)  # tài khoản mẫu đứng tên "HO KINH DOANH …" (Thông tư 25/2025, từ 1/3/2026)
+GIA_THANG = int(os.environ.get("XI_MI_GIA_THANG") or 39_000)  # giá dự kiến, chưa kiểm với tiểu thương
+LIEN_HE = os.environ.get("XI_MI_LIEN_HE") or "đội Xì Mi, sinh viên Trường Đại học Ngân hàng TP.HCM,"
 
 # ---------------- giới hạn vận hành (chi phí AI, tin chủ động) ----------------
 # Mỗi máy Zalo tối đa bấy nhiêu câu hỏi CẦN AI mỗi ngày (lệnh quen xử lý bằng quy tắc không tính). Hết lượt → trả lời bằng

@@ -217,6 +217,9 @@ def doc_luoi(b: bytes, ten_tep=""):
     if dau[:4] == b"%PDF":
         raise LoiSaoKe("File PDF em chưa đọc được. Trong app / internet banking chị chọn **tải sao kê dạng Excel (.xlsx)** rồi gửi em nha.")
     if dau == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+        if "EncryptedPackage".encode("utf-16-le") in b:
+            raise LoiSaoKe("File này có mật khẩu nên em không mở được. Chị mở bằng Excel, nhập mật khẩu, vào **Tệp → Thông tin → Bảo vệ "
+                           "sổ làm việc → Mã hóa bằng mật khẩu**, xóa trống rồi lưu và gửi lại. Chị **đừng nhắn mật khẩu** cho em nha.")
         raise LoiSaoKe("Đây là file Excel đời cũ (.xls). Chị mở bằng Excel → **Lưu thành** → chọn **Excel Workbook (.xlsx)** rồi gửi lại "
                        "em nha.")
     dau_chu = _giai_ma(b[:4000]).lower()
