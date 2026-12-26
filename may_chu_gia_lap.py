@@ -193,8 +193,9 @@ class MayChu:
         return list(reversed((self.doc().get("nhat_ky") or {}).get(ma_ho, [])[-so:]))
 
     # ---------- mã liên kết do app cấp
-    def cap_ma(self, ma_ho, bay_gio=None):
-        """Cấp một mã mới cho hộ ma_ho. Trả (mã, hết_hạn_epoch)."""
+    def cap_ma(self, ma_ho, bay_gio=None, han_giay=None):
+        """Cấp một mã mới cho hộ ma_ho. Trả (mã, hết_hạn_epoch). han_giay: mã chủ hộ mời người nhà dùng lâu hơn mã trong app."""
+        han_giay = han_giay or HAN_MA_GIAY
         e = time.time() if bay_gio is None else bay_gio
         with self._sua() as d:
             ds = d.setdefault("ma_lien_ket", {})
@@ -203,10 +204,10 @@ class MayChu:
             ma = ma_ngau_nhien()
             while ma in ds:
                 ma = ma_ngau_nhien()
-            ds[ma] = dict(ho=ma_ho, cap_luc=e, het_han=e + HAN_MA_GIAY, dung_luc=None, may=None)
-            self._su_kien(d, ma_ho, "cap_ma", f"Cấp mã liên kết Zalo (dùng được đến {datetime.fromtimestamp(e + HAN_MA_GIAY):%H:%M})",
+            ds[ma] = dict(ho=ma_ho, cap_luc=e, het_han=e + han_giay, dung_luc=None, may=None)
+            self._su_kien(d, ma_ho, "cap_ma", f"Cấp mã liên kết Zalo (dùng được đến {datetime.fromtimestamp(e + han_giay):%H:%M})",
                           bay_gio=e)
-        return ma, e + HAN_MA_GIAY
+        return ma, e + han_giay
 
     def dung_ma(self, ma, ma_ho, bay_gio=None, chat_id=None):
         """Bot kiểm mã khách nhắn. Đúng hộ, còn hạn, chưa dùng → đánh dấu đã dùng, trả "dung".

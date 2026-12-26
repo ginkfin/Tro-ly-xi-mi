@@ -49,6 +49,16 @@ def doanh_thu_nam(gd_ho, nam, den: datetime, tien_mat=()):
     san = int(v.loc[v["loai"] == "san_tmdt", "so_tien"].sum()) if v is not None and len(v) else 0
     thu_no = int(v.loc[v["loai"] == "thu_no", "so_tien"].sum()) if co_v else 0  # khách trả nợ: đã tính lúc bán chịu
     tu_du_lieu = gd_ho["thoi_gian"].min().date() if gd_ho is not None and len(gd_ho) else None  # ngày đầu tiên ngân hàng có dữ liệu
+    # số "từ đầu năm" chủ hộ báo (trước khi dùng Xì Mi) là TỔNG tới ngày đó: chỉ cộng phần vượt quá những gì sổ đã có chi tiết, khỏi tính hai lần
+    dau_ky = 0
+    for m in [m for m in tm if nv.nguon_cua(m) == "dau_ky"]:
+        truoc = nv.cong_ghi_tay([x for x in tm if x["ngay"] <= m["ngay"]])
+        if m.get("kieu") == "tien_mat":
+            co = truoc["tien_mat"]
+        else:
+            v0 = v[(v["thoi_gian"].dt.date <= datetime.fromisoformat(m["ngay"]).date()) & v["loai"].isin(["ban_hang", "san_tmdt"])] if co_v else None
+            co = truoc["doanh_thu"] + (int(v0["so_tien"].sum()) if v0 is not None and len(v0) else 0)
+        dau_ky += max(0, int(m["so_tien"]) - co)
     # dự phóng cả năm: nhịp bán 90 ngày gần nhất (hộ mới có dữ liệu vài tháng vẫn đúng) × số ngày còn lại của năm
     cuoi_nam = datetime(nam, 12, 31, 23, 59, 59)
     con_ngay = max(0, (cuoi_nam.date() - den.date()).days)
@@ -60,14 +70,14 @@ def doanh_thu_nam(gd_ho, nam, den: datetime, tien_mat=()):
         nhip += sum(nv.DAU_NGUON.get(nv.nguon_cua(m), 1) * int(m["so_tien"]) for m in tm
                     if m["ngay"] >= tu90.date().isoformat()) / so_ngay
         nhip += v.loc[(v["loai"] == "san_tmdt") & (v["thoi_gian"] >= tu90), "so_tien"].sum() / so_ngay
-        du_phong = int(ck + gt["doanh_thu"] + san + nhip * con_ngay)
+        du_phong = int(ck + gt["doanh_thu"] + san + dau_ky + nhip * con_ngay)
     return dict(nam=nam, den=den, chuyen_khoan=ck, tam_tinh=tam, chac_chan=ck - tam, tien_mat=tien_tm, so_lan_tien_mat=gt["so_tien_mat"],
                 tien_vi=tien_vi, so_lan_tien_vi=so_lan_vi, rut_vi_cho=rut_cho, rut_vi_da_bao=rut_da_bao,
                 nop_tm_cho=nop_cho, nop_tm_da_ghi=nop_da_ghi, trung_ten_cho=trung_ten,
                 ban_chiu=gt["ban_chiu"], so_ban_chiu=gt["so_ban_chiu"], tra_hang=gt["tra_hang"], so_tra_hang=gt["so_tra_hang"],
                 no_cu=gt["no_cu"], so_no_cu=gt["so_no_cu"],
                 anh_nh=gt["anh_nh"], so_anh_nh=gt["so_anh_nh"], thu_no=thu_no,
-                tong=ck + gt["doanh_thu"] + san, san_tmdt=san, du_phong=du_phong, con_ngay=con_ngay,
+                tong=ck + gt["doanh_thu"] + san + dau_ky, dau_ky=dau_ky, san_tmdt=san, du_phong=du_phong, con_ngay=con_ngay,
                 du_lieu_tu=tu_du_lieu if tu_du_lieu and tu_du_lieu > tu.date() else None)
 
 
@@ -190,6 +200,8 @@ def tin_thue(d, nganh, g, G, ngan_hang=()):
     phan_tram = d["tong"] / mien * 100
     s = [f"🧾 **Doanh thu {nam} để tính thuế** (tính tới {nv.gio(d['den'])} ngày {d['den']:%d/%m}): **{nv.tien(d['tong'])}** "
          f"= {phan_tram:.0f}% ngưỡng 1 tỷ"] + _dong_doanh_thu(d, g)
+    if d.get("dau_ky"):
+        s.append(f"• Số {g} báo từ đầu năm, phần trước khi dùng em: **{nv.tien(d['dau_ky'])}**")
     if d["du_lieu_tu"]:
         s.append(f"_Ngân hàng chỉ trả dữ liệu từ {d['du_lieu_tu']:%d/%m/%Y}; tiền vào trước ngày đó em không thấy, có thì {g} cộng thêm._")
     if ngan_hang:
@@ -231,6 +243,36 @@ def tin_thue(d, nganh, g, G, ngan_hang=()):
           if nam == 2026 else "",
           f"_Đây là số ước tính để {g} biết trước; số chính thức do {g} kê khai và cơ quan thuế xác định._"]
     return "\n".join(x for x in s if x is not None).replace("\n\n\n", "\n\n").strip()
+
+
+def tin_thue_gon(d, nganh, g, G, dang_chay=True, nguon=()):
+    """Trả lời ngắn cho "thuế năm nay": bán được bao nhiêu, còn cách mốc bao xa, phải làm gì. Cách tính đầy đủ: "chi tiết thuế"."""
+    nam, mien = d["nam"], ct.nguong(d["nam"])["mien"]
+    t = uoc_tinh_thue(d["tong"], nganh, nam, san=d["san_tmdt"])
+    han = ct.han_thong_bao_doanh_thu(nam)
+    nay = f"Năm {nam} tới giờ" if dang_chay else f"Cả năm {nam}"
+    if not t["vuot"]:
+        s = [f"🧾 {nay} {g} bán được **{nv.tien(d['tong'])}**, còn cách mốc 1 tỷ **{nv.tien(mien - d['tong'])}**.",
+             (f"✅ **Chưa phải nộp thuế** nếu cả năm vẫn từ 1 tỷ trở xuống, chỉ cần báo doanh thu chậm nhất {han:%d/%m/%Y}." if dang_chay else
+              f"✅ **Chưa phải nộp thuế**, chỉ cần báo doanh thu chậm nhất {han:%d/%m/%Y}.")]
+        if dang_chay and d["du_phong"] and d["du_phong"] > mien:
+            s.append(f"📈 Bán đều như 3 tháng nay thì cuối năm có thể **vượt 1 tỷ**, lúc đó thuế khoảng {nv.tien(uoc_tinh_thue(d['du_phong'], nganh, nam)['tong'])}.")
+    else:
+        s = [f"⚠️ {nay} {g} bán được **{nv.tien(d['tong'])}**, **đã vượt mốc 1 tỷ**.",
+             f"Thuế cả năm khoảng **{nv.tien(t['tong'])}**" + ("" if t["tncn"] is not None else " (chưa gồm thuế thu nhập)")
+             + (f"; khoản nào có xuất hóa đơn thì được giảm, ít nhất còn khoảng {nv.tien(t['tong_hd'])}" if t["giam_gtgt"] else "")
+             + ". Hộ trên 1 tỷ phải khai theo quý và dùng hóa đơn điện tử."]
+    if d.get("dau_ky"):
+        s.append(f"📌 Trong đó {nv.tien(d['dau_ky'])} là số {g} báo cho phần trước khi dùng em.")
+    if len(nguon) >= 3:
+        s.append(f"🏦 Cộng từ **{len(nguon)} ngân hàng**: {', '.join(nguon)}" + (", và tiền mặt" if d["so_lan_tien_mat"] else "") + ".")
+    if d["tam_tinh"]:
+        s.append(f"❓ Có **{nv.tien(d['tam_tinh'])}** em chưa chắc là tiền bán" + (" (tách ra hết thì còn dưới 1 tỷ)" if t["vuot"] and d["tong"] - d["tam_tinh"] <= mien else "")
+                 + ". Nhắn **xem khoản chưa rõ cả năm** để tách tiền nhà ra.")
+    if not d["so_lan_tien_mat"]:
+        s.append(f"Chưa có tiền mặt: {g} nhắn em số tiền mặt để cộng cho đủ.")
+    s.append(f"_Số ước tính, {g} tự khai. Nhắn **chi tiết thuế** để xem cách tính._")
+    return "\n".join(s)
 
 
 def tin_canh_bao(d, muc, nganh, g, G):

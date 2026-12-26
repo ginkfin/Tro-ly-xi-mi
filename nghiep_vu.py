@@ -14,8 +14,8 @@ LOAI_NOI_BO = {"giai_ngan", "tu_chuyen", "hoan_tien", "ca_nhan", "san_tmdt", "ru
 #   (Nghị định 68/2026 Điều 5 khoản 1); no_cu (+) khách trả khoản nợ ghi TRƯỚC khi dùng Xì Mi – lúc bán chưa tính nên khi khách trả mới
 #   ghi, nhưng vào NGÀY BÁN (ngày ghi nợ, có thể năm trước – Điều 5 khoản 3); tra_hang (−) hàng bán bị trả lại (cùng điều, không tính doanh thu); anh_nh (+) tiền vào ngân hàng CHƯA nối với Xì Mi,
 #   chủ hộ gửi ảnh lịch sử giao dịch và tự xác nhận. Mục cũ không có nguon = tiền mặt.
-NGUON_GHI_TAY = ("tien_mat", "vi", "ban_chiu", "no_cu", "tra_hang", "anh_nh")
-DAU_NGUON = {"tien_mat": 1, "vi": 1, "ban_chiu": 1, "no_cu": 1, "tra_hang": -1, "anh_nh": 1}
+NGUON_GHI_TAY = ("tien_mat", "vi", "ban_chiu", "no_cu", "tra_hang", "anh_nh", "chi")  # chi: tiền chợ, chi phí chủ hộ ghi – KHÔNG vào doanh thu
+DAU_NGUON = {"tien_mat": 1, "vi": 1, "ban_chiu": 1, "no_cu": 1, "tra_hang": -1, "anh_nh": 1, "chi": 0, "dau_ky": 0}
 
 
 def nguon_cua(m):
@@ -27,7 +27,7 @@ def cong_ghi_tay(ds):
     ban_chiu, so_ban_chiu, tra_hang, so_tra_hang, anh_nh, so_anh_nh, doanh_thu)."""
     out = {}
     for ng, ten in (("tien_mat", "tien_mat"), ("vi", "tien_vi"), ("ban_chiu", "ban_chiu"), ("no_cu", "no_cu"), ("tra_hang", "tra_hang"),
-                    ("anh_nh", "anh_nh")):
+                    ("anh_nh", "anh_nh"), ("chi", "chi")):
         x = [m for m in (ds or ()) if nguon_cua(m) == ng]
         out[ten] = sum(int(m["so_tien"]) for m in x)
         out["so_" + ten] = len(x)

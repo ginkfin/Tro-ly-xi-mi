@@ -24,14 +24,52 @@ def chuan_hoa_ngay(cau: str) -> str:
     return _bo_dau_giu(cau, {"mốt": "mot2", "một": "mot1"})
 
 
+_SO_CHU = {"khong": 0, "mot": 1, "hai": 2, "ba": 3, "bon": 4, "tu": 4, "nam": 5, "lam": 5, "sau": 6, "bay": 7, "tam": 8, "chin": 9}
+_D = "(?:" + "|".join(_SO_CHU) + ")"
+_NHOM = rf"(?:{_D} tram(?: (?:linh|le) {_D}| (?:{_D} )?muoi(?: {_D})?)?|(?:{_D} )?muoi(?: {_D})?|{_D})"
+
+
+def _nhom_ra_so(s):
+    x, v = s.split(), 0
+    if "tram" in x:
+        i = x.index("tram")
+        v, x = _SO_CHU[x[i - 1]] * 100, x[i + 1:]
+    x = [w for w in x if w not in ("linh", "le")]
+    if "muoi" in x:
+        i = x.index("muoi")
+        v, x = v + (_SO_CHU[x[i - 1]] if i else 1) * 10, x[i + 1:]
+    return v + (_SO_CHU[x[0]] if x else 0)
+
+
+def _chu_ra_so(t):
+    """Số viết bằng chữ có đơn vị tiền → chữ số: "bay tram ngan" → "700 ngan", "mot trieu hai" → "1 trieu 2". Chỉ đổi khi đứng ngay
+    trước đơn vị tiền, nên tên người (anh Tư, chị Ba) giữ nguyên."""
+    t = re.sub(rf"\b({_NHOM}) (?=(?:ty|trieu|tr|ngan|nghin|k)\b)", lambda m: f"{_nhom_ra_so(m.group(1))} ", t)
+    t = re.sub(rf"(?<=\btrieu )({_NHOM})\b", lambda m: str(_nhom_ra_so(m.group(1))), t)
+    return re.sub(rf"\b({_D}) (?=tram\b)", lambda m: f"{_SO_CHU[m.group(1)]} ", t)
+
+
 def doc_so_tien(t: str):
     """t đã bỏ dấu. Trả số tiền (đồng) đầu tiên tìm được hoặc None."""
+    t = re.sub(r"(?<=\d)\s?(?:vnd|dong|d)\b", " ", _chu_ra_so(t))  # "950.000đ"
+    t = re.sub(r"(?<![\d.,])\d{1,3}(?:,\d{3}){2,}(?![\d,])", lambda m: m.group(0).replace(",", "."), t)  # "1,250,000"
+    m = re.search(r"(\d+)\s*ty\s*(\d{1,3})\s*(?:trieu|tr)\b", t)  # 1 tỷ 200 triệu
+    if m:
+        return int(m.group(1)) * 1_000_000_000 + int(m.group(2)) * 1_000_000
     m = re.search(r"(\d+)\s*ty\s*(\d)\b(?!\s*(?:ngay|gio|phut|thang|trieu))", t)  # 1 tỷ 2
     if m:
         return int(m.group(1)) * 1_000_000_000 + int(m.group(2)) * 100_000_000
-    m = re.search(r"(\d+)\s*(trieu|tr|cu|chai)\s*(\d)\b(?!\s*(?:ngay|gio|phut|thang))", t)  # 1 triệu 2
-    if m:
-        return int(m.group(1)) * 1_000_000 + int(m.group(3)) * 100_000
+    m = re.search(r"(\d+)\s*(trieu|tr|cu|chai)(\s*)(\d{1,3})\s*(tram|k|ngan|nghin|ng)?\b(?:\s*(\d{1,2})\s*(?:k|ngan|nghin|ng)\b)?(?![\d.,/:])"
+                  r"(?!\s*(?:ngay|gio|h\b|phut|thang|trieu|tr\b|%|mon|khach|nguoi|cai|ly|phan|lan|bao|kg|ky\b))", t)
+    if m:  # "1 triệu 2", "1tr25", "1tr250", "1 triệu 250 ngàn", "1 triệu 2 trăm 50 ngàn"
+        cach, le, dv, them = m.group(3), m.group(4), m.group(5), m.group(6)
+        if dv == "tram":
+            le_so = int(le) * 100_000 + int(them or 0) * 1000
+        elif dv or len(le) == 3 or (len(le) == 2 and le[1] == "0" and cach):  # "1 triệu 50" = 1.050.000
+            le_so = int(le) * 1000
+        else:
+            le_so = int(le) * 10 ** (6 - len(le))
+        return int(m.group(1)) * 1_000_000 + le_so
     m = re.search(r"(\d+(?:[.,]\d+)?)\s*(k|ngan|nghin|ng|trieu|tr|cu|chai|xi|lit|tram|ty)\b(\s*ruoi)?", t)
     if m:
         so = float(m.group(1).replace(",", "."))
@@ -320,7 +358,7 @@ def phan_tich(cau: str):
     moc_hoi = doc_moc_hoi(t)
     tl = unicodedata.normalize("NFC", str(cau).lower())
     if re.search(r"loi nhuan|loi lo|\bloi\b.{0,15}(bao nhieu|nhieu|duoc|khong|chua)|\blai\b (duoc )?(bao nhieu|nhieu)|lam ra (duoc )?(bao nhieu|nhieu)"
-                 r"|du ra|\blo hay loi|\bloi hay lo|bi lo|thu chi|thu va chi|thu tru chi|tru chi phi", t):
+                 r"|du ra|\blo hay loi|\bloi hay lo|bi lo|thu chi|thu va chi|thu tru chi|tru chi phi|\bdong tien\b|tien vao tien ra", t):
         hoi = "loi_nhuan" if re.search(r"loi|\blai\b|\blo\b|lam ra|du ra", t) else "thu_chi"
         return _kq([("dong_tien", {"ky": doc_ky_ro(t) or "thang_nay", "moc_hoi": moc_hoi, "hoi_dong_tien": hoi})])
     loai_chi = None
@@ -391,7 +429,7 @@ def _so_no(cau: str, t: str):
     if ten and not so and re.search(r"^\s*(con |dang )?(no|thieu)\b", sau) and re.search(r"bao nhieu|\bkhong\b|\bchua\b|\bko\b|\bhong\b|\?|nhieu", sau):
         return _kq([("xem_no", {"ten": ten})])  # "chị Ba còn nợ bao nhiêu", "anh Tư còn nợ không"
     if (re.search(r"\bghi no\b|\bghi so\b|mua chiu|lay chiu|an chiu|\bghi\b.{0,30}\bno\b", t) and not re.search(r"no xau|tin dung|cic", t)) or (
-            ten and re.search(r"^\s*(con |moi |vua )?(no|thieu|mua chiu|lay chiu)\b", sau)):  # thiếu số tiền → trợ lý hỏi lại
+            ten and re.search(r"^\s*(con |moi |vua )?(no|thieu|mua chiu|lay chiu|mua thieu|lay thieu)\b", sau)):  # thiếu số tiền → trợ lý hỏi lại
         ghi_chu = None
         m = re.search(r"(?:tiền|tien)\s+(.{3,40})$", cau)
         if m:

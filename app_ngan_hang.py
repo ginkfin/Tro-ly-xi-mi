@@ -35,6 +35,7 @@ import lien_ket as lk
 import so_lieu_ngan_hang as sl
 import sao_ke as sk
 from may_chu_gia_lap import PHIEN_BAN_DIEU_KHOAN, QUYEN_TUY_CHON, MayChu
+from open_api_gia_lap import ten_tren_tk  # noqa: E402
 from open_api_gia_lap import (KIEU_DONG_Y, NGAN_HANG_GL, NH_CHINH, PHAM_VI_HO_TRO, TAI_KHOAN_NH, TEN_KIEU_DONG_Y, TK_DINH_DANH,
                               LoiApi, OpenApiGiaLap, ngan_hang_nhan, tach_theo_ngan_hang, ten_nh)
 
@@ -321,7 +322,7 @@ def nut_tai_sao_ke(ma, nh, so_ngay, key):
     ds = [dict(thoi_gian=r.thoi_gian.to_pydatetime(), so_tien=int(r.so_tien), noi_dung=str(r.noi_dung or ""),
                ten_doi_ung=str(r.ten_doi_ung or ""), nh_doi_ung=str(r.nh_doi_ung or ""), ma_gd=str(r.ma_gd)) for r in b.itertuples()]
     tu = datetime.combine((now - timedelta(days=so_ngay)).date(), datetime.min.time())
-    st.download_button("📥 Tải sao kê (Excel)", sk.tao_xlsx(ten_nh(nh), lk.HO_LIEN_KET[ma]["chu_tk"], TAI_KHOAN_NH[ma][nh], ds, tu, now),
+    st.download_button("📥 Tải sao kê (Excel)", sk.tao_xlsx(ten_nh(nh), ten_tren_tk(ma), TAI_KHOAN_NH[ma][nh], ds, tu, now),
                        file_name=f"Sao_ke_{sk.ten_tep_ascii(ten_nh(nh))}_{now:%d-%m-%Y}.xlsx", key=key, use_container_width=True,
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
@@ -932,7 +933,7 @@ def man_trang_chu_phu(ma):
     theo_ngay = b[b["so_tien"] > 0].groupby(b["thoi_gian"].dt.date)["so_tien"].sum()
     bay_ngay = [int(theo_ngay.get(now.date() - timedelta(days=6 - i), 0)) for i in range(7)]
     trai, phai = hai_cot()
-    trai.markdown(f"<div class='nh-the-tk' style='background:{LOGO_NH[nh][1]}'><span class='tk-chu'>{lk.HO_LIEN_KET[ma]['chu_tk']}</span>"
+    trai.markdown(f"<div class='nh-the-tk' style='background:{LOGO_NH[nh][1]}'><span class='tk-chu'>{ten_tren_tk(ma)}</span>"
                 f"<div class='tk-loai'>Tài khoản thanh toán</div><div class='tk-stk'>{sl.stk_dep(TAI_KHOAN_NH[ma][nh])}</div>"
                 f"<div class='tk-duoi'><div class='vao-nay'>Tiền vào hôm nay<b>+{sl.tien(int(vao['so_tien'].sum()))}</b>"
                 f"{len(vao)} khoản · cập nhật {now:%H:%M}</div>{gd.sparkline(bay_ngay)}</div></div>", unsafe_allow_html=True)
@@ -1294,7 +1295,7 @@ def man_uy_quyen_app(app, ma_dn, uq):
                 unsafe_allow_html=True)
     pv = "<br>".join(f"<span>✓</span> {PHAM_VI_HO_TRO[p][0].upper() + PHAM_VI_HO_TRO[p][1:]}" for p in yc["pham_vi"])
     st.markdown(f"<div class='nh-the'><div class='nh-dong'><span>Tài khoản cho xem</span><b>Tài khoản kinh doanh •••{stk[-4:]}</b></div>"
-                f"<div class='nh-dong'><span>Chủ tài khoản</span><b>{lk.HO_LIEN_KET[ma_dn]['chu_tk']}</b></div>"
+                f"<div class='nh-dong'><span>Chủ tài khoản</span><b>{ten_tren_tk(ma_dn)}</b></div>"
                 f"<div class='nh-dong'><span>Thời hạn</span><b>{yc['so_ngay']} ngày (đến {_ngay(_time.time() + yc['so_ngay'] * 86400)})"
                 f"</b></div><div class='nh-co' style='margin-top:8px'>{pv}<br><span>✓</span> Thu hồi lúc nào cũng được</div>"
                 "<div class='nh-khong'><span>✗</span> Không chuyển tiền, không thanh toán<br><span>✗</span> Không đổi thông tin "

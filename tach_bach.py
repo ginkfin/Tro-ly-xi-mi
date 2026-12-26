@@ -256,7 +256,7 @@ def ngay_thieu(gd_ho, ghi_tay, tu, den, nghi=None):
     if gd_ho is not None and len(gd_ho):
         v = gd_ho[gd_ho["loai"].isin(["ban_hang", "san_tmdt", "thu_no", "rut_vi", "nop_tm"])]
         co = set(v["thoi_gian"].dt.date)
-    co |= {datetime.fromisoformat(str(m["ngay"])).date() for m in (ghi_tay or ())}
+    co |= {datetime.fromisoformat(str(m["ngay"])).date() for m in (ghi_tay or ()) if nv.nguon_cua(m) != "chi"}
     thu_nghi, ngay_nghi = set(nghi.get("thu") or ()), set(nghi.get("ngay") or ())
     out, d = [], tu
     while d <= den:
@@ -281,7 +281,7 @@ def so_doanh_thu(gd_ho, ghi_tay, tu, den):
                 tam += int(r.so_tien)
     for m in ghi_tay or ():
         d0 = datetime.fromisoformat(str(m["ngay"])).date()
-        if tu <= d0 <= den:
+        if tu <= d0 <= den and nv.nguon_cua(m) != "chi":
             d = ngay.setdefault(d0, dict(ck=0, san=0))
             ng = nv.nguon_cua(m)
             k = {"vi": "tien_vi"}.get(ng, ng)
@@ -375,6 +375,12 @@ def tin_hoi_khoan(k, i, n, g, G, tien_vi=(), tien_mat=()):
               f"số tiền đúng bằng khoản **{k['no_ten']}** " + ("đang nợ trong sổ" if k.get("no_nguon") != "cho" else "trả nợ mà em chưa thấy về"))
         no_ = (f"\n📒 Có thể là {k['no_ten']} trả nợ: {ly}. Trả nợ thì em **không cộng doanh thu lần nữa** (đã tính lúc bán chịu).",
                f"\n4 – {k['no_ten'][:1].upper()}{k['no_ten'][1:]} trả nợ (em gạch sổ nợ)")
+    doan = k.get("doan")
+    goi_y = "" if not doan else (f"\n🤖 Em đoán: **{doan['ten']}**. Đúng thì {g} nhắn **đúng**."
+                                 + (" Tiền cọc thì giao hàng xong mới tính là tiền bán." if doan["loai"] == "dat_coc" else ""))
+    if ct.TIN_GON and not no_ and not k.get("la_vi"):
+        return (f"{dau}" + (goi_y or " Em chưa chắc có phải tiền bán không.") + f"\n\n1 – Tiền bán hàng\n2 – Không phải tiền bán (chỉ khoản này)\n"
+                f"3 – Không phải tiền bán, nhớ luôn người này\n0 – Để sau")
     if k.get("la_vi"):
         return (f"{dau} Khoản này không có dấu hiệu của mã QR quầy. Tiền chuyển **qua ví** nên ngân hàng chỉ ghi tên công ty ví, "
                 f"em không biết ai bấm chuyển – nên không có lựa chọn “nhớ người này”.{no_[0] if no_ else ''}\n\n"

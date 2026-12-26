@@ -110,6 +110,16 @@ def url_anh_qr(chuoi: str) -> list[str]:
     return [m.format(quote(chuoi, safe="")) for m in DICH_VU_ANH_QR]
 
 
+def png_ma_qr(chuoi, dong_tren, dong_duoi):
+    """Ảnh PNG (bytes) của mã QR tạo ngay trên máy, gửi thẳng qua Zalo (sendPhoto nhận tệp ≤ 10 MB) – không nhờ dịch vụ ngoài nào thấy số tài
+    khoản. Máy thiếu thư viện qrcode → None."""
+    if qrcode is None:
+        return None
+    b = io.BytesIO()
+    anh_ma_qr(chuoi, dong_tren, dong_duoi).save(b, format="PNG")
+    return b.getvalue()
+
+
 # Mã BIN (NAPAS) của một số ngân hàng hay dùng – để chủ hộ khai tài khoản thật bằng tên viết tắt. Không có trong bảng thì ghi BIN.
 BIN_NGAN_HANG = {"ACB": "970416", "VCB": "970436", "VIETCOMBANK": "970436", "VIETINBANK": "970415", "CTG": "970415",
                  "BIDV": "970418", "TCB": "970407", "TECHCOMBANK": "970407", "MB": "970422", "MBBANK": "970422",
